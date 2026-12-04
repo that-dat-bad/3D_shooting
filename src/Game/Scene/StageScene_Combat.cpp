@@ -104,10 +104,7 @@ void StageScene::TriggerGameOver() {
 	}
 
 	// 機体を制御不能・オートパイロットバイパス状態へ
-	flightModel_.SetAutopilot(true);
-	flightModel_.SetInvulnerable(true);
-	flightModel_.SetGEffectsEnabled(false);
-	flightModel_.ResetGEffects();
+	player_.EnterAutopilot(true, true);
 
 	// 墜落弾道速度の初期化
 	Vector3 curVel = flightModel_.GetVelocity();
@@ -144,10 +141,7 @@ void StageScene::TriggerTimeOver() {
 	AsyncPreloadManager::GetInstance()->StartStagePreloadAsync();
 
 	// 爆発・破壊はさせず、無敵化＆G効果無効化＆オートパイロット離脱に移行
-	flightModel_.SetInvulnerable(true);
-	flightModel_.SetGEffectsEnabled(false);
-	flightModel_.ResetGEffects();
-	flightModel_.SetAutopilot(true);
+	player_.EnterAutopilot(true, true);
 
 	// 離脱初期ベクトルを保持
 	clearStartOrientation_ = flightModel_.GetOrientation();
@@ -172,15 +166,8 @@ void StageScene::TriggerGameClear() {
 	endSequence_ = StageEndSequence::Clear_HudShutdown;
 	endSeqTimer_ = 0.0f;
 
-	// 自機を完全無敵化
-	flightModel_.SetInvulnerable(true);
-
-	// G効果を即座に無効化＆リセット
-	flightModel_.SetGEffectsEnabled(false);
-	flightModel_.ResetGEffects();
-
-	// オートパイロット移行
-	flightModel_.SetAutopilot(true);
+	// 無敵化・G効果無効化・オートパイロット移行
+	player_.EnterAutopilot(true, true);
 
 	// 離脱機動の初期状態を保持
 	clearStartOrientation_ = flightModel_.GetOrientation();

@@ -274,9 +274,6 @@ void StageScene::ResetGameplayState() {
 
 	float initialSpeed = 250.0f / 3.6f;
 	flightModel_.SetVelocity(Multiply(initialSpeed, flightModel_.GetForwardDirection()));
-	throttle_ = 0.6f;
-	wepDetentTimer_ = 0.0f;
-	flightModel_.SetThrottle(throttle_);
 
 	// 自機パーツをすべて可視状態に復元
 	aircraftVisualModel_.ResetAllPartsVisible();
@@ -291,27 +288,15 @@ void StageScene::ResetGameplayState() {
 	playerCamera_.Initialize(initPos, initForward);
 	CameraManager::GetInstance()->Update();
 
-	// マウスエイムコントローラ
-	mouseAimController_.Initialize();
-	mouseAimEnabled_ = true;
+	// プレイヤー初期化: 入力・マウスエイム・武装・カウンターメジャー
 	Input::GetInstance()->UnlockCursor();
-
-	// 武装・弾丸・ミサイル
-	gunpod_.Initialize(gunpodData);
-	lastMuzzleLocalOffset_ = gunpod_.GetLastFiredMuzzleOffset();
 	bulletManager_.Initialize(512);
-
-	flightModel_.ClearPayloads();
-	auto launcher = std::make_unique<MissileLauncher>();
-	launcher->Initialize(MissileLauncherData{});
-	missileLauncher_ = launcher.get();
-	flightModel_.AddPayload(std::move(launcher));
+	player_.Initialize(&flightModel_, gunpodData, 60);
+	player_.ResetForSortie(0.6f, initForward);
 
 	missileManager_.Initialize(16);
 	missileManager_.Clear();
 	missileManager_.ResetSeeker();
-	activeWeaponMode_ = WeaponMode::Gun;
-	weaponSwitchCooldown_ = 0.0f;
 
 	// ミッションデータのロード
 	auto& missionManager = MissionManager::GetInstance();
@@ -335,9 +320,7 @@ void StageScene::ResetGameplayState() {
 		(mission.name == "Free Flight");
 	if (isFreeFlightMode_) {
 		initialSpeed = 400.0f / 3.6f;
-		throttle_ = 0.8f;
-		flightModel_.SetThrottle(throttle_);
-		flightModel_.SetThrottleInput(throttle_);
+		player_.ApplyThrottleImmediate(0.8f);
 	}
 	if (!isFreeFlightMode_ && loadPath.find("mission_clear_demo") == std::string::npos) {
 		MissionSyncManager::GetInstance()->Initialize();
@@ -378,7 +361,7 @@ void StageScene::ResetGameplayState() {
 			std::cos(halfYaw)
 		});
 		flightModel_.SetVelocity(Multiply(initialSpeed, flightModel_.GetForwardDirection()));
-		mouseAimController_.ResetToDirection(flightModel_.GetForwardDirection());
+		player_.ResetMouseAimToForward();
 	}
 	playerCamera_.Initialize(spawnPos, flightModel_.GetForwardDirection());
 	GameResult::GetInstance().isHalcyonDaysTutorial = mission.isTutorialDebrief;
@@ -407,7 +390,6 @@ void StageScene::ResetGameplayState() {
 		gpu->ClearWakeFields();
 		gpu->SetDefaultFloorY(0.0f);
 	}
-	countermeasures_.Reset(60);
 	aeroVapor_.Reset();
 	afterburnerParticles_.Reset();
 	ambientWeather_.Reset(AmbientWeatherSystem::WeatherPreset::IceDust);
@@ -441,7 +423,7 @@ void StageScene::ResetGameplayState() {
 	gameOverBurnTimer_ = 0.0f;
 	gameOverVelocity_ = { 0.0f, 0.0f, 0.0f };
 	gameOverTumbleRate_ = { 0.0f, 0.0f, 0.0f };
-	muzzleFlashTimer_ = 0.0f;
+	player_.ResetMuzzleFlash();
 	totalTime_ = 0.0f;
 	missionElapsedTime_ = 0.0f;
 	isPaused_ = false;
@@ -516,7 +498,6 @@ void StageScene::ResetGameplayState() {
 	hasSentSortieRadio_ = false;
 	hasSentDamageWarningRadio_ = false;
 	lastRadioKillCount_ = StageRadioDefaults::kInitialKillCount;
-	isFiringThisFrame_ = false;
 	clearFadeOutActive_ = false;
 	clearFadeOutTimer_ = 0.0f;
 	hitMarkerTimer_ = 0.0f;
@@ -624,6 +605,8 @@ void StageScene::Update() {
 
 	float gameDeltaTime = kDeltaTime * timeScale_;
 	totalTime_ += gameDeltaTime;
+
+	currentPlayerCmd_ = {};
 
 	// 各責務コンポーネント更新
 	UpdateFlightControls(gameDeltaTime);
@@ -747,17 +730,18 @@ void StageScene::Draw() {
 	// 目標リング・弾丸・ミサイル描画
 	DrawMissionReachAreaRings(cam);
 
-	if (missileLauncher_ && !isGameOver_ && (combatBootSequence_.IsFinished() || sortieIntroTimer_ >= 4.50f)) {
+	const MissileLauncher* missileLauncher = player_.GetMissileLauncher();
+	if (missileLauncher && !isGameOver_ && (combatBootSequence_.IsFinished() || sortieIntroTimer_ >= 4.50f)) {
 		const Vector3 acPos = flightModel_.GetPosition();
 		const Vector3 acRight = flightModel_.GetRightDirection();
 		const Vector3 acUp = flightModel_.GetUpDirection();
 		const Vector3 acFwd = flightModel_.GetForwardDirection();
-		const int pylonCount = missileLauncher_->GetPylonCount();
+		const int pylonCount = missileLauncher->GetPylonCount();
 		for (int i = 0; i < pylonCount; ++i) {
-			if (!missileLauncher_->IsPylonLoaded(i)) {
+			if (!missileLauncher->IsPylonLoaded(i)) {
 				continue;
 			}
-			const Vector3 offset = missileLauncher_->GetPylonLocalOffset(i);
+			const Vector3 offset = missileLauncher->GetPylonLocalOffset(i);
 			const Vector3 pylonWorldPos = Add(
 				acPos,
 				Add(Add(Multiply(offset.x, acRight), Multiply(offset.y, acUp)), Multiply(offset.z, acFwd))
@@ -848,7 +832,7 @@ void StageScene::Finalize() {
 void StageScene::Restart() {
 	ResetGameplayState();
 	// リスタート直後の初フレームからカメラを正規追従位置に向ける
-	playerCamera_.Update(0.001f, &flightModel_, &mouseAimController_, mouseAimEnabled_);
+	playerCamera_.Update(0.001f, &flightModel_, &player_.GetMouseAimController(), player_.IsMouseAimEnabled());
 }
 
 // ============================================================

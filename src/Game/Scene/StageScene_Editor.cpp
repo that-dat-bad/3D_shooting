@@ -145,8 +145,7 @@ void StageScene::DrawAircraftTuningEditor() {
 			flightModel_.SetVelocity(curVel);
 			flightModel_.SetOrientation(curOri);
 
-			gunpod_.Initialize(gunpod);
-			lastMuzzleLocalOffset_ = gunpod_.GetLastFiredMuzzleOffset();
+			player_.ReinitializeGunPod(gunpod);
 		}
 
 		if (ImGui::Button("Save & Restart Stage", ImVec2(-1, 35))) {

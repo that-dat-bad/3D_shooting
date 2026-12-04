@@ -324,7 +324,8 @@ void StageScene::DrawMissionMessages() {
 // 追従マズルフラッシュの描画
 // ============================================================
 void StageScene::DrawMuzzleFlashEffect(Camera* cam) {
-	if (muzzleFlashTimer_ <= 0.0f) {
+	const auto& mf = player_.GetMuzzleFlashState();
+	if (mf.timer <= 0.0f) {
 		return;
 	}
 
@@ -335,33 +336,33 @@ void StageScene::DrawMuzzleFlashEffect(Camera* cam) {
 	Vector3 muzzlePos = Add(
 		aircraftPos,
 		Add(
-			Add(Multiply(lastMuzzleLocalOffset_.x, right), Multiply(lastMuzzleLocalOffset_.y, up)),
-			Multiply(lastMuzzleLocalOffset_.z, forward)
+			Add(Multiply(mf.lastMuzzleLocalOffset.x, right), Multiply(mf.lastMuzzleLocalOffset.y, up)),
+			Multiply(mf.lastMuzzleLocalOffset.z, forward)
 		)
 	);
 	
-	float t = 1.0f - (muzzleFlashTimer_ / 0.08f); // 0.0 -> 1.0
+	float t = 1.0f - (mf.timer / 0.08f); // 0.0 -> 1.0
 	if (t < 0.0f) { t = 0.0f; }
 	if (t > 1.0f) { t = 1.0f; }
 	
 	// 機体の回転を取得
 	Vector3 aircraftRot = PlayerCamera::QuaternionToEuler(flightModel_.GetOrientation());
 	
-	float randomAlpha = muzzleFlashRandomAlpha_ * (1.0f - t);
+	float randomAlpha = mf.randomAlpha * (1.0f - t);
 	
 	// 1. Flash
 	uint32_t flashTex = TextureManager::GetInstance()->GetTextureIndexByFilePath("assets/textures/circle2.png");
 	Vector4 flashColor = { 1.0f, 0.7f, 0.2f, randomAlpha }; // 燃えるようなオレンジイエロー
 	
-	float flashLength = 4.0f * muzzleFlashRandomScale_ * (1.0f - t);
-	float flashWidth = 1.0f * muzzleFlashRandomScale_ * (1.0f - t);
+	float flashLength = 4.0f * mf.randomScale * (1.0f - t);
+	float flashWidth = 1.0f * mf.randomScale * (1.0f - t);
 	Vector3 flashScale = { flashWidth, flashLength, 1.0f };
 	Vector3 flashPos = Add(muzzlePos, Multiply(flashLength * 0.5f, forward));
 	
 	for (int i = 0; i < 2; i++) {
 		Vector3 rot = aircraftRot;
 		rot.x -= 3.14159265f / 2.0f;
-		rot.z += muzzleFlashRandomRoll_ + (i * 3.14159f / 2.0f);
+		rot.z += mf.randomRoll + (i * 3.14159f / 2.0f);
 		PrimitiveModel::GetInstance()->DrawPlane(flashScale, rot, flashPos, flashColor, flashTex, cam, BlendMode::kAdd);
 	}
 
@@ -369,13 +370,13 @@ void StageScene::DrawMuzzleFlashEffect(Camera* cam) {
 	uint32_t petalTex = TextureManager::GetInstance()->GetTextureIndexByFilePath("assets/textures/circle2.png");
 	Vector4 petalColor = { 1.0f, 0.4f, 0.05f, randomAlpha }; // 濃いオレンジ色
 	
-	float petalLength = 3.0f * muzzleFlashRandomScale_ * (1.0f - t);
-	float petalWidth = 0.5f * muzzleFlashRandomScale_ * (1.0f - t);
+	float petalLength = 3.0f * mf.randomScale * (1.0f - t);
+	float petalWidth = 0.5f * mf.randomScale * (1.0f - t);
 	Vector3 petalScale = { petalWidth, petalLength, 1.0f };
 	
 	for (int i = 0; i < 4; i++) {
 		Vector3 rot = aircraftRot;
-		rot.z += muzzleFlashRandomRoll_ + (i * 3.14159f / 4.0f);
+		rot.z += mf.randomRoll + (i * 3.14159f / 4.0f);
 		PrimitiveModel::GetInstance()->DrawPlane(petalScale, rot, muzzlePos, petalColor, petalTex, cam, BlendMode::kAdd);
 	}
 }

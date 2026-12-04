@@ -25,18 +25,12 @@ void StageScene::UpdateFlightControls(float gameDeltaTime) {
 	}
 
 	// ============================
-	// プレイヤー入力 → FlightModel
+	// プレイヤー入力 → Player
 	// ============================
-	Input* input = Input::GetInstance();
-	float finalPitch = 0.0f;
-	float finalRoll = 0.0f;
-	float finalYaw = 0.0f;
-
 	if (sortieIntroTimer_ < sortieIntroDuration_) {
 		flightModel_.SetControlInput(0.0f, 0.0f, 0.0f);
 		if (isFreeFlightMode_) {
-			flightModel_.SetThrottle(throttle_);
-			flightModel_.SetThrottleInput(throttle_);
+			player_.ApplyThrottleImmediate(player_.GetThrottle());
 		} else {
 			flightModel_.SetThrottleInput(0.0f);
 		}
@@ -51,94 +45,30 @@ void StageScene::UpdateFlightControls(float gameDeltaTime) {
 
 	if (!isGameOver_) {
 		const auto& missionManager = MissionManager::GetInstance();
-		const bool allowSteering = missionManager.IsPlayerSteeringAllowed();
-		const bool allowThrottle = missionManager.IsPlayerThrottleAllowed();
+		Player::ControlPermissions perms{};
+		perms.allowSteering = missionManager.IsPlayerSteeringAllowed();
+		perms.allowThrottle = missionManager.IsPlayerThrottleAllowed();
+		perms.allowWeapon = missionManager.IsPlayerWeaponAllowed();
+		perms.allowSystemActions = true;
 
-		// --- スロットル (War Thunder風 100%ディテント + WEP制御) ---
-		if (allowThrottle) {
-			const float normalLimit = (std::max)(0.1f, flightModel_.GetNormalThrottleLimit());
-			const float wepLimit = (std::max)(normalLimit, flightModel_.GetWepThrottleLimit());
-			const bool hasWep = flightModel_.HasWep();
+		currentPlayerCmd_ = player_.CollectInput();
+		Camera* activeCam = CameraManager::GetInstance()->GetActiveCamera();
+		const Player::FrameEvents events = player_.UpdateControls(
+			gameDeltaTime,
+			kDeltaTime,
+			currentPlayerCmd_,
+			perms,
+			activeCam,
+			playerCamera_.GetFreeViewActive());
 
-			constexpr float kDryThrottleRate = 0.8f;
-			constexpr float kWepDetentDuration = 0.22f;
-			constexpr float kWepEpsilon = 0.005f;
-
-			const bool pushW = input->PushKey(DIK_W);
-			const bool triggerW = input->TriggerKey(DIK_W);
-			const bool pushS = input->PushKey(DIK_S);
-			const bool triggerS = input->TriggerKey(DIK_S);
-
-			if (pushS) {
-				wepDetentTimer_ = 0.0f;
-				if (triggerS && throttle_ > normalLimit + kWepEpsilon) {
-					throttle_ = normalLimit;
-				} else {
-					throttle_ -= kDryThrottleRate * gameDeltaTime;
-				}
-			} else if (pushW) {
-				if (throttle_ < normalLimit - 0.001f) {
-					throttle_ = (std::min)(throttle_ + kDryThrottleRate * gameDeltaTime, normalLimit);
-					wepDetentTimer_ = 0.0f;
-				} else if (hasWep) {
-					const float wepRate = (std::max)(kDryThrottleRate, (wepLimit - normalLimit) * 2.0f);
-					if (throttle_ <= normalLimit + kWepEpsilon) {
-						if (triggerW) {
-							wepDetentTimer_ = kWepDetentDuration;
-						} else {
-							wepDetentTimer_ += gameDeltaTime;
-						}
-						if (wepDetentTimer_ >= kWepDetentDuration) {
-							throttle_ += wepRate * gameDeltaTime;
-						}
-					} else {
-						throttle_ += wepRate * gameDeltaTime;
-					}
-				}
-			} else {
-				wepDetentTimer_ = 0.0f;
-				if (holdWForWep_ && throttle_ > normalLimit) {
-					throttle_ = normalLimit;
-				}
-			}
-
-			throttle_ = std::clamp(throttle_, 0.0f, hasWep ? wepLimit : normalLimit);
-		} else {
-			wepDetentTimer_ = 0.0f;
-			throttle_ += (0.65f - throttle_) * std::clamp(gameDeltaTime * 2.5f, 0.0f, 1.0f);
-		}
-		flightModel_.SetThrottleInput(throttle_);
-
-		// --- マウスエイム ON/OFF トグル ---
-		if (input->TriggerKey(DIK_M)) {
-			mouseAimEnabled_ = !mouseAimEnabled_;
-			mouseAimController_.SetEnabled(mouseAimEnabled_);
-			if (mouseAimEnabled_) {
-				mouseAimController_.ResetToDirection(flightModel_.GetForwardDirection());
-				input->LockCursor();
-			} else {
-				input->UnlockCursor();
-			}
-		}
-
-		// --- ポーズメニュー呼び出し ---
-		if (input->TriggerKey(DIK_P)) {
+		if (events.pauseRequested) {
 			SetPaused(true);
 			return;
 		}
-
-		// --- ナイトビジョン ON/OFF トグル ---
-		if (input->TriggerKey(DIK_N)) {
+		if (events.nvdToggled) {
 			isNvdActive_ = !isNvdActive_;
 		}
-
-		// --- チャフ＆フレア（カウンターメジャー）展開 ---
-		if (input->TriggerKey(DIK_X)) {
-			countermeasures_.TriggerSalvo();
-		}
-
-		// --- ベイルアウト / 緊急脱出 ---
-		if (input->TriggerKey(DIK_J)) {
+		if (events.bailoutRequested) {
 			const bool isClearDemo =
 				MissionManager::GetInstance().GetCurrentMission().name.find("CLEAR DEMO") != std::string::npos;
 			if (isClearDemo) {
@@ -149,106 +79,6 @@ void StageScene::UpdateFlightControls(float gameDeltaTime) {
 			}
 			return;
 		}
-
-		// --- WASD 手動操縦入力 ---
-		float manualPitch = 0.0f;
-		float manualRoll = 0.0f;
-		float manualYaw = 0.0f;
-
-		if (input->PushKey(DIK_LSHIFT)) { manualPitch -= 1.0f; }
-		if (input->PushKey(DIK_LCONTROL)) { manualPitch += 1.0f; }
-		if (input->PushKey(DIK_A)) { manualRoll += 1.0f; }
-		if (input->PushKey(DIK_D)) { manualRoll -= 1.0f; }
-		if (input->PushKey(DIK_Q)) { manualYaw -= 1.0f; }
-		if (input->PushKey(DIK_E)) { manualYaw += 1.0f; }
-
-		bool hasManualInput = (std::fabs(manualPitch) > 0.01f ||
-		                       std::fabs(manualRoll) > 0.01f ||
-		                       std::fabs(manualYaw) > 0.01f);
-
-		// フリーカメラ時の画面外エイム追従を停止
-		bool pauseMouseAim = false;
-		if (mouseAimEnabled_ && playerCamera_.GetFreeViewActive()) {
-			Camera* cam = CameraManager::GetInstance()->GetActiveCamera();
-			if (cam) {
-				const Matrix4x4& mat = cam->GetWorldMatrix();
-				Vector3 camForward = { mat.m[2][0], mat.m[2][1], mat.m[2][2] };
-				Vector3 targetDir = mouseAimController_.GetTargetDirection();
-				
-				// 視界から一定以上外れているか判定
-				if (MyMath::Dot(camForward, targetDir) < 0.8f) {
-					pauseMouseAim = true;
-				}
-			}
-		}
-
-		// --- 操舵入力の決定 ---
-		finalPitch = 0.0f;
-		finalRoll = 0.0f;
-		finalYaw = 0.0f;
-
-		if (allowSteering) {
-			// --- マウス入力による目標方向の更新 ---
-			if (mouseAimEnabled_ && input->IsCursorLocked() && !playerCamera_.GetFreeViewActive()) {
-				Input::MouseMove mouseMove = input->GetMouseMove();
-				Camera* cam = CameraManager::GetInstance()->GetActiveCamera();
-				if (cam) {
-					const Matrix4x4& mat = cam->GetWorldMatrix();
-					Vector3 camRight = { mat.m[0][0], mat.m[0][1], mat.m[0][2] };
-					Vector3 camUp = { mat.m[1][0], mat.m[1][1], mat.m[1][2] };
-					mouseAimController_.UpdateTargetDirection(mouseMove.lX, mouseMove.lY, camRight, camUp);
-				}
-			}
-
-			// 失速中はエイム目標を機首方向へ戻す
-			if (mouseAimEnabled_ && playerCamera_.GetFreeViewActive() && flightModel_.IsStalling()) {
-				Vector3 currentTarget = mouseAimController_.GetTargetDirection();
-				Vector3 forward = flightModel_.GetForwardDirection();
-				Vector3 newTarget = MyMath::Normalize(MyMath::Lerp(currentTarget, forward, 5.0f * kDeltaTime));
-				mouseAimController_.ResetToDirection(newTarget);
-			}
-
-			if (mouseAimEnabled_ && !hasManualInput && !pauseMouseAim) {
-				// === マウスエイムモード ===
-				mouseAimController_.CalculateSteeringInput(
-					flightModel_.GetOrientation(),
-					kDeltaTime,
-					finalPitch, finalRoll, finalYaw
-				);
-			} else {
-				// === 手動操縦モード ===
-				if (mouseAimEnabled_ && playerCamera_.GetFreeViewActive() && hasManualInput) {
-					mouseAimController_.ResetToDirection(flightModel_.GetForwardDirection());
-				}
-
-				// インストラクター ON/OFF
-				if (input->TriggerKey(DIK_I)) {
-					flightInstructor_.ToggleEnabled();
-				}
-
-				// インストラクターによる補正
-				flightInstructor_.ApplyCorrection(
-					manualPitch, manualRoll, manualYaw,
-					flightModel_.GetOrientation(),
-					finalPitch, finalRoll, finalYaw
-				);
-			}
-		} else {
-			if (mouseAimEnabled_) {
-				mouseAimController_.ResetToDirection(flightModel_.GetForwardDirection());
-			}
-			flightInstructor_.ApplyCorrection(
-				0.0f, 0.0f, 0.0f,
-				flightModel_.GetOrientation(),
-				finalPitch, finalRoll, finalYaw
-			);
-		}
-
-		flightModel_.SetControlInput(finalPitch, finalRoll, finalYaw);
-
-		// --- フラップ / エアブレーキ ---
-		flightModel_.SetFlapInput(allowThrottle && input->PushKey(DIK_F));
-		flightModel_.SetAirBrakeInput(allowThrottle && input->PushKey(DIK_B));
 	} else {
 		flightModel_.SetControlInput(0.0f, 0.0f, 0.0f);
 		flightModel_.SetThrottleInput(0.0f);
@@ -259,142 +89,23 @@ void StageScene::UpdateFlightControls(float gameDeltaTime) {
 // 射撃・兵装入力更新
 // ============================================================
 void StageScene::UpdateCombatFiring(float gameDeltaTime) {
-	Input* input = Input::GetInstance();
-	isFiringThisFrame_ = false;
 	const bool allowWeapon = MissionManager::GetInstance().IsPlayerWeaponAllowed();
+	const bool allowWeaponSwitch = IsGameplayActive() && !isPaused_ && !combatBootSequence_.IsWaitingForSpace();
+	const bool canFireWeapon = !isMissionCleared_ && !isMissionFailed_ &&
+		sortieIntroTimer_ >= sortieIntroDuration_;
 
-	if (weaponSwitchCooldown_ > 0.0f) {
-		weaponSwitchCooldown_ = (std::max)(0.0f, weaponSwitchCooldown_ - gameDeltaTime);
-	}
+	Player::ControlPermissions perms{};
+	perms.allowWeapon = allowWeapon;
 
-	// マウススクロールホイールで機関砲 / ミサイルを切り替え
-	if (allowWeapon && IsGameplayActive() && !isPaused_ && !combatBootSequence_.IsWaitingForSpace() && input) {
-		const Input::MouseMove mouseMove = input->GetMouseMove();
-		if (mouseMove.lZ != 0 && weaponSwitchCooldown_ <= 0.0f) {
-			activeWeaponMode_ = (activeWeaponMode_ == WeaponMode::Gun) ? WeaponMode::Missile : WeaponMode::Gun;
-			weaponSwitchCooldown_ = 0.12f;
-		}
-	}
-
-	const bool canFireWeapon = allowWeapon && !isMissionCleared_ && !isMissionFailed_ &&
-		sortieIntroTimer_ >= sortieIntroDuration_ && input != nullptr;
-	const bool triggerGun = input && input->PushMouse(0);
-	const bool triggerMissile = input && input->TriggerMouse(0);
-	if (canFireWeapon && activeWeaponMode_ == WeaponMode::Gun && triggerGun) {
-		int ammoBefore = gunpod_.GetCurrentAmmo();
-		gunpod_.Fire();
-		if (gunpod_.GetCurrentAmmo() < ammoBefore) {
-			isFiringThisFrame_ = true;
-			Vector3 aircraftPos = flightModel_.GetPosition();
-			Vector3 aircraftRight = flightModel_.GetRightDirection();
-			Vector3 aircraftUp = flightModel_.GetUpDirection();
-			Vector3 aircraftForward = flightModel_.GetForwardDirection();
-			Vector3 aircraftVelocity = flightModel_.GetVelocity();
-
-			lastMuzzleLocalOffset_ = gunpod_.GetLastFiredMuzzleOffset();
-			Vector3 firePos = Add(
-				aircraftPos,
-				Add(
-					Add(Multiply(lastMuzzleLocalOffset_.x, aircraftRight), Multiply(lastMuzzleLocalOffset_.y, aircraftUp)),
-					Multiply(lastMuzzleLocalOffset_.z, aircraftForward)
-				)
-			);
-			Vector3 fireDir = aircraftForward;
-
-			float muzzleSpeed = 500.0f;
-			Vector3 muzzleVelocity = Multiply(muzzleSpeed, fireDir);
-			Vector3 bulletVelocity = Add(aircraftVelocity, muzzleVelocity);
-
-			bulletManager_.SpawnBullet(firePos, bulletVelocity, 10.0f);
-			GunCombatEffectEmitter::EmitMuzzleGas(firePos, fireDir, aircraftVelocity, aircraftUp);
-
-			// --- 薬莢の放出エフェクト ---
-			{
-				Vector3 velocity = flightModel_.GetVelocity();
-				Vector3 right = flightModel_.GetRightDirection();
-				Vector3 up = flightModel_.GetUpDirection();
-				Vector3 forward = flightModel_.GetForwardDirection();
-
-				Vector3 casingPos = Add(aircraftPos, Multiply(-2.0f, forward));
-				casingPos = Add(casingPos, Multiply(-0.4f, right));
-				casingPos = Add(casingPos, Multiply(-0.5f, up));
-
-				ParticleParameters casingParams;
-				Vector3 localMinVel = Add(Add(Multiply(-2.0f, right), Multiply(-3.0f, up)), Multiply(-18.0f, forward));
-				Vector3 localMaxVel = Add(Add(Multiply(-0.5f, right), Multiply(-1.0f, up)), Multiply(-10.0f, forward));
-				
-				casingParams.minVelocity = Add(velocity, localMinVel);
-				casingParams.maxVelocity = Add(velocity, localMaxVel);
-				casingParams.acceleration = { 0.0f, -9.8f, 0.0f };
-				casingParams.minLifeTime = 1.2f;
-				casingParams.maxLifeTime = 1.8f;
-				casingParams.minScale = 0.12f;
-				casingParams.maxScale = 0.18f;
-				casingParams.endScale = 0.08f;
-				casingParams.fadeOut = true;
-				casingParams.minColor = { 0.95f, 0.75f, 0.15f, 1.0f };
-				casingParams.maxColor = { 1.0f, 0.85f, 0.30f, 1.0f };
-				casingParams.minRotation = 0.0f;
-				casingParams.maxRotation = 6.283185f;
-				casingParams.minRotationSpeed = -15.0f;
-				casingParams.maxRotationSpeed = 15.0f;
-				casingParams.randomPositionRange = 0.0f;
-
-				ParticleManager::GetInstance()->Emit("Casing", casingPos, casingParams, 1);
-			}
-
-			// マズルフラッシュの間引き
-			muzzleFlashCount_++;
-			if (muzzleFlashCount_ % 2 == 0) {
-				EffectManager::GetInstance()->EmitMuzzleFlash(firePos, fireDir);
-				muzzleFlashTimer_ = 0.08f;
-
-				muzzleFlashRandomScale_ = 0.8f + (rand() % 40) / 100.0f;
-				muzzleFlashRandomRoll_ = (rand() % 628) / 100.0f;
-				muzzleFlashRandomAlpha_ = 0.8f + (rand() % 20) / 100.0f;
-
-				PointLight* pLight = Object3dCommon::GetInstance()->GetPointLightData();
-				if (pLight) {
-					pLight->position = firePos;
-					pLight->color = { 1.0f, 0.4f, 0.05f, 1.0f };
-					pLight->intensity = 30.0f;
-					pLight->radius = 30.0f;
-					pLight->decay = 2.0f;
-				}
-			}
-		}
-	} else if (canFireWeapon && activeWeaponMode_ == WeaponMode::Missile && triggerMissile) {
-		if (missileLauncher_ && missileLauncher_->IsReadyToFire() && missileManager_.IsLocked()) {
-			Vector3 localPylonOffset{};
-			if (missileLauncher_->TryConsumeMissile(localPylonOffset)) {
-				const Vector3 acPos = flightModel_.GetPosition();
-				const Vector3 acRight = flightModel_.GetRightDirection();
-				const Vector3 acUp = flightModel_.GetUpDirection();
-				const Vector3 acFwd = flightModel_.GetForwardDirection();
-				const Vector3 launchPos = Add(
-					acPos,
-					Add(Add(Multiply(localPylonOffset.x, acRight), Multiply(localPylonOffset.y, acUp)), Multiply(localPylonOffset.z, acFwd))
-				);
-
-				if (missileManager_.LaunchLockedMissile(launchPos, flightModel_.GetVelocity(), acFwd)) {
-					if (CameraManager::GetInstance()->GetActiveCamera()) {
-						CameraManager::GetInstance()->GetActiveCamera()->Shake(0.18f, 1.2f);
-					}
-				}
-			}
-		}
-	}
-
-	if (muzzleFlashTimer_ > 0.0f) {
-		muzzleFlashTimer_ -= gameDeltaTime;
-	}
-
-	// 動的ライトの減衰
-	PointLight* pLight = Object3dCommon::GetInstance()->GetPointLightData();
-	if (pLight && pLight->intensity > 0.0f) {
-		pLight->intensity -= 200.0f * gameDeltaTime;
-		if (pLight->intensity < 0.0f) { pLight->intensity = 0.0f; }
-	}
+	player_.UpdateWeapons(
+		gameDeltaTime,
+		currentPlayerCmd_,
+		perms,
+		allowWeaponSwitch,
+		canFireWeapon,
+		bulletManager_,
+		missileManager_,
+		CameraManager::GetInstance()->GetActiveCamera());
 }
 
 // ============================================================
@@ -471,8 +182,7 @@ void StageScene::UpdateFlightAndEffects(float gameDeltaTime) {
 		if (isFreeFlightMode_) {
 			constexpr float kFreeFlightInitialSpeed = 400.0f / 3.6f;
 			flightModel_.SetVelocity(Multiply(kFreeFlightInitialSpeed, flightModel_.GetForwardDirection()));
-			flightModel_.SetThrottle(throttle_);
-			flightModel_.SetThrottleInput(throttle_);
+			player_.ApplyThrottleImmediate(player_.GetThrottle());
 		}
 		if (!isGameOver_ && !isMissionCleared_) {
 			flightModel_.SetInvulnerable(false);
@@ -568,14 +278,7 @@ void StageScene::UpdateFlightAndEffects(float gameDeltaTime) {
 		ambientWeather_.Update(gameDeltaTime, weatherCenter);
 
 		// 2. カウンターメジャー（チャフ＆フレア）更新
-		CountermeasureSystem::AircraftEmitterState cmState{};
-		cmState.position = aircraftPos;
-		cmState.velocity = acVel;
-		cmState.forward = forward;
-		cmState.right = right;
-		cmState.up = acUp;
-		cmState.floorY = flightModel_.GetGroundElevation();
-		countermeasures_.Update(gameDeltaTime, cmState);
+		player_.UpdateSystems(gameDeltaTime, false);
 
 		// 3. 高G主翼上面ベイパークラウド・遷音速ベイパー・音速突破ソニックブーム更新
 		if (!isGameOver_) {
@@ -633,7 +336,7 @@ void StageScene::ApplyMissionLiveSyncUpdate() {
 			StageRadioDefaults::kZeroTimeLimit,
 			std::cos(halfYaw)
 		});
-		mouseAimController_.ResetToDirection(flightModel_.GetForwardDirection());
+		player_.ResetMouseAimToForward();
 	}
 
 	static const std::vector<EnemySpawnData> kEmptyAir = {};
@@ -666,16 +369,17 @@ void StageScene::UpdateCombatAndMission(float gameDeltaTime) {
 	}
 
 	if (gameDeltaTime > 0.0001f) {
-		gunpod_.Update(gameDeltaTime);
+		player_.GetGunPod().Update(gameDeltaTime);
 		bulletManager_.Update(gameDeltaTime);
 		enemyManager_.Update(gameDeltaTime);
 
 		const bool seekerEnabled =
-			(activeWeaponMode_ == WeaponMode::Missile) &&
+			player_.IsMissileSelected() &&
 			MissionManager::GetInstance().IsPlayerWeaponAllowed() &&
 			IsGameplayActive() &&
 			!isPaused_;
-		const int remainingMissiles = missileLauncher_ ? missileLauncher_->GetCurrentMissiles() : 0;
+		const MissileLauncher* launcher = player_.GetMissileLauncher();
+		const int remainingMissiles = launcher ? launcher->GetCurrentMissiles() : 0;
 		missileManager_.UpdateSeeker(
 			gameDeltaTime,
 			seekerEnabled,
@@ -703,8 +407,8 @@ void StageScene::UpdateCombatAndMission(float gameDeltaTime) {
 	// ミッション目標 & トリガー評価
 	const auto& activeMission = missionManager.GetCurrentMission();
 	if (IsGameplayActive()) {
-		if (activeMission.minAmmoReserve > 0 && gunpod_.GetCurrentAmmo() < activeMission.minAmmoReserve) {
-			gunpod_.ReplenishAmmo();
+		if (activeMission.minAmmoReserve > 0 && player_.GetGunPod().GetCurrentAmmo() < activeMission.minAmmoReserve) {
+			player_.GetGunPod().ReplenishAmmo();
 		}
 
 		bool aimMovedThisFrame = false;
@@ -715,7 +419,7 @@ void StageScene::UpdateCombatAndMission(float gameDeltaTime) {
 				aimMovedThisFrame = true;
 			}
 		}
-		const Vector3 curAimDir = mouseAimController_.GetTargetDirection();
+		const Vector3 curAimDir = player_.GetMouseAimController().GetTargetDirection();
 		if (!hasPrevAimDir_) {
 			prevAimDir_ = curAimDir;
 			hasPrevAimDir_ = true;
@@ -734,7 +438,7 @@ void StageScene::UpdateCombatAndMission(float gameDeltaTime) {
 			missionElapsedTime_,
 			&enemyManager_,
 			gameDeltaTime,
-			throttle_,
+			player_.GetThrottle(),
 			aimMovedThisFrame,
 			radioCommunicator_.IsActive()
 		);
@@ -907,7 +611,7 @@ void StageScene::UpdateCamera(float gameDeltaTime) {
 
 		if (combatBootSequence_.IsQuickMode()) {
 			// クイックリトライ・リスタート時は横からのドローン追従カメラではなく、即座に通常自機追従カメラ視点にする
-			playerCamera_.Update(gameDeltaTime, &flightModel_, &mouseAimController_, mouseAimEnabled_);
+			playerCamera_.Update(gameDeltaTime, &flightModel_, &player_.GetMouseAimController(), player_.IsMouseAimEnabled());
 		} else {
 			Vector3 camPos{};
 			Vector3 lookTarget{};
@@ -967,7 +671,7 @@ void StageScene::UpdateCamera(float gameDeltaTime) {
 
 		playerCamera_.SnapTo(targetCamPos, lookTarget);
 	} else {
-		playerCamera_.Update(gameDeltaTime, &flightModel_, &mouseAimController_, mouseAimEnabled_);
+		playerCamera_.Update(gameDeltaTime, &flightModel_, &player_.GetMouseAimController(), player_.IsMouseAimEnabled());
 	}
 
 	// 最新フレームのカメラViewProjection行列を自機3DモデルのWVP定数バッファへ即時反映
@@ -1013,11 +717,12 @@ void StageScene::UpdateDebugAndStatusUI(float gameDeltaTime) {
 
 	ImGui::Separator();
 	ImGui::Text("=== Engine ===");
-	const bool isThrottleWep = throttle_ > flightModel_.GetNormalThrottleLimit() + 0.005f;
+	const float curThrottle = player_.GetThrottle();
+	const bool isThrottleWep = curThrottle > flightModel_.GetNormalThrottleLimit() + 0.005f;
 	if (isThrottleWep) {
-		ImGui::TextColored(ImVec4(1.0f, 0.45f, 0.20f, 1.0f), "Throttle: %.0f%% [WEP]", throttle_ * 100.0f);
+		ImGui::TextColored(ImVec4(1.0f, 0.45f, 0.20f, 1.0f), "Throttle: %.0f%% [WEP]", curThrottle * 100.0f);
 	} else {
-		ImGui::Text("Throttle: %.0f%%", throttle_ * 100.0f);
+		ImGui::Text("Throttle: %.0f%%", curThrottle * 100.0f);
 	}
 	ImGui::Text("Engine Output: %.0f%%", flightModel_.GetCurrentThrottle() * 100.0f);
 	const float abIntensityDbg = flightModel_.GetAfterburnerIntensity();
@@ -1026,7 +731,7 @@ void StageScene::UpdateDebugAndStatusUI(float gameDeltaTime) {
 	} else {
 		ImGui::TextDisabled("Afterburner: OFF (0%%)");
 	}
-	ImGui::Checkbox("Hold W for WEP (Release -> 100%)", &holdWForWep_);
+	ImGui::Checkbox("Hold W for WEP (Release -> 100%)", &player_.GetHoldWForWepRef());
 	ImGui::Text("Fuel: %.1f kg", flightModel_.GetCurrentFuel());
 
 	ImGui::Separator();
@@ -1090,13 +795,15 @@ void StageScene::UpdateDebugAndStatusUI(float gameDeltaTime) {
 
 	ImGui::Separator();
 	ImGui::Text("=== Mouse Aim ===");
-	ImGui::Text("Mode: %s", mouseAimEnabled_ ? "MOUSE AIM (PID)" : "MANUAL");
-	if (mouseAimEnabled_) {
-		float sens = mouseAimController_.GetSensitivity();
+	const bool mouseAimOn = player_.IsMouseAimEnabled();
+	auto& mouseAimCtrl = player_.GetMouseAimController();
+	ImGui::Text("Mode: %s", mouseAimOn ? "MOUSE AIM (PID)" : "MANUAL");
+	if (mouseAimOn) {
+		float sens = mouseAimCtrl.GetSensitivity();
 		if (ImGui::SliderFloat("Sensitivity", &sens, 0.01f, 1.0f, "%.3f")) {
-			mouseAimController_.SetSensitivity(sens);
+			mouseAimCtrl.SetSensitivity(sens);
 		}
-		Vector3 tDir = mouseAimController_.GetTargetDirection();
+		Vector3 tDir = mouseAimCtrl.GetTargetDirection();
 		ImGui::Text("Target Dir: (%.2f, %.2f, %.2f)", tDir.x, tDir.y, tDir.z);
 
 		if (ImGui::TreeNode("PID Tuning")) {
@@ -1109,22 +816,23 @@ void StageScene::UpdateDebugAndStatusUI(float gameDeltaTime) {
 					ImGui::TreePop();
 				}
 			};
-			pidSliders("Pitch PID", mouseAimController_.GetPitchPID());
-			pidSliders("Roll PID", mouseAimController_.GetRollPID());
-			pidSliders("Yaw PID", mouseAimController_.GetYawPID());
-			pidSliders("Bank Level PID", mouseAimController_.GetBankPID());
+			pidSliders("Pitch PID", mouseAimCtrl.GetPitchPID());
+			pidSliders("Roll PID", mouseAimCtrl.GetRollPID());
+			pidSliders("Yaw PID", mouseAimCtrl.GetYawPID());
+			pidSliders("Bank Level PID", mouseAimCtrl.GetBankPID());
 			ImGui::TreePop();
 		}
 	}
 
+	auto& cmSystem = player_.GetCountermeasures();
 	ImGui::Separator();
 	ImGui::Text("=== Controls ===");
 	ImGui::Text("Mouse: Aim direction (PID)");
 	ImGui::Text("LShift/LCtrl: Pitch | A/D: Roll | Q/E: Yaw (override)");
 	ImGui::Text("W/S: Throttle (Hold/Tap W at 100% -> WEP & A/B)");
 	ImGui::Text("F: Flaps | B: AirBrake | X: Chaff & Flares (%d/%d)",
-		countermeasures_.GetRemainingAmmo(), countermeasures_.GetMaxAmmo());
-	ImGui::Text("M: Mouse Aim [%s]", mouseAimEnabled_ ? "ON" : "OFF");
+		cmSystem.GetRemainingAmmo(), cmSystem.GetMaxAmmo());
+	ImGui::Text("M: Mouse Aim [%s]", mouseAimOn ? "ON" : "OFF");
 
 	ImGui::Separator();
 	if (ImGui::CollapsingHeader("GPU Particle Effects (Contest)")) {
@@ -1132,8 +840,8 @@ void StageScene::UpdateDebugAndStatusUI(float gameDeltaTime) {
 			aeroVapor_.GetCurrentMach(),
 			aeroVapor_.GetCurrentWingVaporIntensity() * 100.0f,
 			aeroVapor_.GetCurrentStallVaporIntensity() * 100.0f,
-			countermeasures_.GetRemainingAmmo(),
-			countermeasures_.GetMaxAmmo());
+			cmSystem.GetRemainingAmmo(),
+			cmSystem.GetMaxAmmo());
 		ImGui::Text("Targets Alive -> Air: %d | Ground: %d",
 			enemyManager_.GetAliveAirCount(),
 			enemyManager_.GetAliveGroundCount());
@@ -1150,13 +858,13 @@ void StageScene::UpdateDebugAndStatusUI(float gameDeltaTime) {
 		}
 
 		if (ImGui::Button("Deploy Chaff & Flares [X]")) {
-			countermeasures_.TriggerSalvo();
+			cmSystem.TriggerSalvo();
 		}
 		ImGui::SameLine();
 		if (ImGui::Button("Replenish Missiles & Flares")) {
-			countermeasures_.Replenish();
-			if (missileLauncher_) {
-				missileLauncher_->ReplenishMissiles();
+			cmSystem.Replenish();
+			if (MissileLauncher* launcher = player_.GetMissileLauncher()) {
+				launcher->ReplenishMissiles();
 			}
 		}
 		if (ImGui::Button("Test Sonic Boom")) {
@@ -1211,7 +919,7 @@ void StageScene::UpdateDebugAndStatusUI(float gameDeltaTime) {
 			enemyManager_.SpawnGroundEnemies({ groundTarget });
 		}
 	}
-	ImGui::Text("I: Instructor [%s]", flightInstructor_.IsEnabled() ? "ON" : "OFF");
+	ImGui::Text("I: Instructor [%s]", player_.GetFlightInstructor().IsEnabled() ? "ON" : "OFF");
 	ImGui::Text("P: Cursor Lock [%s]", (input && input->IsCursorLocked()) ? "LOCKED" : "FREE");
 
 	ImGui::End();
@@ -1230,21 +938,21 @@ void StageScene::UpdateDebugAndStatusUI(float gameDeltaTime) {
 	ImGui::Text("Total Enemies: %d / %d (Air: %d, Ground: %d)", 
 		enemyManager_.GetDestroyedCount(), enemyManager_.GetTotalCount(),
 		enemyManager_.GetAliveAirCount(), enemyManager_.GetAliveGroundCount());
-	ImGui::Text("Ammo: %d / %d", gunpod_.GetCurrentAmmo(), gunpod_.GetMaxAmmo());
+	ImGui::Text("Ammo: %d / %d", player_.GetGunPod().GetCurrentAmmo(), player_.GetGunPod().GetMaxAmmo());
 	ImGui::Text("Bullets Active: %u", bulletManager_.GetActiveBulletCount());
-	ImGui::Text("Weapon Mode: %s (Scroll to Switch)", activeWeaponMode_ == WeaponMode::Missile ? "MISSILE" : "GUN");
-	if (missileLauncher_) {
+	ImGui::Text("Weapon Mode: %s (Scroll to Switch)", player_.IsMissileSelected() ? "MISSILE" : "GUN");
+	if (MissileLauncher* launcher = player_.GetMissileLauncher()) {
 		const auto& seeker = missileManager_.GetSeekerStatus();
 		const char* seekerLabels[] = { "OFF", "WARMING", "SEARCH", "LOCKING", "LOCKED" };
 		const int stIdx = std::clamp(static_cast<int>(seeker.state), 0, 4);
 		ImGui::Text("Missiles: %d / %d | Active: %u | Seeker: %s (%.0f%%)",
-			missileLauncher_->GetCurrentMissiles(),
-			missileLauncher_->GetMaxMissiles(),
+			launcher->GetCurrentMissiles(),
+			launcher->GetMaxMissiles(),
 			missileManager_.GetActiveMissileCount(),
 			seekerLabels[stIdx],
 			seeker.lockProgress * 100.0f);
 		if (ImGui::Button("Replenish Missiles")) {
-			missileLauncher_->ReplenishMissiles();
+			launcher->ReplenishMissiles();
 		}
 	}
 	
@@ -1511,13 +1219,13 @@ void StageScene::UpdatePostEffects(float deltaTime) {
 	hudData.elapsedTime = missionElapsedTime_;
 	hudData.isElapsedTimerMode =
 		(MissionManager::GetInstance().GetCurrentMission().timeLimit <= StageRadioDefaults::kZeroTimeLimit);
-	hudData.currentAmmo = gunpod_.GetCurrentAmmo();
-	hudData.maxAmmo = gunpod_.GetMaxAmmo();
-	hudData.isFiring = isFiringThisFrame_;
+	hudData.currentAmmo = player_.GetGunPod().GetCurrentAmmo();
+	hudData.maxAmmo = player_.GetGunPod().GetMaxAmmo();
+	hudData.isFiring = player_.IsFiringThisFrame();
 	hudData.aircraftPosition = flightModel_.GetPosition();
 	hudData.aircraftVelocity = flightModel_.GetVelocity();
 	hudData.aircraftForward = flightModel_.GetForwardDirection();
-	hudData.mouseAimTargetDirection = mouseAimController_.GetTargetDirection();
+	hudData.mouseAimTargetDirection = player_.GetMouseAimController().GetTargetDirection();
 	const bool showGameplayReticles =
 		IsGameplayActive() &&
 		!isPaused_ &&
@@ -1527,7 +1235,7 @@ void StageScene::UpdatePostEffects(float deltaTime) {
 		endSequence_ == StageEndSequence::None &&
 		!combatBootSequence_.IsWaitingForSpace();
 	hudData.showReticles = showGameplayReticles;
-	hudData.mouseAimEnabled = mouseAimEnabled_ && showGameplayReticles;
+	hudData.mouseAimEnabled = player_.IsMouseAimEnabled() && showGameplayReticles;
 	if (cam) {
 		hudData.viewProjectionMatrix = cam->GetViewProjectionMatrix();
 	}
@@ -1724,7 +1432,7 @@ void StageScene::UpdatePostEffects(float deltaTime) {
 		}
 
 		hudData.guide.visible = missionManager.BuildActiveGuideHUD(
-			throttle_,
+			player_.GetThrottle(),
 			targetDamageRatio,
 			hudData.guide.title,
 			hudData.guide.sub,
@@ -1743,7 +1451,8 @@ void StageScene::UpdatePostEffects(float deltaTime) {
 
 	{
 		const auto& seeker = missileManager_.GetSeekerStatus();
-		hudData.missileSeeker.isMissileSelected = (activeWeaponMode_ == WeaponMode::Missile);
+		const MissileLauncher* launcher = player_.GetMissileLauncher();
+		hudData.missileSeeker.isMissileSelected = player_.IsMissileSelected();
 		hudData.missileSeeker.seekerState = static_cast<int>(seeker.state);
 		hudData.missileSeeker.warmupProgress = seeker.warmupProgress;
 		hudData.missileSeeker.lockProgress = seeker.lockProgress;
@@ -1752,9 +1461,9 @@ void StageScene::UpdatePostEffects(float deltaTime) {
 		hudData.missileSeeker.aircraftRight = flightModel_.GetRightDirection();
 		hudData.missileSeeker.outerGimbalAngleDeg = seeker.outerGimbalAngleDeg;
 		hudData.missileSeeker.innerAcqAngleDeg = seeker.innerAcqAngleDeg;
-		hudData.missileSeeker.currentMissiles = missileLauncher_ ? missileLauncher_->GetCurrentMissiles() : 0;
-		hudData.missileSeeker.maxMissiles = missileLauncher_ ? missileLauncher_->GetMaxMissiles() : 0;
-		hudData.missileSeeker.cooldownRatio = missileLauncher_ ? missileLauncher_->GetCooldownRatio() : 0.0f;
+		hudData.missileSeeker.currentMissiles = launcher ? launcher->GetCurrentMissiles() : 0;
+		hudData.missileSeeker.maxMissiles = launcher ? launcher->GetMaxMissiles() : 0;
+		hudData.missileSeeker.cooldownRatio = launcher ? launcher->GetCooldownRatio() : 0.0f;
 		hudData.missileSeeker.hasTarget = seeker.hasTarget;
 		hudData.missileSeeker.targetDistanceMeters = seeker.targetDistance;
 		for (const auto& m : missileManager_.GetMissiles()) {
@@ -1768,15 +1477,16 @@ void StageScene::UpdatePostEffects(float deltaTime) {
 
 	// 5. War Thunder風フライト計器UIの更新
 	FlightInfoUIData infoData{};
-	infoData.throttle = throttle_;
+	const MissileLauncher* launcher = player_.GetMissileLauncher();
+	infoData.throttle = player_.GetThrottle();
 	infoData.normalThrottleLimit = flightModel_.GetNormalThrottleLimit();
-	infoData.isWepActive = (throttle_ > infoData.normalThrottleLimit + 0.005f);
+	infoData.isWepActive = (infoData.throttle > infoData.normalThrottleLimit + 0.005f);
 	infoData.speed = flightModel_.GetSpeed();
-	infoData.currentAmmo = gunpod_.GetCurrentAmmo();
-	infoData.maxAmmo = gunpod_.GetMaxAmmo();
-	infoData.currentMissiles = missileLauncher_ ? missileLauncher_->GetCurrentMissiles() : 0;
-	infoData.maxMissiles = missileLauncher_ ? missileLauncher_->GetMaxMissiles() : 0;
-	infoData.isMissileSelected = (activeWeaponMode_ == WeaponMode::Missile);
+	infoData.currentAmmo = player_.GetGunPod().GetCurrentAmmo();
+	infoData.maxAmmo = player_.GetGunPod().GetMaxAmmo();
+	infoData.currentMissiles = launcher ? launcher->GetCurrentMissiles() : 0;
+	infoData.maxMissiles = launcher ? launcher->GetMaxMissiles() : 0;
+	infoData.isMissileSelected = player_.IsMissileSelected();
 	infoData.missileSeekerState = static_cast<int>(missileManager_.GetSeekerStatus().state);
 	infoData.absoluteAltitude = flightModel_.GetPosition().y;
 	infoData.relativeAltitude = currentAgl;

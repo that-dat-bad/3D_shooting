@@ -9,10 +9,7 @@
 #include "../Camera/PlayerCamera.h"
 #include "FlightModel/AircraftConfig.h"
 #include "FlightModel/FlightModel.h"
-#include "FlightModel/FlightInstructor.h"
-#include "FlightModel/MouseAimController.h"
-#include "FlightModel/Payload/Gunpod.h"
-#include "FlightModel/Payload/MissileLauncher.h"
+#include "../Player/Player.h"
 #include "Enemy/EnemyManager.h"
 #include "Bullet/BulletManager.h"
 #include "Bullet/MissileManager.h"
@@ -29,7 +26,6 @@
 #include "../UI/RadioCommunicator.h"
 #include "../UI/InfoUI.h"
 #include "../Graphics/Afterburner.h"
-#include "../Effect/CountermeasureSystem.h"
 #include "../Effect/AeroVaporSystem.h"
 #include "../Effect/AfterburnerParticleEmitter.h"
 #include "../Effect/AmbientWeatherSystem.h"
@@ -86,8 +82,9 @@ private:
 	// フライトモデル
 	FlightModel flightModel_;
 
-	// フライトインストラクター
-	FlightInstructor flightInstructor_;
+	// プレイヤー: 操縦入力・武装・カウンターメジャー
+	Player player_;
+	Player::Command currentPlayerCmd_{};
 
 	// 描画用 3Dオブジェクト
 	std::unique_ptr<Object3d> aircraftObject_ = nullptr;
@@ -120,23 +117,8 @@ private:
 	PlayerCamera playerCamera_;
 
 	// ============================
-	// マウスエイム操縦
-	// ============================
-	MouseAimController mouseAimController_;
-	bool mouseAimEnabled_ = true;    // マウスエイムモード ON/OFF
-
-	// ============================
 	// 戦闘システム
 	// ============================
-	enum class WeaponMode {
-		Gun = 0,
-		Missile = 1
-	};
-	WeaponMode activeWeaponMode_ = WeaponMode::Gun;
-	float weaponSwitchCooldown_ = 0.0f;
-
-	GunPod gunpod_;
-	MissileLauncher* missileLauncher_ = nullptr; // 所有権は flightModel_ が保持
 	EnemyManager enemyManager_;
 	BulletManager bulletManager_;
 	MissileManager missileManager_;
@@ -161,18 +143,6 @@ private:
 		bool IsCollisionActive() const override { return !scene_->isMissionFailed_ && !scene_->isMissionCleared_; }
 	};
 	PlayerCollisionBody playerBody_;
-
-	// 追従マズルフラッシュ描画用タイマー
-	float muzzleFlashTimer_ = 0.0f;
-	MyMath::Vector3 lastMuzzleLocalOffset_{ 0.0f, 0.0f, 8.0f };
-	
-	// マズルフラッシュの間引き制御用カウンター
-	int muzzleFlashCount_ = 0;
-	
-	// マズルフラッシュのランダム化パラメータ
-	float muzzleFlashRandomScale_ = 1.0f;
-	float muzzleFlashRandomRoll_ = 0.0f;
-	float muzzleFlashRandomAlpha_ = 1.0f;
 
 	// ============================
 	// ゲームオーバー / クリア演出シーケンス
@@ -238,7 +208,6 @@ private:
 	bool hasSentDamageWarningRadio_ = false;
 	int lastRadioKillCount_ = StageRadioDefaults::kInitialKillCount;
 	void UpdateRadioCommunications(float gameDeltaTime);
-	bool isFiringThisFrame_ = false;
 	bool clearFadeOutActive_ = false;
 	float clearFadeOutTimer_ = 0.0f;
 	float hitMarkerTimer_ = 0.0f;
@@ -251,11 +220,6 @@ private:
 	float playerCollisionRadius_ = 2.0f; // プレイヤーの当たり判定の半径
 	bool wasInSortieIntro_ = false;
 
-	// スロットル入力状態
-	float throttle_ = 0.0f;
-	float wepDetentTimer_ = 0.0f;
-	bool holdWForWep_ = false;
-
 	// 経過時間
 	float totalTime_ = 0.0f;
 
@@ -266,7 +230,6 @@ private:
 	EnvironmentManager environmentManager_;
 
 	// GPUパーティクル連携エフェクト群（単一責務モジュール委譲）
-	CountermeasureSystem countermeasures_;
 	AeroVaporSystem aeroVapor_;
 	AfterburnerParticleEmitter afterburnerParticles_;
 	AmbientWeatherSystem ambientWeather_;
