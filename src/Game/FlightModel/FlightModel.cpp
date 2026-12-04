@@ -74,6 +74,8 @@ void FlightModel::Initialize(const AirframeData& airframeData, const EngineData&
 	gEffectsEnabled_ = true;
 	isAutopilot_ = false;
 	groundElevation_ = kDefaultGroundElevation;
+	isOnGround_ = false;
+	wheelBrakeInput_ = false;
 
 	// 入力状態をリセット
 	targetThrottle_ = 0.0f;
@@ -99,10 +101,11 @@ void FlightModel::Update(float deltaTime)
 	float fuelLeak = airframe_.GetFuelLeakRate() * deltaTime;
 	airframe_.ConsumeInternalFuel(fuelConsumption + fuelLeak);
 
-	// 3. フラップ・エアブレーキの更新
+	// 3. フラップ・エアブレーキ・ギアの更新
 	float speed = MyMath::Length(velocity_);
 	airframe_.UpdateFlap(deltaTime, speed);
 	airframe_.UpdateAirBrake(deltaTime);
+	airframe_.UpdateGear(deltaTime, speed);
 
 	// 4. ペイロードの更新
 	for (auto& payload : payloads_) {
@@ -149,13 +152,39 @@ void FlightModel::Update(float deltaTime)
 	// 10. 位置の更新
 	position_ = MyMath::Add(position_, MyMath::Multiply(deltaTime, velocity_));
 
-	// 10.5. 地面・水面との部位別物理衝突判定 & ダメージ計算・転倒トルク
+	// 10.5. ギア接地・滑走・地面衝突判定
 	inWaterContact_ = false;
 	if (hasWaterSurface_ && waterDepth_ >= 1.2f) {
 		inWaterContact_ = airframe_.GetDamageModel().ProcessWaterCollision(
 			position_, orientation_, velocity_, angularVelocity_, deltaTime, waterElevation_, waterDepth_, false);
 	}
-	airframe_.GetDamageModel().ProcessGroundCollision(position_, orientation_, velocity_, angularVelocity_, deltaTime, groundElevation_);
+	isOnGround_ = false;
+	bool handledGearLanding = false;
+	const float gearFloorY = groundElevation_ + airframe_.GetGearHeight();
+	if (!inWaterContact_ && airframe_.IsGearExtended() && GetUpDirection().y > 0.75f && position_.y <= gearFloorY) {
+		if (velocity_.y > -9.0f && speed < 130.0f) {
+			isOnGround_ = true;
+			handledGearLanding = true;
+			position_.y = gearFloorY;
+			if (velocity_.y < 0.0f) {
+				velocity_.y = 0.0f;
+			}
+			const float frictionRate = wheelBrakeInput_ ? 1.8f : 0.18f;
+			const float horizDamp = std::exp(-frictionRate * deltaTime);
+			velocity_.x *= horizDamp;
+			velocity_.z *= horizDamp;
+			if (wheelBrakeInput_ && std::hypot(velocity_.x, velocity_.z) < 2.0f) {
+				velocity_.x = 0.0f;
+				velocity_.z = 0.0f;
+			}
+			const float rotDamp = std::exp(-6.0f * deltaTime);
+			angularVelocity_.x *= rotDamp;
+			angularVelocity_.z *= rotDamp;
+		}
+	}
+	if (!handledGearLanding) {
+		airframe_.GetDamageModel().ProcessGroundCollision(position_, orientation_, velocity_, angularVelocity_, deltaTime, groundElevation_);
+	}
 
 	// 11. G計算
 	if (deltaTime > 0.0001f) {
@@ -362,6 +391,9 @@ MyMath::Vector3 FlightModel::CalculateTotalForce(float deltaTime)
 
 		// エアブレーキの追加抵抗
 		totalCd += airframe_.GetAirBrakePosition() * airframe_.GetAirBrakeDragBonus();
+
+		// ランディングギアの追加抵抗
+		totalCd += airframe_.GetGearPosition() * airframe_.GetGearDragBonus();
 
 		// ペイロードの追加抵抗
 		for (const auto& payload : payloads_) {

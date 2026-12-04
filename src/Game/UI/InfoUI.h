@@ -59,6 +59,18 @@ struct FlightInfoUIData {
 	float screenWidth = 1280.0f;     // 画面解像度幅
 	float screenHeight = 720.0f;    // 画面解像度高
 	float alpha = 1.0f;              // UI全体の不透明度
+	int flapMode = 0;                // フラップモード 0:収納 1:戦闘 2:離陸 3:着陸
+	float flapPosition = 0.0f;       // フラップ展開率
+	bool flapOverspeed = false;      // フラップ速度超過フラグ
+	bool flapDamaged = false;        // フラップ破損フラグ
+	bool airBrakeActive = false;     // エアブレーキ展開要求フラグ
+	float airBrakePosition = 0.0f;   // エアブレーキ展開率
+	bool gearDesired = false;        // ギア展開要求フラグ
+	float gearPosition = 0.0f;       // ギア展開率
+	bool gearOverspeed = false;      // ギア速度超過フラグ
+	bool gearDamaged = false;        // ギア破損フラグ
+	bool isOnGround = false;         // 接地中フラグ
+	bool isWheelBrakeActive = false; // ホイールブレーキ作動フラグ
 };
 
 // War Thunder風 戦闘フライト計器情報UI
@@ -116,4 +128,16 @@ private:
 	// 6. ミサイル残弾数
 	UIText labelMissile_;
 	UIText valMissile_;
+
+	// 7. フラップ
+	UIText labelFlap_;
+	UIText valFlap_;
+
+	// 8. エアブレーキ
+	UIText labelAirBrake_;
+	UIText valAirBrake_;
+
+	// 9. ランディングギア
+	UIText labelGear_;
+	UIText valGear_;
 };

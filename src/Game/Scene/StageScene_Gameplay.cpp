@@ -736,8 +736,22 @@ void StageScene::UpdateDebugAndStatusUI(float gameDeltaTime) {
 
 	ImGui::Separator();
 	ImGui::Text("=== Aero Devices ===");
-	ImGui::Text("Flap: %.0f%%", flightModel_.GetFlapPosition() * 100.0f);
-	ImGui::Text("AirBrake: %.0f%%", flightModel_.GetAirBrakePosition() * 100.0f);
+	const char* flapModeLabels[] = { "Raised", "Combat", "Takeoff", "Landing" };
+	const int flapIdx = std::clamp(static_cast<int>(flightModel_.GetFlapMode()), 0, 3);
+	ImGui::Text("Flap: %s (%.0f%%)%s%s",
+		flapModeLabels[flapIdx],
+		flightModel_.GetFlapPosition() * 100.0f,
+		flightModel_.IsFlapOverspeed() ? " [OVERSPEED]" : "",
+		flightModel_.IsFlapDamaged() ? " [DAMAGED]" : "");
+	ImGui::Text("AirBrake: %s (%.0f%%)",
+		flightModel_.IsAirBrakeDesired() ? "OPEN" : "CLOSED",
+		flightModel_.GetAirBrakePosition() * 100.0f);
+	ImGui::Text("Gear: %s (%.0f%%)%s%s%s",
+		flightModel_.IsGearDesired() ? "DOWN" : "UP",
+		flightModel_.GetGearPosition() * 100.0f,
+		flightModel_.IsGearOverspeed() ? " [OVERSPEED]" : "",
+		flightModel_.IsGearDamaged() ? " [DAMAGED]" : "",
+		flightModel_.IsOnGround() ? (flightModel_.IsWheelBrakeActive() ? " [GROUND/BRAKE]" : " [GROUND]") : "");
 
 	ImGui::Separator();
 	ImGui::Text("=== Damage Model ===");
@@ -830,7 +844,7 @@ void StageScene::UpdateDebugAndStatusUI(float gameDeltaTime) {
 	ImGui::Text("Mouse: Aim direction (PID)");
 	ImGui::Text("LShift/LCtrl: Pitch | A/D: Roll | Q/E: Yaw (override)");
 	ImGui::Text("W/S: Throttle (Hold/Tap W at 100% -> WEP & A/B)");
-	ImGui::Text("F: Flaps | B: AirBrake | X: Chaff & Flares (%d/%d)",
+	ImGui::Text("F: Flaps | H: AirBrake | G: Gear | X: Chaff & Flares (%d/%d)",
 		cmSystem.GetRemainingAmmo(), cmSystem.GetMaxAmmo());
 	ImGui::Text("M: Mouse Aim [%s]", mouseAimOn ? "ON" : "OFF");
 
@@ -1493,5 +1507,17 @@ void StageScene::UpdatePostEffects(float deltaTime) {
 	infoData.screenWidth = static_cast<float>(WinApp::kClientWidth);
 	infoData.screenHeight = static_cast<float>(WinApp::kClientHeight);
 	infoData.alpha = 1.0f;
+	infoData.flapMode = static_cast<int>(flightModel_.GetFlapMode());
+	infoData.flapPosition = flightModel_.GetFlapPosition();
+	infoData.flapOverspeed = flightModel_.IsFlapOverspeed();
+	infoData.flapDamaged = flightModel_.IsFlapDamaged();
+	infoData.airBrakeActive = flightModel_.IsAirBrakeDesired();
+	infoData.airBrakePosition = flightModel_.GetAirBrakePosition();
+	infoData.gearDesired = flightModel_.IsGearDesired();
+	infoData.gearPosition = flightModel_.GetGearPosition();
+	infoData.gearOverspeed = flightModel_.IsGearOverspeed();
+	infoData.gearDamaged = flightModel_.IsGearDamaged();
+	infoData.isOnGround = flightModel_.IsOnGround();
+	infoData.isWheelBrakeActive = flightModel_.IsWheelBrakeActive();
 	infoUI_.Update(deltaTime, infoData);
 }

@@ -34,6 +34,20 @@ struct AirframeData {
 	// --- エアブレーキ ---
 	float airBrakeDragBonus;    // エアブレーキ展開時のCd増加量
 	float airBrakeDeploySpeed;  // エアブレーキ展開/収納速度
+
+	// --- ランディングギア ---
+	float gearDragBonus = 0.06f;
+	float gearMaxSpeed = 115.0f;
+	float gearDeploySpeed = 0.45f;
+	float gearHeight = 2.2f;
+};
+
+// フラップ展開段階
+enum class FlapMode {
+	Raised = 0,
+	Combat = 1,
+	Takeoff = 2,
+	Landing = 3
 };
 
 // --- ダメージ部位 ---
@@ -50,8 +64,11 @@ enum class DamageZone {
 class Airframe {
 public:
 	Airframe() : currentInternalFuel_(0.0f), currentHealth_(0.0f),
-		flapPosition_(0.0f), flapDesired_(false),
-		airBrakePosition_(0.0f), airBrakeDesired_(false) {
+		flapPosition_(0.0f), flapDesired_(false), flapMode_(FlapMode::Raised),
+		flapOverspeedTimer_(0.0f), flapDamaged_(false),
+		airBrakePosition_(0.0f), airBrakeDesired_(false),
+		gearPosition_(0.0f), gearDesired_(false),
+		gearOverspeedTimer_(0.0f), gearDamaged_(false) {
 		for (int i = 0; i < static_cast<int>(DamageZone::Count); ++i) {
 			damageState_[i] = 0.0f;
 		}
@@ -71,18 +88,39 @@ public:
 	void TakeDamage(float damage);
 
 	// --- フラップ ---
-	void SetFlapDesired(bool desired) { flapDesired_ = desired; }
+	void SetFlapDesired(bool desired) { SetFlapMode(desired ? FlapMode::Landing : FlapMode::Raised); }
+	void SetFlapMode(FlapMode mode);
+	void CycleFlapMode();
+	FlapMode GetFlapMode() const { return flapMode_; }
+	float GetFlapTargetPosition() const;
+	float GetFlapSpeedLimit() const;
 	void UpdateFlap(float deltaTime, float speed);
 	float GetFlapPosition() const { return flapPosition_; }
-	bool  IsFlapOverspeed(float speed) const { return speed > flapMaxSpeed_; }
+	bool  IsFlapOverspeed(float speed) const;
+	bool  IsFlapDamaged() const { return flapDamaged_; }
 	float GetFlapLiftBonus() const { return flapLiftBonus_; }
 	float GetFlapDragBonus() const { return flapDragBonus_; }
 
 	// --- エアブレーキ ---
 	void SetAirBrakeDesired(bool desired) { airBrakeDesired_ = desired; }
+	void ToggleAirBrake() { airBrakeDesired_ = !airBrakeDesired_; }
+	bool IsAirBrakeDesired() const { return airBrakeDesired_; }
 	void UpdateAirBrake(float deltaTime);
 	float GetAirBrakePosition() const { return airBrakePosition_; }
 	float GetAirBrakeDragBonus() const { return airBrakeDragBonus_; }
+
+	// --- ランディングギア ---
+	void SetGearDesired(bool desired);
+	void ToggleGear();
+	bool IsGearDesired() const { return gearDesired_; }
+	void UpdateGear(float deltaTime, float speed);
+	float GetGearPosition() const { return gearPosition_; }
+	bool  IsGearExtended() const { return gearPosition_ >= 0.95f && !gearDamaged_; }
+	bool  IsGearOverspeed(float speed) const;
+	bool  IsGearDamaged() const { return gearDamaged_; }
+	float GetGearDragBonus() const { return gearDragBonus_; }
+	float GetGearHeight() const { return gearHeight_; }
+	float GetGearMaxSpeed() const { return gearMaxSpeed_; }
 
 	// --- ダメージ連動 ---
 	void ApplyZoneDamage(DamageZone zone, float amount);
@@ -154,6 +192,12 @@ private:
 	float airBrakeDragBonus_ = 0.0f;
 	float airBrakeDeploySpeed_ = 0.0f;
 
+	// ランディングギア
+	float gearDragBonus_ = 0.06f;
+	float gearMaxSpeed_ = 115.0f;
+	float gearDeploySpeed_ = 0.45f;
+	float gearHeight_ = 2.2f;
+
 	// --- 現在の状態 ---
 	float currentInternalFuel_; // 現在の内蔵燃料 (kg)
 	float currentHealth_;       // 現在の耐久値
@@ -161,10 +205,19 @@ private:
 	// フラップ状態
 	float flapPosition_;        // 0.0 ～ 1.0
 	bool  flapDesired_;
+	FlapMode flapMode_;
+	float flapOverspeedTimer_;
+	bool  flapDamaged_;
 
 	// エアブレーキ状態
 	float airBrakePosition_;    // 0.0 ～ 1.0
 	bool  airBrakeDesired_;
+
+	// ランディングギア状態
+	float gearPosition_;
+	bool  gearDesired_;
+	float gearOverspeedTimer_;
+	bool  gearDamaged_;
 
 	// ダメージ状態
 	float damageState_[static_cast<int>(DamageZone::Count)];

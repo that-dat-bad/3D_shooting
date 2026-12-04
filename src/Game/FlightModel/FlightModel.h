@@ -37,7 +37,26 @@ public:
 	void SetThrottle(float throttle) { engine_.SetThrottle(throttle); targetThrottle_ = throttle; }
 	void SetControlInput(float pitch, float roll, float yaw) { inputPitch_ = pitch; inputRoll_ = roll; inputYaw_ = yaw; }   // 各軸 -1.0f ~ 1.0f
 	void SetFlapInput(bool deploy) { airframe_.SetFlapDesired(deploy); }
+	void SetFlapMode(FlapMode mode) { airframe_.SetFlapMode(mode); }
+	void CycleFlapMode() { airframe_.CycleFlapMode(); }
+	FlapMode GetFlapMode() const { return airframe_.GetFlapMode(); }
+	bool IsFlapOverspeed() const { return airframe_.IsFlapOverspeed(GetSpeed()); }
+	bool IsFlapDamaged() const { return airframe_.IsFlapDamaged(); }
+
 	void SetAirBrakeInput(bool deploy) { airframe_.SetAirBrakeDesired(deploy); }
+	void ToggleAirBrake() { airframe_.ToggleAirBrake(); }
+	bool IsAirBrakeDesired() const { return airframe_.IsAirBrakeDesired(); }
+
+	void SetGearDesired(bool deploy) { airframe_.SetGearDesired(deploy); }
+	void ToggleGear() { airframe_.ToggleGear(); }
+	bool IsGearDesired() const { return airframe_.IsGearDesired(); }
+	float GetGearPosition() const { return airframe_.GetGearPosition(); }
+	bool IsGearExtended() const { return airframe_.IsGearExtended(); }
+	bool IsGearOverspeed() const { return airframe_.IsGearOverspeed(GetSpeed()); }
+	bool IsGearDamaged() const { return airframe_.IsGearDamaged(); }
+	void SetWheelBrakeInput(bool brake) { wheelBrakeInput_ = brake; }
+	bool IsWheelBrakeActive() const { return isOnGround_ && wheelBrakeInput_; }
+	bool IsOnGround() const { return isOnGround_; }
 
 
 	// -- getter --
@@ -176,6 +195,8 @@ private:
 	float waterElevation_ = 0.0f;
 	float waterDepth_ = 0.0f;
 	bool  inWaterContact_ = false;
+	bool  isOnGround_ = false;
+	bool  wheelBrakeInput_ = false;
 
 	// プレイヤーからの入力状態
 	float targetThrottle_;  // 目標スロットル

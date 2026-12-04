@@ -52,6 +52,10 @@ void Player::ResetForSortie(float initialThrottle, const Vector3& initialForward
 		flightModel_->SetAutopilot(false);
 		flightModel_->SetThrottle(throttle_);
 		flightModel_->SetThrottleInput(throttle_);
+		flightModel_->SetFlapMode(FlapMode::Raised);
+		flightModel_->SetAirBrakeInput(false);
+		flightModel_->SetGearDesired(false);
+		flightModel_->SetWheelBrakeInput(false);
 	}
 	mouseAimController_.ResetToDirection(initialForward);
 }
@@ -110,8 +114,10 @@ Player::Command Player::CollectInput() const {
 
 	cmd.toggleMouseAim = input->TriggerKey(DIK_M);
 	cmd.toggleInstructor = input->TriggerKey(DIK_I);
-	cmd.deployFlaps = input->PushKey(DIK_F);
-	cmd.deployAirBrake = input->PushKey(DIK_B);
+	cmd.cycleFlaps = input->TriggerKey(DIK_F);
+	cmd.toggleAirBrake = input->TriggerKey(DIK_H);
+	cmd.toggleGear = input->TriggerKey(DIK_G);
+	cmd.wheelBrake = input->PushKey(DIK_S);
 
 	cmd.fireGun = input->PushMouse(0);
 	cmd.fireMissile = input->TriggerMouse(0);
@@ -182,6 +188,17 @@ Player::FrameEvents Player::UpdateControls(
 		}
 
 		throttle_ = std::clamp(throttle_, 0.0f, hasWep ? wepLimit : normalLimit);
+
+		// --- フラップ / エアブレーキ / ギア トグル ---
+		if (cmd.cycleFlaps) {
+			flightModel_->CycleFlapMode();
+		}
+		if (cmd.toggleAirBrake) {
+			flightModel_->ToggleAirBrake();
+		}
+		if (cmd.toggleGear) {
+			flightModel_->ToggleGear();
+		}
 	} else {
 		wepDetentTimer_ = 0.0f;
 		throttle_ += (0.65f - throttle_) * std::clamp(gameDeltaTime * 2.5f, 0.0f, 1.0f);
@@ -296,9 +313,10 @@ Player::FrameEvents Player::UpdateControls(
 
 	flightModel_->SetControlInput(finalPitch, finalRoll, finalYaw);
 
-	// --- フラップ / エアブレーキ ---
-	flightModel_->SetFlapInput(perms.allowThrottle && cmd.deployFlaps);
-	flightModel_->SetAirBrakeInput(perms.allowThrottle && cmd.deployAirBrake);
+	// --- ホイールブレーキ ---
+	const bool brakeActive = perms.allowThrottle && flightModel_->IsOnGround() &&
+		((cmd.wheelBrake && throttle_ <= 0.05f) || flightModel_->IsAirBrakeDesired());
+	flightModel_->SetWheelBrakeInput(brakeActive);
 
 	return events;
 }

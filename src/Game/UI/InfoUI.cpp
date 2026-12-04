@@ -38,6 +38,15 @@ void InfoUI::Initialize(SpriteCommon* spriteCommon) {
 
 	SetupTextElement(labelMissile_, "ミサイル");
 	SetupTextElement(valMissile_, "0 / 0");
+
+	SetupTextElement(labelFlap_, "フラップ");
+	SetupTextElement(valFlap_, "収納");
+
+	SetupTextElement(labelAirBrake_, "ブレーキ");
+	SetupTextElement(valAirBrake_, "収納");
+
+	SetupTextElement(labelGear_, "ギア");
+	SetupTextElement(valGear_, "収納");
 }
 
 void InfoUI::SetVisible(bool visible) {
@@ -54,6 +63,12 @@ void InfoUI::SetVisible(bool visible) {
 	valAmmo_.SetVisible(visible);
 	labelMissile_.SetVisible(visible);
 	valMissile_.SetVisible(visible);
+	labelFlap_.SetVisible(visible);
+	valFlap_.SetVisible(visible);
+	labelAirBrake_.SetVisible(visible);
+	valAirBrake_.SetVisible(visible);
+	labelGear_.SetVisible(visible);
+	valGear_.SetVisible(visible);
 }
 
 void InfoUI::Update(float dt, const FlightInfoUIData& data) {
@@ -231,6 +246,89 @@ void InfoUI::Update(float dt, const FlightInfoUIData& data) {
 		valMissile_.SetPosition({ valueX, currentY });
 		valMissile_.SetFontSize(fontSize);
 		valMissile_.SetColor(mslValCol);
+
+		currentY += lineSpacing;
+	}
+
+	// -------------------------------------------------------------
+	// 7. 空力デバイスとランディングギア
+	// -------------------------------------------------------------
+	currentY += InfoUIDefaults::kSectionGap * scale;
+	const Vector4 activeDeviceCol = { 0.55f, 0.90f, 1.00f, 1.00f * currentAlpha };
+	const Vector4 warningDeviceCol = { 1.00f, 0.35f, 0.35f, 1.00f * currentAlpha };
+	{
+		const char* flapText = "収納";
+		Vector4 flapCol = baseTextColor;
+		if (data_.flapDamaged) {
+			flapText = "破損";
+			flapCol = warningDeviceCol;
+		} else if (data_.flapOverspeed) {
+			flapText = "速度超過";
+			flapCol = warningDeviceCol;
+		} else {
+			switch (data_.flapMode) {
+			case 1: flapText = "戦闘"; flapCol = activeDeviceCol; break;
+			case 2: flapText = "離陸"; flapCol = activeDeviceCol; break;
+			case 3: flapText = "着陸"; flapCol = activeDeviceCol; break;
+			default: flapText = "収納"; break;
+			}
+		}
+
+		labelFlap_.SetPosition({ baseX, currentY });
+		labelFlap_.SetFontSize(fontSize);
+		labelFlap_.SetColor(baseTextColor);
+
+		valFlap_.SetText(flapText);
+		valFlap_.SetPosition({ valueX, currentY });
+		valFlap_.SetFontSize(fontSize);
+		valFlap_.SetColor(flapCol);
+
+		currentY += lineSpacing;
+	}
+	{
+		const bool brakeDeployed = data_.airBrakeActive || data_.airBrakePosition > 0.05f;
+		const char* brakeText = brakeDeployed ? "展開" : "収納";
+		Vector4 brakeCol = brakeDeployed ? activeDeviceCol : baseTextColor;
+
+		labelAirBrake_.SetPosition({ baseX, currentY });
+		labelAirBrake_.SetFontSize(fontSize);
+		labelAirBrake_.SetColor(baseTextColor);
+
+		valAirBrake_.SetText(brakeText);
+		valAirBrake_.SetPosition({ valueX, currentY });
+		valAirBrake_.SetFontSize(fontSize);
+		valAirBrake_.SetColor(brakeCol);
+
+		currentY += lineSpacing;
+	}
+	{
+		const char* gearText = "収納";
+		Vector4 gearCol = baseTextColor;
+		if (data_.gearDamaged) {
+			gearText = "破損";
+			gearCol = warningDeviceCol;
+		} else if (data_.gearOverspeed) {
+			gearText = "速度超過";
+			gearCol = warningDeviceCol;
+		} else if (data_.isOnGround) {
+			gearText = data_.isWheelBrakeActive ? "接地 ブレーキ" : "接地";
+			gearCol = activeWeaponCol;
+		} else if (data_.gearPosition >= 0.95f) {
+			gearText = "展開";
+			gearCol = activeDeviceCol;
+		} else if (data_.gearDesired || data_.gearPosition > 0.05f) {
+			gearText = data_.gearDesired ? "展開中" : "収納中";
+			gearCol = activeDeviceCol;
+		}
+
+		labelGear_.SetPosition({ baseX, currentY });
+		labelGear_.SetFontSize(fontSize);
+		labelGear_.SetColor(baseTextColor);
+
+		valGear_.SetText(gearText);
+		valGear_.SetPosition({ valueX, currentY });
+		valGear_.SetFontSize(fontSize);
+		valGear_.SetColor(gearCol);
 	}
 
 	// 全 UIText の更新処理
@@ -246,6 +344,12 @@ void InfoUI::Update(float dt, const FlightInfoUIData& data) {
 	valAmmo_.Update();
 	labelMissile_.Update();
 	valMissile_.Update();
+	labelFlap_.Update();
+	valFlap_.Update();
+	labelAirBrake_.Update();
+	valAirBrake_.Update();
+	labelGear_.Update();
+	valGear_.Update();
 }
 
 void InfoUI::Draw() {
@@ -271,4 +375,13 @@ void InfoUI::Draw() {
 
 	labelMissile_.Draw();
 	valMissile_.Draw();
+
+	labelFlap_.Draw();
+	valFlap_.Draw();
+
+	labelAirBrake_.Draw();
+	valAirBrake_.Draw();
+
+	labelGear_.Draw();
+	valGear_.Draw();
 }

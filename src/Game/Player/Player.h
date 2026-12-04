@@ -46,8 +46,10 @@ public:
 		bool isCursorLocked = false;
 		bool toggleMouseAim = false;
 		bool toggleInstructor = false;
-		bool deployFlaps = false;
-		bool deployAirBrake = false;
+		bool cycleFlaps = false;
+		bool toggleAirBrake = false;
+		bool toggleGear = false;
+		bool wheelBrake = false;
 		bool fireGun = false;
 		bool fireMissile = false;
 		bool triggerCountermeasure = false;

@@ -35,14 +35,27 @@ void Airframe::Initialize(const AirframeData& data) {
 	airBrakeDragBonus_ = data.airBrakeDragBonus;
 	airBrakeDeploySpeed_ = data.airBrakeDeploySpeed;
 
+	// --- ランディングギア ---
+	gearDragBonus_ = data.gearDragBonus;
+	gearMaxSpeed_ = data.gearMaxSpeed;
+	gearDeploySpeed_ = data.gearDeploySpeed;
+	gearHeight_ = data.gearHeight;
+
 	// --- 状態の初期化 ---
 	currentInternalFuel_ = maxInternalFuel_; // 初期状態では満タン
 	currentHealth_ = maxHealth_;             // 初期状態ではフル耐久
 
 	flapPosition_ = 0.0f;
 	flapDesired_ = false;
+	flapMode_ = FlapMode::Raised;
+	flapOverspeedTimer_ = 0.0f;
+	flapDamaged_ = false;
 	airBrakePosition_ = 0.0f;
 	airBrakeDesired_ = false;
+	gearPosition_ = 0.0f;
+	gearDesired_ = false;
+	gearOverspeedTimer_ = 0.0f;
+	gearDamaged_ = false;
 
 	for (int i = 0; i < static_cast<int>(DamageZone::Count); ++i) {
 		damageState_[i] = 0.0f;
@@ -73,18 +86,86 @@ bool Airframe::IsDestroyed() const {
 // ===========================================================
 // フラップの更新
 // ===========================================================
-void Airframe::UpdateFlap(float deltaTime, float speed) {
-	// 速度超過時は強制収納
-	bool canDeploy = flapDesired_ && !IsFlapOverspeed(speed);
+void Airframe::SetFlapMode(FlapMode mode) {
+	if (flapDamaged_) {
+		flapMode_ = FlapMode::Raised;
+		flapDesired_ = false;
+		return;
+	}
+	flapMode_ = mode;
+	flapDesired_ = (mode != FlapMode::Raised);
+}
 
-	if (canDeploy) {
-		// 展開
-		flapPosition_ += flapDeploySpeed_ * deltaTime;
-		if (flapPosition_ > 1.0f) { flapPosition_ = 1.0f; }
+void Airframe::CycleFlapMode() {
+	if (flapDamaged_) {
+		flapMode_ = FlapMode::Raised;
+		flapDesired_ = false;
+		return;
+	}
+	const int nextIdx = (static_cast<int>(flapMode_) + 1) % 4;
+	SetFlapMode(static_cast<FlapMode>(nextIdx));
+}
+
+float Airframe::GetFlapTargetPosition() const {
+	if (flapDamaged_) {
+		return 0.0f;
+	}
+	switch (flapMode_) {
+	case FlapMode::Combat:  return 0.35f;
+	case FlapMode::Takeoff: return 0.65f;
+	case FlapMode::Landing: return 1.00f;
+	case FlapMode::Raised:
+	default:                return 0.00f;
+	}
+}
+
+float Airframe::GetFlapSpeedLimit() const {
+	switch (flapMode_) {
+	case FlapMode::Combat:  return flapMaxSpeed_ * 1.45f;
+	case FlapMode::Takeoff: return flapMaxSpeed_ * 1.15f;
+	case FlapMode::Landing:
+	case FlapMode::Raised:
+	default:                return flapMaxSpeed_;
+	}
+}
+
+bool Airframe::IsFlapOverspeed(float speed) const {
+	if (flapDamaged_) {
+		return false;
+	}
+	if (flapMode_ == FlapMode::Raised && flapPosition_ <= 0.05f) {
+		return false;
+	}
+	return speed > GetFlapSpeedLimit();
+}
+
+void Airframe::UpdateFlap(float deltaTime, float speed) {
+	if (flapDamaged_) {
+		flapPosition_ = 0.0f;
+		flapMode_ = FlapMode::Raised;
+		flapDesired_ = false;
+		return;
+	}
+
+	if (IsFlapOverspeed(speed)) {
+		flapOverspeedTimer_ += deltaTime;
+		if (flapOverspeedTimer_ >= 2.5f) {
+			flapDamaged_ = true;
+			flapPosition_ = 0.0f;
+			flapMode_ = FlapMode::Raised;
+			flapDesired_ = false;
+			return;
+		}
 	} else {
-		// 収納
-		flapPosition_ -= flapDeploySpeed_ * deltaTime;
-		if (flapPosition_ < 0.0f) { flapPosition_ = 0.0f; }
+		flapOverspeedTimer_ = (std::max)(0.0f, flapOverspeedTimer_ - deltaTime * 2.0f);
+	}
+
+	const float target = GetFlapTargetPosition();
+	const float step = flapDeploySpeed_ * deltaTime;
+	if (flapPosition_ < target) {
+		flapPosition_ = (std::min)(flapPosition_ + step, target);
+	} else if (flapPosition_ > target) {
+		flapPosition_ = (std::max)(flapPosition_ - step, target);
 	}
 }
 
@@ -99,6 +180,59 @@ void Airframe::UpdateAirBrake(float deltaTime) {
 	} else {
 		airBrakePosition_ -= airBrakeDeploySpeed_ * deltaTime;
 		if (airBrakePosition_ < 0.0f) { airBrakePosition_ = 0.0f; }
+	}
+}
+
+
+// ===========================================================
+// ランディングギアの更新
+// ===========================================================
+void Airframe::SetGearDesired(bool desired) {
+	if (gearDamaged_) {
+		gearDesired_ = false;
+		return;
+	}
+	gearDesired_ = desired;
+}
+
+void Airframe::ToggleGear() {
+	SetGearDesired(!gearDesired_);
+}
+
+bool Airframe::IsGearOverspeed(float speed) const {
+	if (gearDamaged_) {
+		return false;
+	}
+	if (!gearDesired_ && gearPosition_ <= 0.05f) {
+		return false;
+	}
+	return speed > gearMaxSpeed_;
+}
+
+void Airframe::UpdateGear(float deltaTime, float speed) {
+	if (gearDamaged_) {
+		gearPosition_ = 0.0f;
+		gearDesired_ = false;
+		return;
+	}
+
+	if (IsGearOverspeed(speed)) {
+		gearOverspeedTimer_ += deltaTime;
+		if (gearOverspeedTimer_ >= 2.5f) {
+			gearDamaged_ = true;
+			gearPosition_ = 0.0f;
+			gearDesired_ = false;
+			return;
+		}
+	} else {
+		gearOverspeedTimer_ = (std::max)(0.0f, gearOverspeedTimer_ - deltaTime * 2.0f);
+	}
+
+	const float step = gearDeploySpeed_ * deltaTime;
+	if (gearDesired_) {
+		gearPosition_ = (std::min)(gearPosition_ + step, 1.0f);
+	} else {
+		gearPosition_ = (std::max)(gearPosition_ - step, 0.0f);
 	}
 }
 
