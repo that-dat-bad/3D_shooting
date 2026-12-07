@@ -7,6 +7,7 @@
 #include <mfidl.h>
 #include <mfreadwrite.h>
 #include <wrl/client.h>
+#include <algorithm>
 
 #pragma comment(lib, "xaudio2.lib")
 #pragma comment(lib, "Mf.lib")
@@ -47,9 +48,18 @@ void AudioManager::Initialize() {
 
 	result = xAudio2_->CreateMasteringVoice(&masteringVoice_);
 	assert(SUCCEEDED(result));
+	masteringVoice_->SetVolume(masterVolume_);
+}
+
+void AudioManager::SetMasterVolume(float volume) {
+	masterVolume_ = std::clamp(volume, 0.0f, 4.0f);
+	if (masteringVoice_) {
+		masteringVoice_->SetVolume(masterVolume_);
+	}
 }
 
 void AudioManager::Finalize() {
+	ClearSoundCallbacks();
 	// すべての再生中 Voice を停止・破棄
 	StopAllSounds();
 
@@ -201,14 +211,94 @@ void AudioManager::SoundUnload(SoundData* soundData) {
 }
 
 void AudioManager::SoundPlayWave(const SoundData& soundData) {
-	PlayInternal(soundData, false);
+	PlayInternal(soundData, false, 1.0f, 1.0f);
 }
 
 void AudioManager::SoundPlayWaveLoop(const SoundData& soundData) {
-	PlayInternal(soundData, true);
+	PlayInternal(soundData, true, 1.0f, 1.0f);
 }
 
-void AudioManager::PlayInternal(const SoundData& soundData, bool loop) {
+VoiceHandle AudioManager::PlayWave(const SoundData& soundData, float volume, float pitch, bool loop) {
+	return PlayInternal(soundData, loop, volume, pitch);
+}
+
+void AudioManager::StopVoice(VoiceHandle handle) {
+	if (handle == 0) {
+		return;
+	}
+	std::lock_guard<std::mutex> lock(voicesMutex_);
+	for (auto it = playingVoices_.begin(); it != playingVoices_.end(); ++it) {
+		if ((*it)->handle == handle) {
+			if ((*it)->sourceVoice) {
+				if ((*it)->callback) {
+					(*it)->callback->sourceVoice = nullptr;
+				}
+				(*it)->sourceVoice->Stop();
+				(*it)->sourceVoice->FlushSourceBuffers();
+				(*it)->sourceVoice->DestroyVoice();
+				(*it)->sourceVoice = nullptr;
+			}
+			playingVoices_.erase(it);
+			return;
+		}
+	}
+}
+
+void AudioManager::SetVoiceVolume(VoiceHandle handle, float volume) {
+	if (handle == 0) {
+		return;
+	}
+	const float clamped = std::clamp(volume, 0.0f, 2.0f);
+	std::lock_guard<std::mutex> lock(voicesMutex_);
+	for (const auto& pv : playingVoices_) {
+		if (pv->handle == handle && pv->sourceVoice) {
+			pv->sourceVoice->SetVolume(clamped);
+			return;
+		}
+	}
+}
+
+void AudioManager::SetVoicePitch(VoiceHandle handle, float pitch) {
+	if (handle == 0) {
+		return;
+	}
+	const float clamped = std::clamp(pitch, 0.25f, 2.5f);
+	std::lock_guard<std::mutex> lock(voicesMutex_);
+	for (const auto& pv : playingVoices_) {
+		if (pv->handle == handle && pv->sourceVoice) {
+			pv->sourceVoice->SetFrequencyRatio(clamped);
+			return;
+		}
+	}
+}
+
+bool AudioManager::IsVoicePlaying(VoiceHandle handle) {
+	if (handle == 0) {
+		return false;
+	}
+	std::lock_guard<std::mutex> lock(voicesMutex_);
+	for (const auto& pv : playingVoices_) {
+		if (pv->handle == handle && pv->sourceVoice) {
+			XAUDIO2_VOICE_STATE state{};
+			pv->sourceVoice->GetState(&state);
+			return state.BuffersQueued > 0;
+		}
+	}
+	return false;
+}
+
+void AudioManager::ClearSoundCallbacks() {
+	uiMoveCallback_ = nullptr;
+	uiClickCallback_ = nullptr;
+	hitImpactCallback_ = nullptr;
+	explosionCallback_ = nullptr;
+}
+
+VoiceHandle AudioManager::PlayInternal(const SoundData& soundData, bool loop, float volume, float pitch) {
+	if (!xAudio2_ || soundData.buffer.empty() || soundData.wfex.nChannels == 0) {
+		return 0;
+	}
+
 	HRESULT result;
 
 	// コールバックオブジェクトを作成
@@ -216,11 +306,17 @@ void AudioManager::PlayInternal(const SoundData& soundData, bool loop) {
 
 	IXAudio2SourceVoice* pSourceVoice = nullptr;
 	result = xAudio2_->CreateSourceVoice(&pSourceVoice, &soundData.wfex, 0,
-		XAUDIO2_DEFAULT_FREQ_RATIO, callback.get());
-	assert(SUCCEEDED(result));
+		2.5f, callback.get());
+	if (FAILED(result) || !pSourceVoice) {
+		return 0;
+	}
 
 	// コールバックに SourceVoice を登録
 	callback->sourceVoice = pSourceVoice;
+
+	// 音量・ピッチを初期設定
+	pSourceVoice->SetVolume(std::clamp(volume, 0.0f, 2.0f));
+	pSourceVoice->SetFrequencyRatio(std::clamp(pitch, 0.25f, 2.5f));
 
 	// バッファの設定
 	XAUDIO2_BUFFER buf{};
@@ -233,20 +329,31 @@ void AudioManager::PlayInternal(const SoundData& soundData, bool loop) {
 	}
 
 	result = pSourceVoice->SubmitSourceBuffer(&buf);
-	assert(SUCCEEDED(result));
+	if (FAILED(result)) {
+		pSourceVoice->DestroyVoice();
+		return 0;
+	}
 
 	result = pSourceVoice->Start();
-	assert(SUCCEEDED(result));
+	if (FAILED(result)) {
+		pSourceVoice->DestroyVoice();
+		return 0;
+	}
 
 	// 再生中リストに追加
+	std::lock_guard<std::mutex> lock(voicesMutex_);
+	VoiceHandle assignedHandle = nextVoiceHandle_++;
+	if (nextVoiceHandle_ == 0) {
+		nextVoiceHandle_ = 1;
+	}
+
 	auto playingVoice = std::make_unique<PlayingVoice>();
+	playingVoice->handle = assignedHandle;
 	playingVoice->sourceVoice = pSourceVoice;
 	playingVoice->callback = std::move(callback);
+	playingVoices_.push_back(std::move(playingVoice));
 
-	{
-		std::lock_guard<std::mutex> lock(voicesMutex_);
-		playingVoices_.push_back(std::move(playingVoice));
-	}
+	return assignedHandle;
 }
 
 void AudioManager::StopAllSounds() {

@@ -1,5 +1,6 @@
 #define NOMINMAX
 #include "RadioCommunicator.h"
+#include "../Audio/GameSound.h"
 #include "../../engine/Graphics/Text/TextRenderer.h"
 #include <algorithm>
 #include <cmath>
@@ -372,6 +373,7 @@ void RadioCommunicator::StartNextMessage() {
 	phase_ = Phase::Opening;
 	phaseTimer_ = RadioDefaults::kZero;
 	activeCloseDuration_ = (std::max)(RadioDefaults::kEpsilon, timingConfig_.closeDurationSeconds);
+	GameSound::GetInstance()->PlayRadioOpen();
 }
 
 Vector4 RadioCommunicator::ResolveSpeakerColor(RadioFaction faction) {

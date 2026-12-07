@@ -91,7 +91,10 @@ void TerrainChunkManager::CreateWaterPipeline() {
 
 	Microsoft::WRL::ComPtr<IDxcBlob> vsBlob = dxCommon->CompileShader(L"./assets/shaders/Water.VS.hlsl", L"vs_6_0");
 	Microsoft::WRL::ComPtr<IDxcBlob> psBlob = dxCommon->CompileShader(L"./assets/shaders/Water.PS.hlsl", L"ps_6_0");
-	if (!vsBlob || !psBlob) return;
+	if (!vsBlob || !psBlob) {
+		Benchmark::Log("[TerrainChunkManager] Error: Failed to compile Water.VS.hlsl or Water.PS.hlsl");
+		return;
+	}
 
 	psoDesc.VS = { vsBlob->GetBufferPointer(), vsBlob->GetBufferSize() };
 	psoDesc.PS = { psBlob->GetBufferPointer(), psBlob->GetBufferSize() };
@@ -117,6 +120,9 @@ void TerrainChunkManager::CreateWaterPipeline() {
 
 	HRESULT hr = dxCommon->GetDevice()->CreateGraphicsPipelineState(&psoDesc, IID_PPV_ARGS(&waterPipelineState_));
 	if (FAILED(hr)) {
+		char errBuf[128];
+		sprintf_s(errBuf, "[TerrainChunkManager] Error: Failed to create water PSO (hr=0x%08X)", static_cast<unsigned int>(hr));
+		Benchmark::Log(errBuf);
 		waterPipelineState_.Reset();
 	}
 }
@@ -640,6 +646,7 @@ void TerrainChunkManager::LoadChunked(const std::string& jsonPath) {
 		}
 	}
 
+#if !BENCHMARK_LEGACY_ASSIMP_TERRAIN
 	if (packageValid) {
 		auto startTime = std::chrono::high_resolution_clock::now();
 		if (LoadPackage(packagePath.string())) {
@@ -653,6 +660,7 @@ void TerrainChunkManager::LoadChunked(const std::string& jsonPath) {
 			return;
 		}
 	}
+#endif
 
 	if (!std::filesystem::exists(jsonPath)) {
 		char errBuf[256];
@@ -779,6 +787,24 @@ void TerrainChunkManager::LoadChunked(const std::string& jsonPath) {
 	}
 
 	char logBuf[256];
+#if BENCHMARK_LEGACY_ASSIMP_TERRAIN
+	sprintf_s(logBuf, "[TerrainChunkManager] Found %zu chunks in %s. Loading sequentially via Assimp...",
+		chunks_.size(), jsonPath.c_str());
+	Benchmark::Log(logBuf);
+
+	// 3. 従来方式：Assimpによる逐次ロード
+	if (!modelPathsToLoad.empty()) {
+		auto legacyStart = std::chrono::high_resolution_clock::now();
+		for (const auto& p : modelPathsToLoad) {
+			ModelManager::GetInstance()->LoadModel(p);
+		}
+		auto legacyEnd = std::chrono::high_resolution_clock::now();
+		double legacyMs = std::chrono::duration<double, std::milli>(legacyEnd - legacyStart).count();
+		sprintf_s(logBuf, "[TerrainChunkManager] Sequential Assimp Load (%zu models): %.2f ms",
+			modelPathsToLoad.size(), legacyMs);
+		Benchmark::Log(logBuf);
+	}
+#else
 	sprintf_s(logBuf, "[TerrainChunkManager] Found %zu chunks in %s. Loading models in parallel...",
 		chunks_.size(), jsonPath.c_str());
 	Benchmark::Log(logBuf);
@@ -792,6 +818,7 @@ void TerrainChunkManager::LoadChunked(const std::string& jsonPath) {
 			mm->GetLastParallelWorkerCount(), mm->GetLastParallelParseMs(), mm->GetLastParallelGpuInitMs());
 		Benchmark::Log(logBuf);
 	}
+#endif
 
 	// 4. 各チャンクの Object3d 生成と初期化
 	for (auto& chunk : chunks_) {
@@ -860,6 +887,14 @@ void TerrainChunkManager::LoadChunked(const std::string& jsonPath) {
 		riverObject_->Update();
 	}
 
+#if BENCHMARK_LEGACY_ASSIMP_TERRAIN
+	auto endTime = std::chrono::high_resolution_clock::now();
+	lastLoadTimeMs_ = std::chrono::duration<double, std::milli>(endTime - startTime).count();
+
+	sprintf_s(logBuf, "[TerrainChunkManager] Successfully loaded terrain via Assimp (%d/%zu chunks, %.2f ms)",
+		GetLoadedChunkCount(), chunks_.size(), lastLoadTimeMs_);
+	Benchmark::Log(logBuf);
+#else
 	// 5. 次回起動のために 1 つの統合パッケージへ保存
 	SavePackage(packagePath.string());
 
@@ -869,6 +904,7 @@ void TerrainChunkManager::LoadChunked(const std::string& jsonPath) {
 	sprintf_s(logBuf, "[TerrainChunkManager] Successfully loaded and created unified package %s (%d/%zu chunks, %.2f ms)",
 		packagePath.filename().string().c_str(), GetLoadedChunkCount(), chunks_.size(), lastLoadTimeMs_);
 	Benchmark::Log(logBuf);
+#endif
 
 	isLoaded_ = true;
 }

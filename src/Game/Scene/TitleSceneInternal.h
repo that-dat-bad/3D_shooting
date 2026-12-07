@@ -2,6 +2,7 @@
 #define DIRECTINPUT_VERSION     0x0800
 #include <dinput.h>
 #include "TitleScene.h"
+#include "../Audio/GameSound.h"
 #include "../System/GameResult.h"
 #include "../System/AsyncPreloadManager.h"
 #include "../../engine/Graphics/Sprite/SpriteCommon.h"

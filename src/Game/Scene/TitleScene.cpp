@@ -251,6 +251,10 @@ void TitleScene::Update() {
 	animTimer_ += dt;
 	stateTimer_ += dt;
 
+	if (state_ != TitleState::SortieSequence) {
+		GameSound::GetInstance()->StartTitleBgm();
+	}
+
 	// マウスカーソルが非表示モードの場合、自アプリがフォアグラウンドの時のみ消去
 	HWND hwnd = Input::GetInstance() ? Input::GetInstance()->GetHwnd() : nullptr;
 	bool isForeground = (hwnd && ::GetForegroundWindow() == hwnd);
@@ -555,6 +559,7 @@ void TitleScene::DrawUI() {
 }
 
 void TitleScene::Finalize() {
+	GameSound::GetInstance()->StopTitleBgm();
 	SetCursorVisible(false); // ゲーム画面へ遷移するためOSカーソルを確実に非表示
 	UITextRegistry::GetInstance()->Clear();
 	isStartMenuOpen_ = false;

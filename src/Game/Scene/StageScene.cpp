@@ -523,6 +523,9 @@ void StageScene::Update() {
 	// ----------------------------------------------------
 	Input* input = Input::GetInstance();
 	if (isPaused_) {
+		GameSound::StageFlightAudioParams audioParams{};
+		audioParams.isPaused = true;
+		GameSound::GetInstance()->UpdateStageFlightAudio(audioParams, kDeltaTime);
 		UpdatePauseMenu();
 		return;
 	}
@@ -621,6 +624,23 @@ void StageScene::Update() {
 	// 地形チャンクの更新
 	if (!isFreeFlightMode_ && terrainChunkManager_) {
 		terrainChunkManager_->Update(flightModel_.GetPosition());
+	}
+
+	// 飛行・エンジン・シーカー・警告オーディオ更新
+	if (!isGameOver_ && !isMissionCleared_ && endSequence_ == StageEndSequence::None) {
+		GameSound::StageFlightAudioParams audioParams{};
+		audioParams.isPaused = isPaused_;
+		audioParams.isActiveFlight = (sortieIntroTimer_ >= sortieIntroDuration_) && !combatBootSequence_.IsWaitingForSpace();
+		audioParams.throttle = player_.GetThrottle();
+		audioParams.afterburnerIntensity = flightModel_.GetAfterburnerIntensity();
+		audioParams.speedMps = flightModel_.GetSpeed();
+		audioParams.isMissileSelected = player_.IsMissileSelected();
+		const auto& seeker = missileManager_.GetSeekerStatus();
+		audioParams.seekerState = static_cast<int>(seeker.state);
+		audioParams.seekerLockProgress = seeker.lockProgress;
+		audioParams.isStalling = flightModel_.IsStalling();
+		audioParams.isLowHp = (playerMaxHP_ > 0.0f) && (playerHP_ / playerMaxHP_ <= StageRadioDefaults::kCriticalHpRatioThreshold);
+		GameSound::GetInstance()->UpdateStageFlightAudio(audioParams, gameDeltaTime);
 	}
 
 	if (clearFadeOutActive_) {
@@ -807,6 +827,7 @@ void StageScene::DrawUI() {
 }
 
 void StageScene::Finalize() {
+	GameSound::GetInstance()->StopAllLoops();
 	EffectManager::GetInstance()->SetDestroyEffectHook(nullptr);
 	if (GPUParticleManager* gpu = GPUParticleManager::GetInstance(); gpu && gpu->IsInitialized()) {
 		gpu->ClearAllParticles();
@@ -830,6 +851,7 @@ void StageScene::Finalize() {
 }
 
 void StageScene::Restart() {
+	GameSound::GetInstance()->StopStageLoops();
 	ResetGameplayState();
 	// リスタート直後の初フレームからカメラを正規追従位置に向ける
 	playerCamera_.Update(0.001f, &flightModel_, &player_.GetMouseAimController(), player_.IsMouseAimEnabled());

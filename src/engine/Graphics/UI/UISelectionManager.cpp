@@ -2,6 +2,7 @@
 #include <dinput.h>
 #include "UISelectionManager.h"
 #include "../../io/Input.h"
+#include "../../Audio/AudioManager.h"
 
 void UISelectionManager::AddButton(UIButton* button) {
 	if (button) {
@@ -19,6 +20,7 @@ void UISelectionManager::Update() {
 
 	Input* input = Input::GetInstance();
 	int count = static_cast<int>(buttons_.size());
+	const int prevSelected = selectedIndex_;
 
 	// キーボード・ゲームパッド入力
 	if (inputMode_ == UIInputMode::KeyboardGamepad || inputMode_ == UIInputMode::Both) {
@@ -42,6 +44,10 @@ void UISelectionManager::Update() {
 				}
 			}
 		}
+	}
+
+	if (selectedIndex_ != prevSelected) {
+		AudioManager::GetInstance()->NotifyUIMove();
 	}
 
 	// ボタンの更新

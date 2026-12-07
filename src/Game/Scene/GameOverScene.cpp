@@ -1,6 +1,7 @@
 #define DIRECTINPUT_VERSION     0x0800
 #include <dinput.h>
 #include "GameOverScene.h"
+#include "../Audio/GameSound.h"
 #include "../../engine/Graphics/Sprite/SpriteCommon.h"
 #include "../../engine/Graphics/Text/TextRenderer.h"
 #include "../../engine/Graphics/System/TextureManager.h"
@@ -523,6 +524,7 @@ void GameOverScene::DrawUI() {
 }
 
 void GameOverScene::Finalize() {
+	GameSound::GetInstance()->StopAllLoops();
 	PostEffect::GetInstance()->ClearActiveEffects();
 	UITextRegistry::GetInstance()->Clear();
 }

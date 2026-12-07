@@ -58,6 +58,8 @@ namespace {
 
 void StageScene::TriggerGameOver() {
 	if (isGameOver_ || isMissionCleared_) { return; }
+	GameSound::GetInstance()->StopStageLoops();
+	GameSound::GetInstance()->StopCombatBgm();
 	isGameOver_ = true;
 	isMissionFailed_ = true;
 	gameOverTimer_ = 0.0f;
@@ -126,6 +128,8 @@ void StageScene::TriggerGameOver() {
 
 void StageScene::TriggerTimeOver() {
 	if (isGameOver_ || isMissionCleared_) { return; }
+	GameSound::GetInstance()->StopStageLoops();
+	GameSound::GetInstance()->StopCombatBgm();
 	isGameOver_ = true;
 	isMissionFailed_ = true;
 	gameOverTimer_ = 0.0f;
@@ -162,6 +166,9 @@ void StageScene::TriggerTimeOver() {
 
 void StageScene::TriggerGameClear() {
 	if (isMissionCleared_ || isGameOver_) { return; }
+	GameSound::GetInstance()->StopStageLoops();
+	GameSound::GetInstance()->StopCombatBgm();
+	GameSound::GetInstance()->PlayMissionClear();
 	isMissionCleared_ = true;
 	endSequence_ = StageEndSequence::Clear_HudShutdown;
 	endSeqTimer_ = 0.0f;

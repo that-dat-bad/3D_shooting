@@ -53,6 +53,7 @@ void StageScene::UpdateFlightControls(float gameDeltaTime) {
 
 		currentPlayerCmd_ = player_.CollectInput();
 		Camera* activeCam = CameraManager::GetInstance()->GetActiveCamera();
+		const int prevCountermeasureAmmo = player_.GetCountermeasures().GetRemainingAmmo();
 		const Player::FrameEvents events = player_.UpdateControls(
 			gameDeltaTime,
 			kDeltaTime,
@@ -60,6 +61,9 @@ void StageScene::UpdateFlightControls(float gameDeltaTime) {
 			perms,
 			activeCam,
 			playerCamera_.GetFreeViewActive());
+		if (player_.GetCountermeasures().GetRemainingAmmo() < prevCountermeasureAmmo) {
+			GameSound::GetInstance()->PlayFlarePop();
+		}
 
 		if (events.pauseRequested) {
 			SetPaused(true);
@@ -97,7 +101,8 @@ void StageScene::UpdateCombatFiring(float gameDeltaTime) {
 	Player::ControlPermissions perms{};
 	perms.allowWeapon = allowWeapon;
 
-	player_.UpdateWeapons(
+	const bool prevMissileSelected = player_.IsMissileSelected();
+	const Player::FrameEvents weaponEvents = player_.UpdateWeapons(
 		gameDeltaTime,
 		currentPlayerCmd_,
 		perms,
@@ -106,6 +111,15 @@ void StageScene::UpdateCombatFiring(float gameDeltaTime) {
 		bulletManager_,
 		missileManager_,
 		CameraManager::GetInstance()->GetActiveCamera());
+	if (player_.IsMissileSelected() != prevMissileSelected) {
+		GameSound::GetInstance()->PlayWeaponSwitch();
+	}
+	if (weaponEvents.firedGunThisFrame) {
+		GameSound::GetInstance()->PlayGunShot();
+	}
+	if (weaponEvents.firedMissileThisFrame) {
+		GameSound::GetInstance()->PlayMissileLaunch();
+	}
 }
 
 // ============================================================
@@ -703,8 +717,18 @@ void StageScene::UpdateDebugAndStatusUI(float gameDeltaTime) {
 
 	ImGui::Separator();
 	ImGui::Text("=== Flight Data ===");
-	ImGui::Text("AoA: %.1f deg", flightModel_.GetCurrentAoA() * 57.2958f);
+	ImGui::Text("AoA: %.1f deg | Sideslip: %.1f deg",
+		flightModel_.GetCurrentAoA() * 57.2958f,
+		flightModel_.GetCurrentSideslip() * 57.2958f);
 	ImGui::Text("G-Force: %.1f G", flightModel_.GetCurrentG());
+	bool aoaLim = flightModel_.IsAoALimiterEnabled();
+	if (ImGui::Checkbox("AoA Limiter (FBW) [Z]", &aoaLim)) {
+		flightModel_.SetAoALimiterEnabled(aoaLim);
+	}
+	if (flightModel_.IsAoALimiterActive()) {
+		ImGui::SameLine();
+		ImGui::TextColored(ImVec4(0.3f, 0.9f, 1.0f, 1.0f), "[LIMITING]");
+	}
 	if (flightModel_.IsStalling()) {
 		ImGui::TextColored(ImVec4(1, 0, 0, 1), "*** STALL ***");
 	}
@@ -811,16 +835,45 @@ void StageScene::UpdateDebugAndStatusUI(float gameDeltaTime) {
 	ImGui::Text("=== Mouse Aim ===");
 	const bool mouseAimOn = player_.IsMouseAimEnabled();
 	auto& mouseAimCtrl = player_.GetMouseAimController();
-	ImGui::Text("Mode: %s", mouseAimOn ? "MOUSE AIM (PID)" : "MANUAL");
+	ImGui::Text("Mode: %s", mouseAimOn ? "MOUSE AIM" : "MANUAL");
 	if (mouseAimOn) {
+		int algoIdx = static_cast<int>(mouseAimCtrl.GetAlgorithmMode());
+		const char* algoNames[] = {
+			"Virtual Instructor (WT)",
+			"Virtual Instructor + Predictor",
+			"Legacy PID"
+		};
+		if (ImGui::Combo("Algorithm", &algoIdx, algoNames, 3)) {
+			mouseAimCtrl.SetAlgorithmMode(static_cast<MouseAimController::AlgorithmMode>(algoIdx));
+		}
+
 		float sens = mouseAimCtrl.GetSensitivity();
 		if (ImGui::SliderFloat("Sensitivity", &sens, 0.01f, 1.0f, "%.3f")) {
 			mouseAimCtrl.SetSensitivity(sens);
 		}
 		Vector3 tDir = mouseAimCtrl.GetTargetDirection();
-		ImGui::Text("Target Dir: (%.2f, %.2f, %.2f)", tDir.x, tDir.y, tDir.z);
+		ImGui::Text("Target Dir: (%.2f, %.2f, %.2f) | Err: %.1f deg",
+			tDir.x, tDir.y, tDir.z, mouseAimCtrl.GetLastAngleErrorDeg());
 
-		if (ImGui::TreeNode("PID Tuning")) {
+		const auto& errHist = mouseAimCtrl.GetErrorHistory();
+		ImGui::PlotLines("Angle Error (deg)", errHist.data(), static_cast<int>(errHist.size()),
+			mouseAimCtrl.GetHistoryOffset(), nullptr, 0.0f, 60.0f, ImVec2(0, 50));
+
+		if (mouseAimCtrl.GetAlgorithmMode() != MouseAimController::AlgorithmMode::LegacyPID) {
+			if (ImGui::TreeNode("Virtual Instructor Tuning")) {
+				ImGui::SliderFloat("Roll Bank Kp", &mouseAimCtrl.GetCascadeRollKpRef(), 0.5f, 6.0f);
+				ImGui::SliderFloat("Roll Rate Kd", &mouseAimCtrl.GetCascadeRollKdRef(), 0.0f, 1.5f);
+				ImGui::SliderFloat("Pitch Elev Kp", &mouseAimCtrl.GetCascadePitchKpRef(), 0.5f, 5.0f);
+				ImGui::SliderFloat("Pitch Rate Kd", &mouseAimCtrl.GetCascadePitchKdRef(), 0.0f, 1.5f);
+				ImGui::SliderFloat("Yaw Turn Kp", &mouseAimCtrl.GetCascadeYawKpRef(), 0.2f, 4.0f);
+				ImGui::SliderFloat("Yaw/Slip Kd", &mouseAimCtrl.GetCascadeYawKdRef(), 0.0f, 1.5f);
+				if (mouseAimCtrl.GetAlgorithmMode() == MouseAimController::AlgorithmMode::AnalyticalPredictor) {
+					ImGui::SliderInt("Predict Steps", &mouseAimCtrl.GetPredictionStepsRef(), 1, 20);
+					ImGui::SliderFloat("Predict dt", &mouseAimCtrl.GetPredictionStepDtRef(), 0.004f, 0.030f, "%.3f");
+				}
+				ImGui::TreePop();
+			}
+		} else if (ImGui::TreeNode("Legacy PID Tuning")) {
 			auto pidSliders = [](const char* label, PIDController& pid) {
 				if (ImGui::TreeNode(label)) {
 					ImGui::SliderFloat("P", &pid.kP, 0.0f, 5.0f);
@@ -841,10 +894,10 @@ void StageScene::UpdateDebugAndStatusUI(float gameDeltaTime) {
 	auto& cmSystem = player_.GetCountermeasures();
 	ImGui::Separator();
 	ImGui::Text("=== Controls ===");
-	ImGui::Text("Mouse: Aim direction (PID)");
+	ImGui::Text("Mouse: Aim direction");
 	ImGui::Text("LShift/LCtrl: Pitch | A/D: Roll | Q/E: Yaw (override)");
 	ImGui::Text("W/S: Throttle (Hold/Tap W at 100% -> WEP & A/B)");
-	ImGui::Text("F: Flaps | H: AirBrake | G: Gear | X: Chaff & Flares (%d/%d)",
+	ImGui::Text("F: Flaps | H: AirBrake | G: Gear | Z: AoA Limiter | X: Flares (%d/%d)",
 		cmSystem.GetRemainingAmmo(), cmSystem.GetMaxAmmo());
 	ImGui::Text("M: Mouse Aim [%s]", mouseAimOn ? "ON" : "OFF");
 
@@ -1519,5 +1572,7 @@ void StageScene::UpdatePostEffects(float deltaTime) {
 	infoData.gearDamaged = flightModel_.IsGearDamaged();
 	infoData.isOnGround = flightModel_.IsOnGround();
 	infoData.isWheelBrakeActive = flightModel_.IsWheelBrakeActive();
+	infoData.aoaLimiterEnabled = flightModel_.IsAoALimiterEnabled();
+	infoData.aoaLimiterActive = flightModel_.IsAoALimiterActive();
 	infoUI_.Update(deltaTime, infoData);
 }

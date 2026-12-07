@@ -10,7 +10,7 @@ namespace {
 	constexpr float kPi = 3.14159265358979f;
 
 	constexpr float kPitchRate = 1.8f;           // ピッチ角速度 (rad/s) ≈ 103 deg/s
-	constexpr float kRollRate = 3.6f;            // ロール角速度 (rad/s) ≈ 206 deg/s
+	constexpr float kRollRate = 4.2f;            // ロール角速度 rad/s
 	constexpr float kYawRate = 0.9f;             // ヨー角速度 (rad/s)
 
 	constexpr float kGDamageRate = 0.05f;        // G超過時の翼ダメージレート
@@ -30,8 +30,11 @@ FlightModel::FlightModel()
 	, acceleration_{ 0.0f, 0.0f, 0.0f }
 	, orientation_{ 0.0f, 0.0f, 0.0f, 1.0f } // 単位クォータニオン
 	, currentAoA_(0.0f)
+	, currentSideslip_(0.0f)
 	, currentG_(1.0f)
 	, isStalling_(false)
+	, aoaLimiterEnabled_(true)
+	, aoaLimiterActive_(false)
 	, blackoutFactor_(0.0f)
 	, redoutFactor_(0.0f)
 	, blackoutToleranceTimer_(0.0f)
@@ -64,8 +67,11 @@ void FlightModel::Initialize(const AirframeData& airframeData, const EngineData&
 
 	// 拡張状態のリセット
 	currentAoA_ = 0.0f;
+	currentSideslip_ = 0.0f;
 	currentG_ = 1.0f;
 	isStalling_ = false;
+	aoaLimiterEnabled_ = true;
+	aoaLimiterActive_ = false;
 	blackoutFactor_ = 0.0f;
 	redoutFactor_ = 0.0f;
 	blackoutToleranceTimer_ = 0.0f;
@@ -117,7 +123,9 @@ void FlightModel::Update(float deltaTime)
 		position_ = MyMath::Add(position_, MyMath::Multiply(deltaTime, velocity_));
 		currentG_ = 1.0f;
 		currentAoA_ = 0.0f;
+		currentSideslip_ = 0.0f;
 		isStalling_ = false;
+		aoaLimiterActive_ = false;
 		blackoutFactor_ = 0.0f;
 		redoutFactor_ = 0.0f;
 		blackoutToleranceTimer_ = 0.0f;
@@ -125,8 +133,9 @@ void FlightModel::Update(float deltaTime)
 		return;
 	}
 
-	// 5. AoA計算
+	// 5. AoAと横滑り角の計算
 	currentAoA_ = CalculateAoA();
+	currentSideslip_ = CalculateSideslip();
 
 	// 失速判定
 	isStalling_ = std::fabs(currentAoA_) > airframe_.GetCriticalAoA();
@@ -267,6 +276,21 @@ float FlightModel::CalculateAoA() const
 	return std::atan2(-localUpVel, localForwardVel);
 }
 
+// ===========================================================
+// 横滑り角の計算
+// ===========================================================
+float FlightModel::CalculateSideslip() const
+{
+	float speed = MyMath::Length(velocity_);
+	if (speed < 1.0f) { return 0.0f; }
+
+	MyMath::Vector3 velDir = MyMath::Normalize(velocity_);
+	float localForwardVel = MyMath::Dot(velDir, GetForwardDirection());
+	float localRightVel = MyMath::Dot(velDir, GetRightDirection());
+
+	return std::atan2(localRightVel, (std::max)(0.1f, localForwardVel));
+}
+
 
 // ===========================================================
 // 迎え角に応じた揚力係数の計算
@@ -314,6 +338,54 @@ float FlightModel::CalculateControlEfficiency(float speed) const
 	if (speed < 300.0f) { return 1.0f; }
 	if (speed < 500.0f) { return 1.0f - (speed - 300.0f) / 200.0f * 0.5f; }
 	return 0.5f;
+}
+
+
+// ===========================================================
+// 現在の総合操舵効率を取得
+// ===========================================================
+float FlightModel::GetCurrentControlEfficiency() const
+{
+	const float speed = MyMath::Length(velocity_);
+	float controlEff = CalculateControlEfficiency(speed);
+	controlEff *= airframe_.GetControlDamageFactor();
+	const float gPenalty = 1.0f - (std::max)(blackoutFactor_, redoutFactor_) * 0.8f;
+	return controlEff * gPenalty;
+}
+
+
+// ===========================================================
+// 現在動圧と迎え角上限から利用可能な最大正Gを取得
+// ===========================================================
+float FlightModel::GetAvailablePositiveG() const
+{
+	const float totalMass = GetTotalMass();
+	if (totalMass <= 1.0f) {
+		return 1.0f;
+	}
+	const float speed = MyMath::Length(velocity_);
+	if (speed < 1.0f) {
+		return 0.0f;
+	}
+
+	const float airDensity = CalculateAirDensity(position_.y);
+	const float dynamicPressure = 0.5f * airDensity * speed * speed;
+	const float wingArea = (std::max)(1.0f, airframe_.GetWingArea());
+	const float maxAoA = aoaLimiterEnabled_
+		? (std::max)(0.12f, airframe_.GetCriticalAoA() * 0.92f)
+		: airframe_.GetCriticalAoA();
+
+	float maxCL = CalculateLiftCoefficient(maxAoA);
+	maxCL += airframe_.GetFlapPosition() * airframe_.GetFlapLiftBonus();
+
+	const float wingDmgL = airframe_.GetDamageState(DamageZone::LeftWing);
+	const float wingDmgR = airframe_.GetDamageState(DamageZone::RightWing);
+	const float wingDamageFactor = 1.0f - (wingDmgL + wingDmgR) * 0.5f * 0.8f;
+	maxCL *= wingDamageFactor;
+
+	const float maxLift = dynamicPressure * (std::max)(0.0f, maxCL) * wingArea;
+	const float availG = maxLift / (totalMass * kGravity);
+	return std::clamp(availG, 0.0f, airframe_.GetPositiveGLimit());
 }
 
 
@@ -425,15 +497,8 @@ void FlightModel::UpdateOrientation(float deltaTime)
 {
 	float speed = MyMath::Length(velocity_);
 
-	// 速度依存の操舵効率
-	float controlEff = CalculateControlEfficiency(speed);
-
-	// ダメージによる操舵低下
-	controlEff *= airframe_.GetControlDamageFactor();
-
-	// ブラックアウト/レッドアウト中の操舵低下
-	float gPenalty = 1.0f - (std::max)(blackoutFactor_, redoutFactor_) * 0.8f;
-	controlEff *= gPenalty;
+	// 速度・ダメージ・G効果を考慮した総合操舵効率
+	float controlEff = GetCurrentControlEfficiency();
 
 	// --- 重心と圧力中心の概念に基づくピッチモーメント計算 ---
 	float airDensity = CalculateAirDensity(position_.y);
@@ -477,13 +542,46 @@ void FlightModel::UpdateOrientation(float deltaTime)
 	// =====================================================
 	// 角加速度の計算
 	// =====================================================
-	// 操舵入力は「目標角速度」への加速度として作用
-	float targetPitchRate = inputPitch_ * kPitchRate * controlEff;
+	// AoAリミッターによるピッチ入力制限
+	float effectivePitchInput = inputPitch_;
+	aoaLimiterActive_ = false;
+	if (aoaLimiterEnabled_ && speed > 25.0f) {
+		const float maxAllowedAoA = (std::max)(0.12f, airframe_.GetCriticalAoA() * 0.92f);
+		const float softStartAoA = maxAllowedAoA * 0.84f;
+		const float aoaSpan = (std::max)(0.01f, maxAllowedAoA - softStartAoA);
+
+		if (currentAoA_ > softStartAoA) {
+			const float t = std::clamp((currentAoA_ - softStartAoA) / aoaSpan, 0.0f, 1.0f);
+			if (effectivePitchInput < 0.0f) {
+				effectivePitchInput *= (1.0f - t);
+				if (t > 0.05f) { aoaLimiterActive_ = true; }
+			}
+			if (currentAoA_ > maxAllowedAoA) {
+				const float pushDown = std::clamp((currentAoA_ - maxAllowedAoA) * 3.0f, 0.0f, 0.6f);
+				effectivePitchInput = (std::max)(effectivePitchInput, pushDown);
+				aoaLimiterActive_ = true;
+			}
+		} else if (currentAoA_ < -softStartAoA) {
+			const float t = std::clamp((-currentAoA_ - softStartAoA) / aoaSpan, 0.0f, 1.0f);
+			if (effectivePitchInput > 0.0f) {
+				effectivePitchInput *= (1.0f - t);
+				if (t > 0.05f) { aoaLimiterActive_ = true; }
+			}
+			if (currentAoA_ < -maxAllowedAoA) {
+				const float pullUp = -std::clamp((-currentAoA_ - maxAllowedAoA) * 3.0f, 0.0f, 0.6f);
+				effectivePitchInput = (std::min)(effectivePitchInput, pullUp);
+				aoaLimiterActive_ = true;
+			}
+		}
+	}
+
+	// 操舵入力は目標角速度への追従として作用
+	float targetPitchRate = effectivePitchInput * kPitchRate * controlEff;
 	float targetRollRate  = inputRoll_  * kRollRate  * controlEff;
 	float targetYawRate   = inputYaw_   * kYawRate   * controlEff;
 
 	// 空力ダンピング係数
-	float dampingBase = 5.0f;
+	float dampingBase = 7.5f;
 	float speedFactor = 1.0f;
 	if (speed > 30.0f) {
 		speedFactor = std::clamp(speed / 150.0f, 0.5f, 2.0f);
@@ -496,6 +594,33 @@ void FlightModel::UpdateOrientation(float deltaTime)
 	angularVelocity_.x += (targetPitchRate - angularVelocity_.x) * smoothT;
 	angularVelocity_.z += (targetRollRate  - angularVelocity_.z) * smoothT;
 	angularVelocity_.y += (targetYawRate   - angularVelocity_.y) * smoothT;
+
+	// 空力静安定: 現在速度の1G釣合い迎え角を基準にデッドバンド外のみ穏やかに復元
+	if (speed > 20.0f) {
+		const float aeroSpeedScale = std::clamp(speed / 120.0f, 0.25f, 1.8f);
+		const float wingArea = (std::max)(1.0f, airframe_.GetWingArea());
+		const float maxCL = airframe_.GetMaxLiftCoefficient();
+		const float baseCL = airframe_.GetLiftCoefficient();
+		const float critAoA = (std::max)(0.1f, airframe_.GetCriticalAoA());
+		const float reqCL = std::clamp((GetTotalMass() * kGravity) / (std::max)(1.0f, dynamicPressure * wingArea), 0.0f, maxCL);
+		const float clSlope = (std::max)(0.1f, (maxCL - baseCL) / critAoA);
+		const float levelTrimAoA = std::clamp((reqCL - baseCL) / clSlope, 0.0f, critAoA * 0.65f);
+		const float trimAoA = levelTrimAoA * std::clamp(GetUpDirection().y, -1.0f, 1.0f);
+
+		constexpr float kTrimDeadband = 0.030f;
+		const float aoaDiff = currentAoA_ - trimAoA;
+		float aoaExcess = 0.0f;
+		if (aoaDiff > kTrimDeadband) {
+			aoaExcess = aoaDiff - kTrimDeadband;
+		} else if (aoaDiff < -kTrimDeadband) {
+			aoaExcess = aoaDiff + kTrimDeadband;
+		}
+		const float pitchStability = aoaLimiterEnabled_ ? 0.55f : 0.30f;
+		angularVelocity_.x += aoaExcess * pitchStability * aeroSpeedScale * deltaTime;
+
+		const float yawWeathervane = 2.0f;
+		angularVelocity_.y += currentSideslip_ * yawWeathervane * aeroSpeedScale * deltaTime;
+	}
 
 	// 空力ピッチモーメントは角加速度として直接加算
 	angularVelocity_.x += aerodynamicPitchMoment * deltaTime;

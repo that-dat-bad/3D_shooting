@@ -1,6 +1,7 @@
 #define DIRECTINPUT_VERSION     0x0800
 #include <dinput.h>
 #include "ClearScene.h"
+#include "../Audio/GameSound.h"
 #include "../../engine/Graphics/Sprite/SpriteCommon.h"
 #include "../../engine/Graphics/Text/TextRenderer.h"
 #include "../../engine/Graphics/System/TextureManager.h"
@@ -342,6 +343,7 @@ void ClearScene::Update() {
 	SetOSCursorVisible(false);
 	float dt = 1.0f / 60.0f;
 	animTimer_ += dt;
+	GameSound::GetInstance()->StartTitleBgm();
 
 	if (fadeInAlpha_ < 1.0f) {
 		fadeInAlpha_ += 1.5f * dt;
@@ -817,6 +819,7 @@ void ClearScene::UpdateAutoDemo(float dt) {
 }
 
 void ClearScene::Finalize() {
+	GameSound::GetInstance()->StopTitleBgm();
 	if (auto* tcm = TerrainChunkManager::GetInstance(); tcm && tcm->IsLoaded()) {
 		if (hasSavedTerrainDrawDistance_) {
 			tcm->SetDrawDistance(savedTerrainDrawDistance_);

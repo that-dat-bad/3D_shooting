@@ -82,7 +82,15 @@ public:
 	}
 	float GetCurrentFuel() const { return airframe_.GetCurrentInternalFuel(); }
 	float GetCurrentAoA() const { return currentAoA_; }
+	float GetCurrentSideslip() const { return currentSideslip_; }
 	float GetCurrentG() const { return currentG_; }
+	float GetCurrentControlEfficiency() const;
+	float GetAvailablePositiveG() const;
+	MyMath::Vector3 GetAngularVelocity() const { return angularVelocity_; }
+	void SetAoALimiterEnabled(bool enabled) { aoaLimiterEnabled_ = enabled; }
+	void ToggleAoALimiter() { aoaLimiterEnabled_ = !aoaLimiterEnabled_; }
+	bool IsAoALimiterEnabled() const { return aoaLimiterEnabled_; }
+	bool IsAoALimiterActive() const { return aoaLimiterActive_; }
 	float GetAltitude() const { return position_.y; }
 	bool  IsStalling() const { return isStalling_; }
 	float GetFlapPosition() const { return airframe_.GetFlapPosition(); }
@@ -181,8 +189,11 @@ private:
 
 	// フライトモデル拡張状態
 	float currentAoA_;        // 現在の迎え角 (rad)
+	float currentSideslip_ = 0.0f; // 現在の横滑り角
 	float currentG_;          // 現在のG
 	bool  isStalling_;        // 失速中フラグ
+	bool  aoaLimiterEnabled_ = true;  // AoAリミッター有効フラグ
+	bool  aoaLimiterActive_ = false;  // AoAリミッター作動中フラグ
 	float blackoutFactor_;    // ブラックアウト度合い
 	float redoutFactor_;      // レッドアウト度合い
 	float blackoutToleranceTimer_ = 0.0f; // ブラックアウトまでの猶予タイマー
@@ -210,6 +221,7 @@ private:
 	void UpdateOrientation(float deltaTime);
 	float CalculateAirDensity(float altitude) const;
 	float CalculateAoA() const;
+	float CalculateSideslip() const;
 	float CalculateLiftCoefficient(float aoa) const;
 	float CalculateControlEfficiency(float speed) const;
 	void  UpdateGEffects(float deltaTime);

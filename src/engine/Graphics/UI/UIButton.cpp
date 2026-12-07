@@ -5,6 +5,7 @@
 #include "../Text/TextRenderer.h"
 #include "../../io/Input.h"
 #include "../../base/WinApp.h"
+#include "../../Audio/AudioManager.h"
 #include <algorithm>
 
 void UIButton::Initialize(SpriteCommon* spriteCommon, const std::string& label, float fontSize) {
@@ -180,4 +181,11 @@ bool UIButton::IsMouseInside() const {
 	float bottom = top + size_.y;
 
 	return (mx >= left && mx <= right && my >= top && my <= bottom);
+}
+
+void UIButton::Click() {
+	AudioManager::GetInstance()->NotifyUIClick();
+	if (onClick_) {
+		onClick_();
+	}
 }

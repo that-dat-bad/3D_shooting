@@ -55,6 +55,7 @@ void TitleScene::UpdateDroneViewState(float dt) {
 	wasLButtonDown_ = ((::GetAsyncKeyState(VK_LBUTTON) & 0x8000) != 0) || input->PushMouse(0);
 
 	if (enterTriggered || clickTriggered) {
+		GameSound::GetInstance()->PlayUIClick();
 		state_ = TitleState::WindowClose;
 		windowCloseTimer_ = 0.0f;
 		if (CurrentLocation().id == TitleLocation::CrashedForest) {
@@ -539,6 +540,8 @@ void TitleScene::UpdateSortieState(float dt) {
 }
 
 void TitleScene::StartSortieSequence() {
+	GameSound::GetInstance()->StopTitleBgm();
+	GameSound::GetInstance()->PlayBootActivate();
 	isMissionSelectModalOpen_ = false;
 	missionSelectModalAnim_ = 0.0f;
 	isStartMenuOpen_ = false;

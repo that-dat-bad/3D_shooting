@@ -1,5 +1,6 @@
 #pragma once
 #include "StageScene.h"
+#include "../Audio/GameSound.h"
 #include "../System/GameResult.h"
 #include "../System/AsyncPreloadManager.h"
 #include "../System/BenchmarkConfig.h"

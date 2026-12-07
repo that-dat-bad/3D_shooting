@@ -11,6 +11,7 @@
 #include "../Scene/SceneFactory.h"
 #include "../Scene/TitleScene.h"
 #include "HitchDetector.h"
+#include "../Audio/GameSound.h"
 
 
 
@@ -37,6 +38,7 @@ void Game::Initialize() {
 	PrimitiveModel::GetInstance()->Initialize(DirectXCommon::GetInstance());
 	AeroVaporMeshRenderer::GetInstance()->Initialize(DirectXCommon::GetInstance(), srvManager.get());
 	AudioManager::GetInstance()->Initialize();
+	GameSound::GetInstance()->Initialize();
 
 	FontManager::GetInstance()->Initialize();
 	TextRenderer::GetInstance()->Initialize(SpriteCommon::GetInstance());
@@ -105,6 +107,7 @@ void Game::Update() {
 
 	ParticleManager::GetInstance()->Update();
 	AudioManager::GetInstance()->Update();
+	GameSound::GetInstance()->Update(1.0f / 60.0f);
 
 
 #ifdef USE_IMGUI
@@ -214,6 +217,7 @@ void Game::Finalize() {
 	}
 
 	// 4. マネージャ・シングルトン類の終了処理
+	GameSound::GetInstance()->Finalize();
 	AudioManager::GetInstance()->Finalize();
 	ModelManager::GetInstance()->Finalize();
 	TextureManager::GetInstance()->Finalize();  // テクスチャクリア

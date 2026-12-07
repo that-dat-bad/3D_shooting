@@ -47,6 +47,9 @@ void InfoUI::Initialize(SpriteCommon* spriteCommon) {
 
 	SetupTextElement(labelGear_, "ギア");
 	SetupTextElement(valGear_, "収納");
+
+	SetupTextElement(labelAoALimiter_, "姿勢制御");
+	SetupTextElement(valAoALimiter_, "FBW");
 }
 
 void InfoUI::SetVisible(bool visible) {
@@ -69,6 +72,8 @@ void InfoUI::SetVisible(bool visible) {
 	valAirBrake_.SetVisible(visible);
 	labelGear_.SetVisible(visible);
 	valGear_.SetVisible(visible);
+	labelAoALimiter_.SetVisible(visible);
+	valAoALimiter_.SetVisible(visible);
 }
 
 void InfoUI::Update(float dt, const FlightInfoUIData& data) {
@@ -329,6 +334,29 @@ void InfoUI::Update(float dt, const FlightInfoUIData& data) {
 		valGear_.SetPosition({ valueX, currentY });
 		valGear_.SetFontSize(fontSize);
 		valGear_.SetColor(gearCol);
+
+		currentY += lineSpacing;
+	}
+	{
+		const char* limText = "FBW";
+		Vector4 limCol = baseTextColor;
+		if (!data_.aoaLimiterEnabled) {
+			limText = "解除";
+			limCol = InfoUIDefaults::kWepColor;
+			limCol.w *= currentAlpha;
+		} else if (data_.aoaLimiterActive) {
+			limText = "FBW 制限中";
+			limCol = activeDeviceCol;
+		}
+
+		labelAoALimiter_.SetPosition({ baseX, currentY });
+		labelAoALimiter_.SetFontSize(fontSize);
+		labelAoALimiter_.SetColor(baseTextColor);
+
+		valAoALimiter_.SetText(limText);
+		valAoALimiter_.SetPosition({ valueX, currentY });
+		valAoALimiter_.SetFontSize(fontSize);
+		valAoALimiter_.SetColor(limCol);
 	}
 
 	// 全 UIText の更新処理
@@ -350,6 +378,8 @@ void InfoUI::Update(float dt, const FlightInfoUIData& data) {
 	valAirBrake_.Update();
 	labelGear_.Update();
 	valGear_.Update();
+	labelAoALimiter_.Update();
+	valAoALimiter_.Update();
 }
 
 void InfoUI::Draw() {
@@ -384,4 +414,7 @@ void InfoUI::Draw() {
 
 	labelGear_.Draw();
 	valGear_.Draw();
+
+	labelAoALimiter_.Draw();
+	valAoALimiter_.Draw();
 }

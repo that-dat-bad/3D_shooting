@@ -67,6 +67,33 @@ float ValueNoise2D(float2 p)
     return lerp(lerp(a, b, f.x), lerp(c, d, f.x), f.y);
 }
 
+float3 EvaluateCascadeWaveNormal(float2 xz, float timeSec)
+{
+    const float2 dirs[4] = {
+        float2(0.866f, 0.500f),
+        float2(0.422f, -0.906f),
+        float2(-0.707f, 0.707f),
+        float2(0.965f, -0.258f)
+    };
+    const float freqs[4] = { 0.018f, 0.037f, 0.082f, 0.175f };
+    const float amps[4]  = { 0.85f,  0.42f,  0.18f,  0.07f };
+    const float speeds[4]= { 1.15f,  1.65f,  2.40f,  3.20f };
+
+    float dx = 0.0f;
+    float dz = 0.0f;
+
+    [unroll]
+    for (int i = 0; i < 4; ++i)
+    {
+        float phase = dot(xz, dirs[i]) * freqs[i] + timeSec * speeds[i];
+        float deriv = amps[i] * freqs[i] * cos(phase);
+        dx += deriv * dirs[i].x;
+        dz += deriv * dirs[i].y;
+    }
+
+    return normalize(float3(-dx, 1.0f, -dz));
+}
+
 float3 ComputeMicroWaveNormal(float2 uv, float timeSec, float strength)
 {
     float e = 0.15f;
@@ -88,7 +115,9 @@ PixelShaderOutput main(PixelInput input)
     float timeSec = gMaterial.emissiveIntensity;
     bool isRiver = (gMaterial.emissiveColor.x > 0.5f);
 
-    float3 V = normalize(gLightingSettings.cameraPosition - input.worldPosition);
+    float3 camVec = gLightingSettings.cameraPosition - input.worldPosition;
+    float distToCam = length(camVec);
+    float3 V = (distToCam > 0.001f) ? (camVec / distToCam) : float3(0.0f, 1.0f, 0.0f);
     float3 L = normalize(-gDirectionalLight.direction);
     if (length(gDirectionalLight.direction) < 0.001f)
     {
@@ -126,12 +155,24 @@ PixelShaderOutput main(PixelInput input)
     }
     else
     {
-        // 海モード: Shore Distance Field による浅瀬・白波 + 多層波法線
-        float shoreDist = gTexture.Sample(gSampler, saturate(input.texcoord)).r;
-        // 岸に近いほど細波を減衰
+        // 海モード: LoadObjFileFast の V反転を戻して shore_sdf.png と地形海岸線を一致させる
+        float2 rawUv = float2(input.texcoord.x, 1.0f - input.texcoord.y);
+        float2 sdfUv = clamp(rawUv, float2(0.002f, 0.002f), float2(0.998f, 0.998f));
+        float shoreDist = gTexture.Sample(gSampler, sdfUv).r;
+
+        float outX = max(0.0f - rawUv.x, rawUv.x - 1.0f);
+        float outY = max(0.0f - rawUv.y, rawUv.y - 1.0f);
+        float outsideDist = max(outX, outY);
+        float outerOceanMask = smoothstep(0.0f, 0.08f, outsideDist);
+        shoreDist = lerp(shoreDist, 1.0f, outerOceanMask);
+
+        // ピクセル単位でうねりと細波法線を合成（遠景はエイリアシング防止のため減衰）
+        float waveDetailFade = saturate(1.0f - distToCam / 14000.0f);
+        float3 macroN = EvaluateCascadeWaveNormal(input.worldPosition.xz, timeSec);
         float waveDamp = lerp(0.35f, 1.0f, saturate(shoreDist * 2.5f));
-        float3 microN = ComputeMicroWaveNormal(input.worldPosition.xz * 0.22f, timeSec, 0.32f * waveDamp);
-        N = normalize(lerp(normalize(input.normal), microN, 0.65f));
+        float3 microN = ComputeMicroWaveNormal(input.worldPosition.xz * 0.22f, timeSec, 0.32f * waveDamp * waveDetailFade);
+        float3 baseN = normalize(lerp(float3(0.0f, 1.0f, 0.0f), macroN, 0.85f * waveDetailFade));
+        N = normalize(lerp(baseN, microN, 0.65f * waveDetailFade));
 
         // 水深グラデーション
         float3 shallowCol = float3(0.06f, 0.32f, 0.36f);
@@ -142,7 +183,9 @@ PixelShaderOutput main(PixelInput input)
         float shoreWave = sin(shoreDist * 38.0f - timeSec * 2.4f) * 0.5f + 0.5f;
         float foamNoise = ValueNoise2D(input.worldPosition.xz * 0.04f + float2(timeSec * 0.2f, 0.0f));
         foam = saturate((1.0f - saturate(shoreDist / 0.16f)) * shoreWave * foamNoise * 1.6f);
-        alpha = saturate(0.75f + 0.23f * saturate(shoreDist * 4.0f));
+
+        // 海面を完全不透明にし、水面下にある海底地形や10kmカリング境界の透けを防止
+        alpha = 1.0f;
     }
 
     // Schlick フレネル
@@ -166,6 +209,13 @@ PixelShaderOutput main(PixelInput input)
     float3 litWater = waterBodyColor * (0.35f + 0.65f * NdotL) * gDirectionalLight.color.rgb * max(gDirectionalLight.intensity, 0.8f);
     float3 finalCol = lerp(litWater, skyReflect, fresnel * 0.85f) + gDirectionalLight.color.rgb * spec;
     finalCol = lerp(finalCol, float3(0.92f, 0.96f, 0.99f), foam * 0.75f);
+
+    // Terrain.PS.hlsl と同じ大気遠景フォグを適用して地平線・地形と統一
+    float dayFactor = saturate(gDirectionalLight.intensity * 1.3f);
+    float fogFactor = saturate((distToCam - 1500.0f) / 22000.0f);
+    fogFactor = pow(fogFactor, 1.4f);
+    float3 fogColor = lerp(float3(0.05f, 0.06f, 0.10f), float3(0.18f, 0.24f, 0.34f), dayFactor);
+    finalCol = lerp(finalCol, fogColor, fogFactor);
 
     output.color = float4(finalCol, alpha);
     return output;

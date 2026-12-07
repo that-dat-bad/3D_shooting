@@ -33,7 +33,7 @@ public:
 	void SetOnClick(std::function<void()> callback) { onClick_ = callback; }
 	
 	// クリック実行
-	void Click() { if (onClick_) onClick_(); }
+	void Click();
 
 	// ラベルテキスト取得
 	UIText* GetLabelText() { return &labelText_; }

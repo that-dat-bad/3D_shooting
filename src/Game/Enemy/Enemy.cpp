@@ -491,7 +491,19 @@ void Enemy::SetAimTargetDirection(const MyMath::Vector3& targetDir, float deltaT
 	float finalPitch = 0.0f;
 	float finalRoll = 0.0f;
 	float finalYaw = 0.0f;
-	aimController_.CalculateSteeringInput(flightModel_.GetOrientation(), deltaTime, finalPitch, finalRoll, finalYaw);
+	MouseAimController::AircraftControlState controlState{};
+	controlState.localAngularVelocity = flightModel_.GetAngularVelocity();
+	controlState.speed = flightModel_.GetSpeed();
+	controlState.aoa = flightModel_.GetCurrentAoA();
+	controlState.sideslip = flightModel_.GetCurrentSideslip();
+	controlState.currentG = flightModel_.GetCurrentG();
+	controlState.availablePositiveG = flightModel_.GetAvailablePositiveG();
+	controlState.positiveGLimit = flightModel_.GetAirframe().GetPositiveGLimit();
+	controlState.negativeGLimit = flightModel_.GetAirframe().GetNegativeGLimit();
+	controlState.controlEfficiency = flightModel_.GetCurrentControlEfficiency();
+	controlState.aoaLimiterEnabled = flightModel_.IsAoALimiterEnabled();
+	controlState.maxAllowedAoA = (std::max)(0.12f, flightModel_.GetAirframe().GetCriticalAoA() * 0.85f);
+	aimController_.CalculateSteeringInput(flightModel_.GetOrientation(), deltaTime, finalPitch, finalRoll, finalYaw, controlState);
 	flightModel_.SetControlInput(finalPitch, finalRoll, finalYaw);
 }
 

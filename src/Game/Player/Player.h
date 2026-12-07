@@ -46,6 +46,7 @@ public:
 		bool isCursorLocked = false;
 		bool toggleMouseAim = false;
 		bool toggleInstructor = false;
+		bool toggleAoALimiter = false;
 		bool cycleFlaps = false;
 		bool toggleAirBrake = false;
 		bool toggleGear = false;

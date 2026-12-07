@@ -1,5 +1,6 @@
 #define NOMINMAX
 #include "CombatBootSequence.h"
+#include "../Audio/GameSound.h"
 #include "../../engine/Graphics/Text/TextRenderer.h"
 #include "../../engine/Graphics/System/TextureManager.h"
 #include "../../engine/Graphics/System/DirectXCommon.h"
@@ -436,6 +437,7 @@ void CombatBootSequence::Update(float dt) {
 		if (manualStart || autoStart) {
 			isWaitingForSpace_ = false;
 			timer_ = 1.60f;
+			GameSound::GetInstance()->PlayBootActivate();
 			if (input) {
 				input->LockCursor();
 			}

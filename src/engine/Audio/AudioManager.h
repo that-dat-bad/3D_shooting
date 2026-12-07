@@ -6,6 +6,7 @@
 #include <memory>
 #include <mutex>
 #include <list>
+#include <functional>
 
 #pragma comment(lib, "xaudio2.lib")
 
@@ -53,10 +54,14 @@ public:
 	IXAudio2SourceVoice* sourceVoice = nullptr;
 };
 
+// 再生中ボイスの識別ハンドル（0は無効）
+using VoiceHandle = uint32_t;
+
 // ============================
 // 再生中の音声を管理するハンドル
 // ============================
 struct PlayingVoice {
+	VoiceHandle handle = 0;
 	IXAudio2SourceVoice* sourceVoice = nullptr;
 	std::unique_ptr<VoiceCallback> callback;
 	bool isFinished = false; // コールバックから再生完了フラグを立てる
@@ -80,11 +85,36 @@ public:
 	// 音声データ解放
 	void SoundUnload(SoundData* soundData);
 
-	// 音声再生
+	// 音声再生（従来互換）
 	void SoundPlayWave(const SoundData& soundData);
 
-	// 音声再生
+	// ループ音声再生（従来互換）
 	void SoundPlayWaveLoop(const SoundData& soundData);
+
+	// 音量・ピッチ・ハンドル付き再生
+	VoiceHandle PlayWave(const SoundData& soundData, float volume = 1.0f, float pitch = 1.0f, bool loop = false);
+
+	// ハンドル単位の制御
+	void StopVoice(VoiceHandle handle);
+	void SetVoiceVolume(VoiceHandle handle, float volume);
+	void SetVoicePitch(VoiceHandle handle, float pitch);
+	bool IsVoicePlaying(VoiceHandle handle);
+
+	// マスター音量設定（0.0f = 無音, 1.0f = 標準）
+	void SetMasterVolume(float volume);
+	float GetMasterVolume() const { return masterVolume_; }
+
+	// エンジン層からゲーム側サウンドへ通知するための疎結合コールバック
+	void SetUIMoveCallback(std::function<void()> cb) { uiMoveCallback_ = std::move(cb); }
+	void SetUIClickCallback(std::function<void()> cb) { uiClickCallback_ = std::move(cb); }
+	void SetHitImpactCallback(std::function<void()> cb) { hitImpactCallback_ = std::move(cb); }
+	void SetExplosionCallback(std::function<void()> cb) { explosionCallback_ = std::move(cb); }
+	void ClearSoundCallbacks();
+
+	void NotifyUIMove() const { if (uiMoveCallback_) uiMoveCallback_(); }
+	void NotifyUIClick() const { if (uiClickCallback_) uiClickCallback_(); }
+	void NotifyHitImpact() const { if (hitImpactCallback_) hitImpactCallback_(); }
+	void NotifyExplosion() const { if (explosionCallback_) explosionCallback_(); }
 
 	// すべての再生中サウンドを停止
 	void StopAllSounds();
@@ -94,11 +124,18 @@ private:
 	static std::unique_ptr<AudioManager> instance;
 
 	IXAudio2MasteringVoice* masteringVoice_ = nullptr;
+	float masterVolume_ = 0.0f;
 
 	// 再生中のVoiceリスト
 	std::list<std::unique_ptr<PlayingVoice>> playingVoices_;
 	std::mutex voicesMutex_;
+	VoiceHandle nextVoiceHandle_ = 1;
+
+	std::function<void()> uiMoveCallback_;
+	std::function<void()> uiClickCallback_;
+	std::function<void()> hitImpactCallback_;
+	std::function<void()> explosionCallback_;
 
 	// 内部: SourceVoice を作成して再生する共通処理
-	void PlayInternal(const SoundData& soundData, bool loop);
+	VoiceHandle PlayInternal(const SoundData& soundData, bool loop, float volume, float pitch);
 };

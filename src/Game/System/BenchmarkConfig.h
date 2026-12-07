@@ -15,6 +15,10 @@
 // 0 : 非同期プリロードを有効
 #define BENCHMARK_DISABLE_ASYNC_PRELOAD 1
 
+// 1 : 従来方式（.terrain無効＋Assimp逐次OBJロード）で計測（Before撮影用）
+// 0 : 通常（.terrain統合パッケージ＋軽量OBJ並列ロード）
+#define BENCHMARK_LEGACY_ASSIMP_TERRAIN 0
+
 namespace Benchmark {
     inline void Log(const std::string& message) {
         // 1. 標準出力

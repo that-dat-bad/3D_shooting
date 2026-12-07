@@ -71,6 +71,8 @@ struct FlightInfoUIData {
 	bool gearDamaged = false;        // ギア破損フラグ
 	bool isOnGround = false;         // 接地中フラグ
 	bool isWheelBrakeActive = false; // ホイールブレーキ作動フラグ
+	bool aoaLimiterEnabled = true;   // AoAリミッター有効フラグ
+	bool aoaLimiterActive = false;   // AoAリミッター作動中フラグ
 };
 
 // War Thunder風 戦闘フライト計器情報UI
@@ -140,4 +142,8 @@ private:
 	// 9. ランディングギア
 	UIText labelGear_;
 	UIText valGear_;
+
+	// 10. 迎角リミッター
+	UIText labelAoALimiter_;
+	UIText valAoALimiter_;
 };

@@ -56,6 +56,7 @@ void Player::ResetForSortie(float initialThrottle, const Vector3& initialForward
 		flightModel_->SetAirBrakeInput(false);
 		flightModel_->SetGearDesired(false);
 		flightModel_->SetWheelBrakeInput(false);
+		flightModel_->SetAoALimiterEnabled(true);
 	}
 	mouseAimController_.ResetToDirection(initialForward);
 }
@@ -114,6 +115,7 @@ Player::Command Player::CollectInput() const {
 
 	cmd.toggleMouseAim = input->TriggerKey(DIK_M);
 	cmd.toggleInstructor = input->TriggerKey(DIK_I);
+	cmd.toggleAoALimiter = input->TriggerKey(DIK_Z);
 	cmd.cycleFlaps = input->TriggerKey(DIK_F);
 	cmd.toggleAirBrake = input->TriggerKey(DIK_H);
 	cmd.toggleGear = input->TriggerKey(DIK_G);
@@ -189,7 +191,7 @@ Player::FrameEvents Player::UpdateControls(
 
 		throttle_ = std::clamp(throttle_, 0.0f, hasWep ? wepLimit : normalLimit);
 
-		// --- フラップ / エアブレーキ / ギア トグル ---
+		// --- フラップ / エアブレーキ / ギア / AoAリミッター トグル ---
 		if (cmd.cycleFlaps) {
 			flightModel_->CycleFlapMode();
 		}
@@ -198,6 +200,9 @@ Player::FrameEvents Player::UpdateControls(
 		}
 		if (cmd.toggleGear) {
 			flightModel_->ToggleGear();
+		}
+		if (cmd.toggleAoALimiter) {
+			flightModel_->ToggleAoALimiter();
 		}
 	} else {
 		wepDetentTimer_ = 0.0f;
@@ -240,19 +245,6 @@ Player::FrameEvents Player::UpdateControls(
 	                             std::fabs(cmd.manualRoll) > 0.01f ||
 	                             std::fabs(cmd.manualYaw) > 0.01f);
 
-	// フリーカメラ時の画面外エイム追従を停止
-	bool pauseMouseAim = false;
-	if (mouseAimEnabled_ && isFreeViewActive && activeCamera) {
-		const Matrix4x4& mat = activeCamera->GetWorldMatrix();
-		Vector3 camForward = { mat.m[2][0], mat.m[2][1], mat.m[2][2] };
-		Vector3 targetDir = mouseAimController_.GetTargetDirection();
-
-		// 視界から一定以上外れているか判定
-		if (Dot(camForward, targetDir) < 0.8f) {
-			pauseMouseAim = true;
-		}
-	}
-
 	// --- 操舵入力の決定 ---
 	float finalPitch = 0.0f;
 	float finalRoll = 0.0f;
@@ -275,12 +267,26 @@ Player::FrameEvents Player::UpdateControls(
 			mouseAimController_.ResetToDirection(newTarget);
 		}
 
-		if (mouseAimEnabled_ && !hasManualInput && !pauseMouseAim) {
+		if (mouseAimEnabled_ && !hasManualInput) {
 			// マウスエイムモード
+			MouseAimController::AircraftControlState controlState{};
+			controlState.localAngularVelocity = flightModel_->GetAngularVelocity();
+			controlState.speed = flightModel_->GetSpeed();
+			controlState.aoa = flightModel_->GetCurrentAoA();
+			controlState.sideslip = flightModel_->GetCurrentSideslip();
+			controlState.currentG = flightModel_->GetCurrentG();
+			controlState.availablePositiveG = flightModel_->GetAvailablePositiveG();
+			controlState.positiveGLimit = flightModel_->GetAirframe().GetPositiveGLimit();
+			controlState.negativeGLimit = flightModel_->GetAirframe().GetNegativeGLimit();
+			controlState.controlEfficiency = flightModel_->GetCurrentControlEfficiency();
+			controlState.aoaLimiterEnabled = flightModel_->IsAoALimiterEnabled();
+			controlState.maxAllowedAoA = (std::max)(0.12f, flightModel_->GetAirframe().GetCriticalAoA() * 0.92f);
+
 			mouseAimController_.CalculateSteeringInput(
 				flightModel_->GetOrientation(),
 				fixedDeltaTime,
-				finalPitch, finalRoll, finalYaw
+				finalPitch, finalRoll, finalYaw,
+				controlState
 			);
 		} else {
 			// 手動操縦モード

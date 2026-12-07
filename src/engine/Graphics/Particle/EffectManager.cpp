@@ -1,4 +1,5 @@
 #include "EffectManager.h"
+#include "../../Audio/AudioManager.h"
 #include "../System/TextureManager.h"
 #include "../Model/Object3dCommon.h"
 #include "../../io/ConfigFile.h"
@@ -1055,6 +1056,7 @@ void EffectManager::EmitHitEffect(const Vector3& position) {
 	}
 
 	AddEffect(std::make_unique<BillboardParticleEffect>(position, "HitSpark", 20));
+	AudioManager::GetInstance()->NotifyHitImpact();
 	if (hitEffectHook_) {
 		hitEffectHook_(position);
 	}
@@ -1069,6 +1071,7 @@ void EffectManager::EmitHitPlaneEffect(const Vector3& position) {
 
 void EffectManager::EmitDestroyEffect(const Vector3& position) {
 	AddEffect(std::make_unique<ExplosionParticleEffect>(position));
+	AudioManager::GetInstance()->NotifyExplosion();
 	if (destroyEffectHook_) {
 		destroyEffectHook_(position);
 	}
