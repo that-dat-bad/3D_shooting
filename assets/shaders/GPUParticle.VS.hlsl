@@ -30,11 +30,11 @@ VertexShaderOutput main(VertexShaderInput input, uint32_t instanceId : SV_Instan
 
     float32_t speed = length(particle.velocity);
     float32_t2 localPos = input.position.xy;
+    float32_t3 camToP = particle.translate - gPerView.cameraPosition;
+    float32_t camDist = length(camToP);
 
     if ((particle.flags & kParticleFlagStretched) != 0u && speed > 0.05f) {
         // GPU 速度方向ストレッチビルボード
-        float32_t3 camToP = particle.translate - gPerView.cameraPosition;
-        float32_t camDist = length(camToP);
         if (camDist > 0.001f) {
             float32_t3 viewDir = camToP / camDist;
             float32_t3 velDir = particle.velocity / speed;
@@ -61,15 +61,26 @@ VertexShaderOutput main(VertexShaderInput input, uint32_t instanceId : SV_Instan
             localPos.x * c - localPos.y * s,
             localPos.x * s + localPos.y * c
         );
-        localPos.x = rotatedLocal.x * particle.scale.x;
-        localPos.y = rotatedLocal.y * particle.scale.y;
+        // カメラ至近距離での巨大クワッドによるフィルレート破綻を防止
+        float32_t maxAngularScale = (particle.shapeType == kShapeShockRing) ? 0.65f : 0.42f;
+        float32_t maxWorldScale = max(0.35f, camDist * maxAngularScale);
+        float32_t clampedScaleX = min(particle.scale.x, maxWorldScale);
+        float32_t clampedScaleY = min(particle.scale.y, maxWorldScale);
+        localPos.x = rotatedLocal.x * clampedScaleX;
+        localPos.y = rotatedLocal.y * clampedScaleY;
     }
 
     float32_t3 worldPos = particle.translate + xAxis * localPos.x + yAxis * localPos.y;
 
     output.position = mul(float32_t4(worldPos, 1.0f), gPerView.viewProjection);
     output.texcoord = input.texcoord;
-    output.color = particle.color;
+
+    float32_t4 outColor = particle.color;
+    if ((particle.flags & kParticleFlagCameraWrap) == 0u) {
+        float32_t nearFade = saturate((camDist - 1.5f) / 4.5f);
+        outColor.a *= nearFade;
+    }
+    output.color = outColor;
 
     float32_t lifeRatio = (particle.lifeTime > 0.0001f) ? saturate(particle.currentTime / particle.lifeTime) : 1.0f;
     output.extraParams = float32_t4(lifeRatio, particle.emissiveIntensity, particle.softDistance, particle.randomSeed);

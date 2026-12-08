@@ -130,6 +130,10 @@ void PlayerCamera::Initialize(const MyMath::Vector3& initialPos, const MyMath::V
     currentFov_ = kBaseFov;
     isZoomed_ = false;
     freeViewActive_ = false;
+    freeViewYaw_ = 0.0f;
+    freeViewPitch_ = 0.0f;
+    freeViewTargetYaw_ = 0.0f;
+    freeViewTargetPitch_ = 0.0f;
     needsTransitionSync_ = false;
 
     cameraCurrentPos_ = Add(initialPos, Add(Multiply(-currentDist_, camForward_), Multiply(currentHeight_, camUp_)));
@@ -189,76 +193,7 @@ void PlayerCamera::Update(float rawDt, FlightModel* flightModel, MouseAimControl
     Camera* camera = CameraManager::GetInstance()->GetActiveCamera();
     Input* input = Input::GetInstance();
 
-    // =========================================================================
-    // フリービュー
-    // =========================================================================
-    if (input && input->PushKey(DIK_C)) {
-        if (!freeViewActive_) {
-            freeViewActive_ = true;
-            Vector3 camOffset = Subtract(cameraCurrentPos_, aircraftPos);
-            freeViewDistance_ = Length(camOffset);
-            if (freeViewDistance_ < 5.0f) { freeViewDistance_ = cameraDistance_; }
-            Vector3 dir = SafeNormalize(camOffset, Multiply(-1.0f, forward));
-            freeViewPitch_ = std::asin(std::clamp(dir.y, -1.0f, 1.0f));
-            freeViewYaw_   = std::atan2(dir.x, dir.z);
-            freeViewPitchVelocity_ = 0.0f;
-            freeViewYawVelocity_   = 0.0f;
-            freeViewLookOffset_ = { 0.0f, 0.0f, 0.0f };
-        }
-    } else {
-        if (freeViewActive_) {
-            freeViewActive_ = false;
-            needsTransitionSync_ = true;
-        }
-    }
-
-    if (freeViewActive_) {
-        Input::MouseMove mouseMove = input->GetMouseMove();
-        const float sensitivity = 0.002f;
-        const float damping = 0.85f;
-        const float accelScale = 1.0f - damping;
-
-        freeViewYawVelocity_   += static_cast<float>(mouseMove.lX) * sensitivity * accelScale;
-        freeViewPitchVelocity_ += static_cast<float>(mouseMove.lY) * sensitivity * accelScale;
-
-        freeViewYaw_   += freeViewYawVelocity_;
-        freeViewPitch_ += freeViewPitchVelocity_;
-
-        freeViewYawVelocity_   *= damping;
-        freeViewPitchVelocity_ *= damping;
-
-        const float pitchLimit = kPi * 0.49f;
-        if (freeViewPitch_ > pitchLimit) { freeViewPitch_ = pitchLimit; freeViewPitchVelocity_ = 0.0f; }
-        if (freeViewPitch_ < -pitchLimit) { freeViewPitch_ = -pitchLimit; freeViewPitchVelocity_ = 0.0f; }
-
-        Vector3 offset;
-        offset.x = freeViewDistance_ * std::cos(freeViewPitch_) * std::sin(freeViewYaw_);
-        offset.y = freeViewDistance_ * std::sin(freeViewPitch_);
-        offset.z = freeViewDistance_ * std::cos(freeViewPitch_) * std::cos(freeViewYaw_);
-
-        Vector3 freeViewPos = Add(aircraftPos, offset);
-        cameraCurrentPos_ = freeViewPos;
-        cameraLookTarget_ = Add(aircraftPos, freeViewLookOffset_);
-
-        Vector3 cameraRotation = LookAtRotation(freeViewPos, cameraLookTarget_);
-        cachedCameraPitch_ = cameraRotation.x;
-        cachedCameraYaw_   = cameraRotation.y;
-
-        camForward_ = SafeNormalize(Subtract(cameraLookTarget_, freeViewPos), forward);
-        Vector3 fRight = SafeNormalize(CrossVec({ 0.0f, 1.0f, 0.0f }, camForward_), { 1.0f, 0.0f, 0.0f });
-        camUp_ = SafeNormalize(CrossVec(camForward_, fRight), { 0.0f, 1.0f, 0.0f });
-        camAngVel_ = { 0.0f, 0.0f, 0.0f };
-
-        if (camera) {
-            camera->SetTranslate(freeViewPos);
-            camera->SetRotate(cameraRotation);
-            camera->UpdateMatrices();
-            Object3dCommon::GetInstance()->SetCameraPosition(freeViewPos);
-        }
-        return;
-    }
-
-    // ズーム切替
+    // ズーム切替（フリービュー中も有効）
     if (input && input->TriggerMouse(1)) {
         isZoomed_ = !isZoomed_;
     }
@@ -270,12 +205,13 @@ void PlayerCamera::Update(float rawDt, FlightModel* flightModel, MouseAimControl
         currentFov_ = targetFov;
     }
 
-    // 固定ブーム距離D・固定ブーム高さH
     const float fovScale = (std::min)(1.0f, std::tan(currentFov_ * 0.5f) / std::tan(kBaseFov * 0.5f));
+
+    // 固定ブーム距離D・固定ブーム高さH（通常・フリービュー共通）
     currentDist_ = (std::max)(5.0f, cameraDistance_);
     currentHeight_ = cameraHeight_ * fovScale;
 
-    // SnapTo・フリービュー解除直後の座標段差のみオフセットへ吸収し、通常飛行時は厳密にゼロに保つ
+    // SnapTo・モード切替直後の座標段差のみオフセットへ吸収し、通常時は厳密にゼロに保つ
     if (needsTransitionSync_) {
         Vector3 nominalBoomPos = Add(aircraftPos, Add(Multiply(-currentDist_, camForward_), Multiply(currentHeight_, camUp_)));
         transitionPosOffset_ = Subtract(cameraCurrentPos_, nominalBoomPos);
@@ -286,6 +222,104 @@ void PlayerCamera::Update(float rawDt, FlightModel* flightModel, MouseAimControl
         if (Dot(transitionPosOffset_, transitionPosOffset_) <= 1e-6f) {
             transitionPosOffset_ = { 0.0f, 0.0f, 0.0f };
         }
+    }
+
+    // =========================================================================
+    // フリービュー
+    // =========================================================================
+    constexpr float kFreeViewPitchLimit = kPi * 0.48f;
+    if (input && input->PushKey(DIK_C)) {
+        if (!freeViewActive_) {
+            freeViewActive_ = true;
+            const float clampedY = std::clamp(camForward_.y, -1.0f, 1.0f);
+            const float horizLen = std::sqrt(camForward_.x * camForward_.x + camForward_.z * camForward_.z);
+            freeViewPitch_ = std::asin(clampedY);
+            if (horizLen > 1e-4f) {
+                freeViewYaw_ = std::atan2(camForward_.x, camForward_.z);
+            } else {
+                Vector3 fallbackHoriz = (camForward_.y >= 0.0f) ? Multiply(-1.0f, camUp_) : camUp_;
+                freeViewYaw_ = std::atan2(fallbackHoriz.x, fallbackHoriz.z);
+            }
+            freeViewTargetPitch_ = std::clamp(freeViewPitch_, -kFreeViewPitchLimit, kFreeViewPitchLimit);
+            freeViewTargetYaw_ = freeViewYaw_;
+        }
+    } else {
+        if (freeViewActive_) {
+            freeViewActive_ = false;
+            needsTransitionSync_ = true;
+        }
+    }
+
+    if (freeViewActive_) {
+        if (input) {
+            Input::MouseMove mouseMove = input->GetMouseMove();
+            const float sensitivity = 0.002f * fovScale;
+            float yawDelta = static_cast<float>(mouseMove.lX) * sensitivity;
+            float pitchDelta = -static_cast<float>(mouseMove.lY) * sensitivity;
+
+            constexpr float kMaxStepAngle = 0.85f;
+            float stepAngle = std::sqrt(yawDelta * yawDelta + pitchDelta * pitchDelta);
+            if (stepAngle > kMaxStepAngle) {
+                float scale = kMaxStepAngle / stepAngle;
+                yawDelta *= scale;
+                pitchDelta *= scale;
+            }
+
+            freeViewTargetYaw_ += yawDelta;
+            freeViewTargetPitch_ = std::clamp(freeViewTargetPitch_ + pitchDelta, -kFreeViewPitchLimit, kFreeViewPitchLimit);
+        }
+
+        const float smoothT = 1.0f - std::exp(-14.0f * dt);
+        freeViewYaw_ += (freeViewTargetYaw_ - freeViewYaw_) * smoothT;
+        freeViewPitch_ += (freeViewTargetPitch_ - freeViewPitch_) * smoothT;
+
+        Vector3 freeForward = {
+            std::cos(freeViewPitch_) * std::sin(freeViewYaw_),
+            std::sin(freeViewPitch_),
+            std::cos(freeViewPitch_) * std::cos(freeViewYaw_)
+        };
+        camForward_ = SafeNormalize(freeForward, camForward_);
+
+        Vector3 transportedUp = Subtract(camUp_, Multiply(Dot(camUp_, camForward_), camForward_));
+        transportedUp = SafeNormalize(transportedUp, { 0.0f, 1.0f, 0.0f });
+
+        const float horizonWeight = 1.0f - SmoothStep(0.65f, 0.94f, std::fabs(camForward_.y));
+        if (horizonWeight > 0.001f) {
+            const Vector3 worldUpRef = { 0.0f, 1.0f, 0.0f };
+            Vector3 projHorizonUp = Subtract(worldUpRef, Multiply(Dot(worldUpRef, camForward_), camForward_));
+            if (Dot(projHorizonUp, projHorizonUp) > 0.04f) {
+                projHorizonUp = Normalize(projHorizonUp);
+                const float rollRate = 8.0f * horizonWeight;
+                const float sinRoll = Dot(CrossVec(transportedUp, projHorizonUp), camForward_);
+                const float cosRoll = Dot(transportedUp, projHorizonUp);
+                const float rollAngle = std::atan2(sinRoll, cosRoll);
+                const float blendT = 1.0f - std::exp(-rollRate * dt);
+                transportedUp = SafeNormalize(RotateAroundAxis(transportedUp, camForward_, rollAngle * blendT), projHorizonUp);
+            }
+        }
+
+        const Vector3 Zc = camForward_;
+        const Vector3 Xc = SafeNormalize(CrossVec(transportedUp, Zc), acRight);
+        const Vector3 Yc = SafeNormalize(CrossVec(Zc, Xc), transportedUp);
+        camUp_ = Yc;
+        camAngVel_ = { 0.0f, 0.0f, 0.0f };
+
+        const Vector3 rigidBoomPos = Add(aircraftPos, Add(Multiply(-currentDist_, Zc), Multiply(currentHeight_, Yc)));
+        cameraCurrentPos_ = Add(rigidBoomPos, transitionPosOffset_);
+        cameraLookTarget_ = Add(cameraCurrentPos_, Multiply(90.0f, Zc));
+
+        const Vector3 cameraRotation = BasisToEuler(Xc, Yc, Zc);
+        cachedCameraPitch_ = cameraRotation.x;
+        cachedCameraYaw_ = cameraRotation.y;
+
+        if (camera) {
+            camera->SetTranslate(cameraCurrentPos_);
+            camera->SetRotate(cameraRotation);
+            camera->SetFovY(currentFov_);
+            camera->UpdateMatrices();
+            Object3dCommon::GetInstance()->SetCameraPosition(cameraCurrentPos_);
+        }
+        return;
     }
 
     // =========================================================================
@@ -332,15 +366,21 @@ void PlayerCamera::Update(float rawDt, FlightModel* flightModel, MouseAimControl
     Vector3 transportedUp = Subtract(camUp_, Multiply(Dot(camUp_, camForward_), camForward_));
     transportedUp = SafeNormalize(transportedUp, { 0.0f, 1.0f, 0.0f });
 
-    const float horizonWeight = 1.0f - SmoothStep(0.75f, 0.97f, std::fabs(camForward_.y));
+    const float horizonWeight = 1.0f - SmoothStep(0.65f, 0.94f, std::fabs(camForward_.y));
     if (horizonWeight > 0.001f) {
         const Vector3 worldUpRef = { 0.0f, 1.0f, 0.0f };
         const Vector3 blendedRef = SafeNormalize(Add(worldUpRef, Multiply(0.08f, up)), worldUpRef);
         Vector3 projHorizonUp = Subtract(blendedRef, Multiply(Dot(blendedRef, camForward_), camForward_));
         if (Dot(projHorizonUp, projHorizonUp) > 0.04f) {
             projHorizonUp = Normalize(projHorizonUp);
-            const float rollRate = 6.0f * horizonWeight;
-            transportedUp = SlerpDirection(transportedUp, projHorizonUp, 1.0f - std::exp(-rollRate * dt), camForward_);
+            const bool isInvertedVertical = (up.y < -0.25f && std::fabs(camForward_.y) > 0.25f);
+            const float baseRollRate = isInvertedVertical ? 1.5f : 6.0f;
+            const float rollRate = baseRollRate * horizonWeight;
+            const float sinRoll = Dot(CrossVec(transportedUp, projHorizonUp), camForward_);
+            const float cosRoll = Dot(transportedUp, projHorizonUp);
+            const float rollAngle = std::atan2(sinRoll, cosRoll);
+            const float blendT = 1.0f - std::exp(-rollRate * dt);
+            transportedUp = SafeNormalize(RotateAroundAxis(transportedUp, camForward_, rollAngle * blendT), projHorizonUp);
         }
     }
 

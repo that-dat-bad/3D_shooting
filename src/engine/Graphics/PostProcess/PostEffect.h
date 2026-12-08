@@ -2,6 +2,7 @@
 #include <d3d12.h>
 #include <wrl/client.h>
 #include <cstdint>
+#include <array>
 #include <memory>
 #include <vector>
 #include <string>
@@ -136,6 +137,12 @@ public:
 	bool SavePreset(const std::string& presetName);
 	bool LoadPreset(const std::string& presetName);
 
+	// HDR 露出・トーンマッピング制御API
+	void SetExposure(float exposure) { exposure_ = exposure; }
+	float GetExposure() const { return exposure_; }
+	void SetToneMappingEnabled(bool enabled) { toneMappingEnabled_ = enabled; }
+	bool IsToneMappingEnabled() const { return toneMappingEnabled_; }
+
 	~PostEffect() = default;
 
 private:
@@ -177,10 +184,33 @@ private:
 
 	float time_ = 0.0f;
 
+	static constexpr uint32_t kBloomMipCount = 5;
+	struct BloomMip {
+		Microsoft::WRL::ComPtr<ID3D12Resource> resource;
+		D3D12_CPU_DESCRIPTOR_HANDLE rtvHandle{};
+		uint32_t srvIndex = 0;
+		uint32_t width = 0;
+		uint32_t height = 0;
+	};
+	Microsoft::WRL::ComPtr<ID3D12DescriptorHeap> bloomRtvHeap_;
+	std::array<BloomMip, kBloomMipCount> bloomMips_{};
+
+	Microsoft::WRL::ComPtr<ID3D12PipelineState> bloomPrefilterPSO_;
+	Microsoft::WRL::ComPtr<ID3D12PipelineState> bloomDownsamplePSO_;
+	Microsoft::WRL::ComPtr<ID3D12PipelineState> bloomUpsamplePSO_;
+	Microsoft::WRL::ComPtr<ID3D12PipelineState> bloomCompositePSO_;
+	Microsoft::WRL::ComPtr<ID3D12PipelineState> toneMappingPSO_;
+
+	float exposure_ = 0.90f;
+	bool toneMappingEnabled_ = true;
+
 	void DrawSinglePass(ID3D12GraphicsCommandList* commandList, const ActivePostEffect& effect, uint32_t srcIndex, uint32_t dstIndex, bool isOutputToBackBuffer, uint32_t passIndex, float customDirX = -999999.0f, float customDirY = -999999.0f, float customIntensity = -1.0f);
+	void DrawBloomPass(ID3D12GraphicsCommandList* commandList, const ActivePostEffect& effect, uint32_t srcIndex, uint32_t dstIndex, uint32_t& passIndex);
+	void DrawToneMappingPass(ID3D12GraphicsCommandList* commandList, uint32_t srcIndex, uint32_t& passIndex);
 
 	void CreateRootSignature();
 	void CreateDissolveRootSignature();
 	void CreateGraphicsPipelines();
+	void CreateBloomResources();
 	void LoadDissolveMasks();
 };

@@ -50,6 +50,8 @@ public:
 	void SpawnDebris(Model* model, const Matrix4x4& initialWorldMatrix, const Vector3& baseVelocity, const Vector3& ejectionForce, const std::string& targetNodeName = "");
 
 private:
+	static constexpr size_t kMaxDebrisCount = 12;
+
 	DebrisManager(const DebrisManager&) = delete;
 	DebrisManager& operator=(const DebrisManager&) = delete;
 

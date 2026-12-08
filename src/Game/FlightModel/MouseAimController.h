@@ -83,10 +83,19 @@ public:
 	void Initialize();
 
 	// マウスの相対移動量でワールド空間の目標方向を回転
-	void UpdateTargetDirection(long deltaX, long deltaY, const MyMath::Vector3& camRight, const MyMath::Vector3& camUp);
+	void UpdateTargetDirection(
+		long deltaX,
+		long deltaY,
+		const MyMath::Vector3& camRight,
+		const MyMath::Vector3& camUp,
+		float fovScale = 1.0f
+	);
 
 	// 目標方向を指定の前方ベクトルにリセット
 	void ResetToDirection(const MyMath::Vector3& forward);
+
+	// 目標方向を保ったまま積分器・角速度フィルタ・Split-S状態のみリセット
+	void ResetControlState();
 
 	// PID状態を保持したまま目標方向のみを更新
 	void SetTargetDirection(const MyMath::Vector3& dir);
@@ -173,17 +182,22 @@ private:
 
 	// Virtual Instructor カスケード制御と予測ループの設定・テレメトリ
 	AlgorithmMode algorithmMode_ = AlgorithmMode::CascadePD;
-	float cascadeRollKp_ = 4.50f;
-	float cascadeRollKd_ = 0.22f;
-	float cascadePitchKp_ = 2.40f;
-	float cascadePitchKi_ = 0.60f;
-	float cascadePitchKd_ = 0.35f;
-	float cascadeYawKp_ = 3.40f;
-	float cascadeYawKi_ = 0.00f;
-	float cascadeYawKd_ = 0.35f;
+	float cascadeRollKp_ = 5.80f;
+	float cascadeRollKd_ = 0.28f;
+	float cascadePitchKp_ = 5.40f;
+	float cascadePitchKi_ = 2.80f;
+	float cascadePitchKd_ = 0.48f;
+	float cascadeYawKp_ = 5.40f;
+	float cascadeYawKi_ = 3.20f;
+	float cascadeYawKd_ = 0.48f;
 	float cascadePitchIntegral_ = 0.0f;
 	float cascadeYawIntegral_ = 0.0f;
+	float bankElevIntegral_ = 0.0f;
 	bool  inSplitS_ = false;
+	float splitSSign_ = 1.0f;
+	bool  hasPrevTargetDirection_ = false;
+	MyMath::Vector3 prevTargetDirection_ = { 0.0f, 0.0f, 1.0f };
+	MyMath::Vector3 filteredTargetAngVel_ = { 0.0f, 0.0f, 0.0f };
 	int   predictionSteps_ = 6;
 	float predictionStepDt_ = 0.012f;
 	float lastAngleErrorDeg_ = 0.0f;

@@ -253,9 +253,6 @@ void TitleScene::SetupLocation(LocationData& loc, Camera* camera) {
 		}
 	}
 
-	// キャノピーの半透明・高環境反射・鋭角スペキュラ設定
-	loc.visualModel->SetupCanopyMaterial();
-
 	// ロケーション別マテリアルの質感設定
 	if (loc.id == TitleLocation::Hangar) {
 		// 格納庫: 軍用機らしいジュラルミン・メタリック質感
@@ -276,6 +273,9 @@ void TitleScene::SetupLocation(LocationData& loc, Camera* camera) {
 			loc.debrisModel->SetMaterialColor({ 0.65f, 0.63f, 0.63f, 1.0f });
 		}
 	}
+
+	// キャノピーの半透明・高環境反射・鋭角スペキュラ設定（全体設定の後に適用して上書きを防ぐ）
+	loc.visualModel->SetupCanopyMaterial();
 }
 
 void TitleScene::ApplyLocationLighting(const LocationData& loc) {

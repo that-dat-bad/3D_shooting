@@ -49,6 +49,15 @@ public:
 	/// <summary>生ピクセルデータからテクスチャ読み込み</summary>
 	void LoadTextureFromRawPixels(const std::string& textureName, uint32_t width, uint32_t height, DXGI_FORMAT format, const void* pixels);
 
+	/// <summary>動的部分更新用の空2Dテクスチャを作成する（中間Uploadバッファは保持しない）</summary>
+	uint32_t CreateDynamicTexture(
+		const std::string& textureName,
+		uint32_t width,
+		uint32_t height,
+		DXGI_FORMAT format,
+		D3D12_RESOURCE_STATES initialState = D3D12_RESOURCE_STATE_COPY_DEST
+	);
+
 	D3D12_GPU_DESCRIPTOR_HANDLE GetSrvHandleGPU(uint32_t textureIndex);
 
 	SrvManager* GetSrvManager() const { return srvManager_; }
@@ -68,6 +77,9 @@ public:
 
 	// リソースを取得
 	ID3D12Resource* GetResource(const std::string& name);
+
+	// フォールバック用 1x1 白 Cubemap の SRV インデックスを取得
+	uint32_t GetFallbackCubemapIndex() const { return fallbackCubemapSrvIndex_; }
 
 	~TextureManager() = default;
 
@@ -99,5 +111,8 @@ private:
 	uint32_t rtvNextIndex_ = 2;
 
 	// O(1) 高速アクセスメタデータキャッシュ
-	std::array<const DirectX::TexMetadata*, 512> metadataByIndex_{};
+	std::array<const DirectX::TexMetadata*, 2048> metadataByIndex_{};
+
+	uint32_t fallbackCubemapSrvIndex_ = 0;
+	void CreateFallbackWhiteCubemap();
 };

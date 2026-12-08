@@ -1,4 +1,5 @@
 #include "ModelCommon.h"
+#include "Model.h"
 #include "../System/DirectXCommon.h"
 #include "../System/SrvManager.h"
 #include <cassert>
@@ -8,6 +9,24 @@ void ModelCommon::Initialize(DirectXCommon* dxCommon, SrvManager* srvManager) {
 	srvManager_ = srvManager;
 
 	CreateSkinningPipeline();
+	CreateSharedIdentityBoneResource();
+}
+
+D3D12_GPU_VIRTUAL_ADDRESS ModelCommon::GetSharedIdentityBoneAddress() const {
+	return sharedIdentityBoneResource_ ? sharedIdentityBoneResource_->GetGPUVirtualAddress() : 0;
+}
+
+void ModelCommon::CreateSharedIdentityBoneResource() {
+	if (sharedIdentityBoneResource_ || !dxCommon_) {
+		return;
+	}
+	sharedIdentityBoneResource_ = dxCommon_->CreateBufferResource(sizeof(Model::BoneMatrix));
+	Model::BoneMatrix* boneData = nullptr;
+	sharedIdentityBoneResource_->Map(0, nullptr, reinterpret_cast<void**>(&boneData));
+	for (int i = 0; i < 100; ++i) {
+		boneData->matrices[i] = Identity4x4();
+	}
+	sharedIdentityBoneResource_->Unmap(0, nullptr);
 }
 
 void ModelCommon::CreateSkinningPipeline() {

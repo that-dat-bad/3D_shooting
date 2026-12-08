@@ -1,6 +1,7 @@
 #include "DebrisManager.h"
 #include "../../engine/Graphics/Model/Object3dCommon.h"
 #include "../../engine/Graphics/Particle/EffectManager.h"
+#include "../../engine/Graphics/Particle/GPUParticleManager.h"
 #include <random>
 
 std::unique_ptr<DebrisManager> DebrisManager::instance_ = nullptr;
@@ -34,12 +35,38 @@ void DebrisObject::Update(float deltaTime) {
 		object->UpdateWithWorldMatrix(world);
 	}
 
-	// 定期的に航跡煙エフェクトを発生
+	// 定期的に航跡煙エフェクトを発生 (GPUパーティクル)
 	emitSmokeTimer += deltaTime;
-	if (emitSmokeTimer >= 0.1f) {
+	if (emitSmokeTimer >= 0.08f) {
 		emitSmokeTimer = 0.0f;
-		if (EffectManager::GetInstance()) {
-			EffectManager::GetInstance()->EmitHitPlaneEffect(position);
+		if (GPUParticleManager* gpu = GPUParticleManager::GetInstance(); gpu && gpu->IsInitialized()) {
+			GpuParticleEmitDesc smokeDesc{};
+			smokeDesc.origin = position;
+			smokeDesc.randomPositionRange = 0.35f;
+			smokeDesc.minVelocity = { -1.2f, 0.4f, -1.2f };
+			smokeDesc.maxVelocity = {  1.2f, 1.8f,  1.2f };
+			smokeDesc.acceleration = { 0.0f, 1.5f, 0.0f };
+			smokeDesc.minColor = { 0.08f, 0.08f, 0.09f, 0.45f };
+			smokeDesc.maxColor = { 0.18f, 0.16f, 0.15f, 0.65f };
+			smokeDesc.minLifeTime = 0.55f;
+			smokeDesc.maxLifeTime = 0.95f;
+			smokeDesc.minScale = 1.0f;
+			smokeDesc.maxScale = 1.8f;
+			smokeDesc.endScale = 3.8f;
+			smokeDesc.scaleEasing = 0.5f;
+			smokeDesc.minRotation = 0.0f;
+			smokeDesc.maxRotation = 6.283185f;
+			smokeDesc.minRotationSpeed = -1.0f;
+			smokeDesc.maxRotationSpeed = 1.0f;
+			smokeDesc.count = 2u;
+			smokeDesc.flags = GPUParticleFlags::kFadeOut | GPUParticleFlags::kCurlNoise |
+			                  GPUParticleFlags::kSoftParticle | GPUParticleFlags::kWorldUnitsPerSec;
+			smokeDesc.shape = GPUParticleShape::SmokeCloud;
+			smokeDesc.drag = 1.5f;
+			smokeDesc.curlStrength = 4.5f;
+			smokeDesc.curlFrequency = 0.10f;
+			smokeDesc.softDistance = 2.5f;
+			gpu->EnqueueRichEmit(smokeDesc);
 		}
 	}
 }
@@ -104,5 +131,8 @@ void DebrisManager::SpawnDebris(Model* model, const Matrix4x4& initialWorldMatri
 	debris->angularVelocity = { rotDist(gen), rotDist(gen), rotDist(gen) };
 	debris->lifetime = 6.0f;
 
+	if (debrisList_.size() >= kMaxDebrisCount) {
+		debrisList_.erase(debrisList_.begin());
+	}
 	debrisList_.push_back(std::move(debris));
 }

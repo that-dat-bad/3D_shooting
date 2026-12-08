@@ -1,4 +1,5 @@
 #include "TerrainChunkManager.h"
+#include "TerrainLodGenerator.h"
 #include "../../engine/Graphics/Model/Object3dCommon.h"
 #include "../../engine/Graphics/Model/ModelManager.h"
 #include "../../engine/Graphics/Camera/CameraManager.h"
@@ -6,17 +7,91 @@
 #include "../../engine/Graphics/System/BlendMode.h"
 #include "../../engine/io/json.hpp"
 #include "../System/BenchmarkConfig.h"
-#include <fstream>
-#include <filesystem>
+#include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <cstring>
 #include <dxcapi.h>
+#include <filesystem>
+#include <fstream>
+#include <limits>
 
 #ifdef USE_IMGUI
 #include "../../../external/imgui/imgui.h"
 #endif
 
 using json = nlohmann::json;
+
+namespace {
+	struct FrustumPlane {
+		float a = 0.0f;
+		float b = 0.0f;
+		float c = 0.0f;
+		float d = 0.0f;
+
+		void Normalize() {
+			const float len = std::sqrt(a * a + b * b + c * c);
+			if (len > 1e-6f) {
+				const float inv = 1.0f / len;
+				a *= inv;
+				b *= inv;
+				c *= inv;
+				d *= inv;
+			}
+		}
+	};
+
+	void ExtractFrustumPlanes(const Matrix4x4& vp, std::array<FrustumPlane, 6>& outPlanes) {
+		// 行ベクトル v * VP (DirectX clip space: -w <= x <= w, -w <= y <= w, 0 <= z <= w)
+		// Left
+		outPlanes[0] = { vp.m[0][3] + vp.m[0][0], vp.m[1][3] + vp.m[1][0], vp.m[2][3] + vp.m[2][0], vp.m[3][3] + vp.m[3][0] };
+		// Right
+		outPlanes[1] = { vp.m[0][3] - vp.m[0][0], vp.m[1][3] - vp.m[1][0], vp.m[2][3] - vp.m[2][0], vp.m[3][3] - vp.m[3][0] };
+		// Bottom
+		outPlanes[2] = { vp.m[0][3] + vp.m[0][1], vp.m[1][3] + vp.m[1][1], vp.m[2][3] + vp.m[2][1], vp.m[3][3] + vp.m[3][1] };
+		// Top
+		outPlanes[3] = { vp.m[0][3] - vp.m[0][1], vp.m[1][3] - vp.m[1][1], vp.m[2][3] - vp.m[2][1], vp.m[3][3] - vp.m[3][1] };
+		// Near
+		outPlanes[4] = { vp.m[0][2], vp.m[1][2], vp.m[2][2], vp.m[3][2] };
+		// Far
+		outPlanes[5] = { vp.m[0][3] - vp.m[0][2], vp.m[1][3] - vp.m[1][2], vp.m[2][3] - vp.m[2][2], vp.m[3][3] - vp.m[3][2] };
+
+		for (auto& plane : outPlanes) {
+			plane.Normalize();
+		}
+	}
+
+	bool IsAabbInFrustum(
+		const std::array<FrustumPlane, 6>& planes,
+		float minX, float minY, float minZ,
+		float maxX, float maxY, float maxZ) {
+		for (const auto& p : planes) {
+			const float px = (p.a >= 0.0f) ? maxX : minX;
+			const float py = (p.b >= 0.0f) ? maxY : minY;
+			const float pz = (p.c >= 0.0f) ? maxZ : minZ;
+			if (p.a * px + p.b * py + p.c * pz + p.d < 0.0f) {
+				return false;
+			}
+		}
+		return true;
+	}
+
+	std::string MakeLodModelKey(const std::string& baseKey, uint32_t lodLevel) {
+		if (lodLevel == 0) {
+			return baseKey;
+		}
+		return baseKey + "_LOD" + std::to_string(lodLevel);
+	}
+
+	Vector4 GetDebugColorForLod(uint32_t lodLevel) {
+		switch (lodLevel) {
+		case 1:  return { 0.25f, 1.0f, 0.35f, 1.0f }; // 緑
+		case 2:  return { 1.0f, 0.9f, 0.2f, 1.0f };   // 黄
+		case 3:  return { 1.0f, 0.25f, 0.2f, 1.0f };  // 赤
+		default: return { 1.0f, 1.0f, 1.0f, 1.0f };
+		}
+	}
+}
 
 TerrainChunkManager* TerrainChunkManager::GetInstance() {
 	static TerrainChunkManager instance;
@@ -60,7 +135,7 @@ void TerrainChunkManager::CreateTerrainPipeline() {
 	psoDesc.DSVFormat = DXGI_FORMAT_D24_UNORM_S8_UINT;
 
 	psoDesc.NumRenderTargets = 1;
-	psoDesc.RTVFormats[0] = dxCommon->GetRTVFormat();
+	psoDesc.RTVFormats[0] = dxCommon->GetSceneRTVFormat();
 	psoDesc.PrimitiveTopologyType = D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE;
 	psoDesc.SampleDesc.Count = 1;
 	psoDesc.SampleMask = D3D12_DEFAULT_SAMPLE_MASK;
@@ -112,7 +187,7 @@ void TerrainChunkManager::CreateWaterPipeline() {
 	psoDesc.DSVFormat = DXGI_FORMAT_D24_UNORM_S8_UINT;
 
 	psoDesc.NumRenderTargets = 1;
-	psoDesc.RTVFormats[0] = dxCommon->GetRTVFormat();
+	psoDesc.RTVFormats[0] = dxCommon->GetSceneRTVFormat();
 	psoDesc.PrimitiveTopologyType = D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE;
 	psoDesc.SampleDesc.Count = 1;
 	psoDesc.SampleMask = D3D12_DEFAULT_SAMPLE_MASK;
@@ -164,7 +239,7 @@ void TerrainChunkManager::CreateContourPipeline() {
 	psoDesc.DSVFormat = DXGI_FORMAT_D24_UNORM_S8_UINT;
 
 	psoDesc.NumRenderTargets = 1;
-	psoDesc.RTVFormats[0] = dxCommon->GetRTVFormat();
+	psoDesc.RTVFormats[0] = dxCommon->GetSceneRTVFormat();
 	psoDesc.PrimitiveTopologyType = D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE;
 	psoDesc.SampleDesc.Count = 1;
 	psoDesc.SampleMask = D3D12_DEFAULT_SAMPLE_MASK;
@@ -188,14 +263,29 @@ void TerrainChunkManager::Initialize(Object3dCommon* object3dCommon, Camera* cam
 	if (terrainPath.ends_with(".obj")) {
 		mode_ = TerrainMode::SingleMesh;
 		singleMeshPath_ = terrainPath;
+	} else if (terrainPath.ends_with(".terrain")) {
+		mode_ = TerrainMode::Chunked;
+		terrainPackagePath_ = terrainPath;
+		const std::filesystem::path pkgFs(terrainPath);
+		chunkJsonPath_ = (pkgFs.parent_path() / "chunks_info.json").generic_string();
 	} else if (terrainPath.ends_with(".json")) {
 		mode_ = TerrainMode::Chunked;
 		chunkJsonPath_ = terrainPath;
+		const std::filesystem::path jsonFs(terrainPath);
+		terrainPackagePath_ = (jsonFs.parent_path() / "chunks.terrain").generic_string();
 	}
 
 	if (mode_ == TerrainMode::SingleMesh) {
 		LoadSingleMesh(singleMeshPath_);
 	} else {
+#if !BENCHMARK_LEGACY_ASSIMP_TERRAIN
+		std::error_code ec;
+		if (!terrainPackagePath_.empty() && std::filesystem::exists(terrainPackagePath_, ec)) {
+			if (LoadFromPackage(terrainPackagePath_)) {
+				return;
+			}
+		}
+#endif
 		LoadChunked(chunkJsonPath_);
 	}
 }
@@ -212,6 +302,14 @@ void TerrainChunkManager::Reload() {
 	if (mode_ == TerrainMode::SingleMesh) {
 		LoadSingleMesh(singleMeshPath_);
 	} else {
+#if !BENCHMARK_LEGACY_ASSIMP_TERRAIN
+		std::error_code ec;
+		if (!terrainPackagePath_.empty() && std::filesystem::exists(terrainPackagePath_, ec)) {
+			if (LoadFromPackage(terrainPackagePath_)) {
+				return;
+			}
+		}
+#endif
 		LoadChunked(chunkJsonPath_);
 	}
 }
@@ -220,6 +318,8 @@ void TerrainChunkManager::LoadSingleMesh(const std::string& objPath) {
 	chunks_.clear();
 	singleMeshObject_.reset();
 	isLoaded_ = false;
+	maxLodCount_ = 1;
+	packageHeader_ = TerrainPackageHeader{};
 
 	if (!std::filesystem::exists(objPath)) {
 		char errBuf[256];
@@ -234,7 +334,6 @@ void TerrainChunkManager::LoadSingleMesh(const std::string& objPath) {
 
 	auto startTime = std::chrono::high_resolution_clock::now();
 
-	// 1枚メッシュのAssimp読み込み＆GPU頂点/インデックスバッファ構築
 	ModelManager::GetInstance()->LoadModel(objPath);
 
 	Model* model = ModelManager::GetInstance()->FindModel(objPath);
@@ -250,6 +349,10 @@ void TerrainChunkManager::LoadSingleMesh(const std::string& objPath) {
 		singleMeshObject_->SetRotate({ 0.0f, 0.0f, 0.0f });
 		singleMeshObject_->SetTranslate({ 0.0f, 0.0f, 0.0f });
 		singleMeshObject_->Update();
+
+		const uint32_t triCount = static_cast<uint32_t>(model->GetModelDataRef().indices.size() / 3);
+		fullDetailTriangleCount_ = triCount;
+		renderedTriangleCount_ = triCount;
 	}
 
 	auto endTime = std::chrono::high_resolution_clock::now();
@@ -263,270 +366,76 @@ void TerrainChunkManager::LoadSingleMesh(const std::string& objPath) {
 	isLoaded_ = (singleMeshObject_ != nullptr);
 }
 
-// 統合地形パッケージフォーマット定義
-#pragma pack(push, 1)
-struct TerrainPackageHeader {
-	char magic[4] = { 'T', 'R', 'N', 'P' }; // "TRNP"
-	uint32_t version = 1;                   // フォーマットバージョン
-	uint32_t chunkCount = 0;                // チャンク総数
-	uint32_t maxLODCount = 1;               // サポート最大LOD段階数
-	float worldSizeX = 40000.0f;            // 全体ワールドXサイズ
-	float worldSizeZ = 40000.0f;            // 全体ワールドZサイズ
-	float chunkSize = 4000.0f;              // 1チャンクの一辺のサイズ
-	uint8_t reserved[32] = { 0 };           // 将来拡張用パディング
-};
-
-struct ChunkMetaHeader {
-	int32_t gridX = 0;
-	int32_t gridY = 0;
-	int32_t worldCx = 0;
-	int32_t worldCy = 0;
-	float minX = 0.0f;
-	float maxX = 0.0f;
-	float minZ = 0.0f;
-	float maxZ = 0.0f;
-	float centerX = 0.0f;
-	float centerY = 0.0f;
-	float centerZ = 0.0f;
-	uint32_t lodCount = 1;                  // 格納されているLODメッシュ数
-	uint8_t reserved[32] = { 0 };           // 将来拡張用パディング
-};
-
-struct LodMetaHeader {
-	uint32_t lodLevel = 0;                  // 0 = LOD0, 1 = LOD1, ...
-	float switchDistance = 0.0f;            // LOD切り替え推奨距離
-	uint32_t vertexCount = 0;
-	uint32_t indexCount = 0;
-	uint32_t materialCount = 0;
-	uint8_t reserved[16] = { 0 };
-};
-#pragma pack(pop)
-
-bool TerrainChunkManager::SavePackage(const std::string& packagePath) {
-	std::ofstream ofs(packagePath, std::ios::binary);
-	if (!ofs) return false;
-
-	TerrainPackageHeader pHeader;
-	pHeader.chunkCount = static_cast<uint32_t>(chunks_.size());
-	pHeader.maxLODCount = 1; // 現在はLOD0のみ、将来LOD1〜LOD3に対応
-	ofs.write(reinterpret_cast<const char*>(&pHeader), sizeof(pHeader));
-
-	for (const auto& chunk : chunks_) {
-		ChunkMetaHeader cHeader;
-		cHeader.gridX = chunk.gridX;
-		cHeader.gridY = chunk.gridY;
-		cHeader.worldCx = chunk.worldCx;
-		cHeader.worldCy = chunk.worldCy;
-		cHeader.minX = chunk.minX;
-		cHeader.maxX = chunk.maxX;
-		cHeader.minZ = chunk.minZ;
-		cHeader.maxZ = chunk.maxZ;
-		cHeader.centerX = chunk.center.x;
-		cHeader.centerY = chunk.center.y;
-		cHeader.centerZ = chunk.center.z;
-		cHeader.lodCount = 1; // 現在はLOD0のみ
-		ofs.write(reinterpret_cast<const char*>(&cHeader), sizeof(cHeader));
-
-		// 識別子
-		uint32_t fnLen = static_cast<uint32_t>(chunk.fileName.size());
-		ofs.write(reinterpret_cast<const char*>(&fnLen), sizeof(fnLen));
-		if (fnLen > 0) ofs.write(chunk.fileName.data(), fnLen);
-
-		uint32_t fpLen = static_cast<uint32_t>(chunk.fullPath.size());
-		ofs.write(reinterpret_cast<const char*>(&fpLen), sizeof(fpLen));
-		if (fpLen > 0) ofs.write(chunk.fullPath.data(), fpLen);
-
-		// LOD0 メッシュデータ
-		Model* model = ModelManager::GetInstance()->FindModel(chunk.fullPath);
-		Model::ModelData data = model ? model->GetModelData() : Model::ModelData();
-
-		LodMetaHeader lHeader;
-		lHeader.lodLevel = 0;
-		lHeader.switchDistance = 0.0f;
-		lHeader.vertexCount = static_cast<uint32_t>(data.vertices.size());
-		lHeader.indexCount = static_cast<uint32_t>(data.indices.size());
-		lHeader.materialCount = static_cast<uint32_t>(data.materials.size());
-		ofs.write(reinterpret_cast<const char*>(&lHeader), sizeof(lHeader));
-
-		// 頂点配列
-		if (lHeader.vertexCount > 0) {
-			ofs.write(reinterpret_cast<const char*>(data.vertices.data()), sizeof(Model::VertexData) * lHeader.vertexCount);
-		}
-		// インデックス配列
-		if (lHeader.indexCount > 0) {
-			ofs.write(reinterpret_cast<const char*>(data.indices.data()), sizeof(uint32_t) * lHeader.indexCount);
-		}
-		// マテリアル
-		for (const auto& mat : data.materials) {
-			uint32_t texLen = static_cast<uint32_t>(mat.textureFilePath.size());
-			ofs.write(reinterpret_cast<const char*>(&texLen), sizeof(texLen));
-			if (texLen > 0) ofs.write(mat.textureFilePath.data(), texLen);
-			ofs.write(reinterpret_cast<const char*>(&mat.baseColor), sizeof(mat.baseColor));
-			ofs.write(reinterpret_cast<const char*>(&mat.shininess), sizeof(mat.shininess));
-			ofs.write(reinterpret_cast<const char*>(&mat.environmentCoefficient), sizeof(mat.environmentCoefficient));
-			ofs.write(reinterpret_cast<const char*>(&mat.specularIntensity), sizeof(mat.specularIntensity));
-			ofs.write(reinterpret_cast<const char*>(&mat.emissiveColor), sizeof(mat.emissiveColor));
-			ofs.write(reinterpret_cast<const char*>(&mat.emissiveIntensity), sizeof(mat.emissiveIntensity));
-		}
-		// ノード構造
-		uint32_t rootNameLen = static_cast<uint32_t>(data.rootNode.name.size());
-		ofs.write(reinterpret_cast<const char*>(&rootNameLen), sizeof(rootNameLen));
-		if (rootNameLen > 0) ofs.write(data.rootNode.name.data(), rootNameLen);
-
-		uint32_t childCount = static_cast<uint32_t>(data.rootNode.children.size());
-		ofs.write(reinterpret_cast<const char*>(&childCount), sizeof(childCount));
-		for (const auto& child : data.rootNode.children) {
-			uint32_t childNameLen = static_cast<uint32_t>(child.name.size());
-			ofs.write(reinterpret_cast<const char*>(&childNameLen), sizeof(childNameLen));
-			if (childNameLen > 0) ofs.write(child.name.data(), childNameLen);
-
-			uint32_t meshCount = static_cast<uint32_t>(child.meshes.size());
-			ofs.write(reinterpret_cast<const char*>(&meshCount), sizeof(meshCount));
-			if (meshCount > 0) {
-				ofs.write(reinterpret_cast<const char*>(child.meshes.data()), sizeof(Model::MeshInfo) * meshCount);
-			}
-		}
-	}
-	return true;
-}
-
-bool TerrainChunkManager::LoadPackage(const std::string& packagePath) {
-	std::ifstream ifs(packagePath, std::ios::binary);
-	if (!ifs) return false;
-
-	TerrainPackageHeader pHeader;
-	ifs.read(reinterpret_cast<char*>(&pHeader), sizeof(pHeader));
-	if (std::memcmp(pHeader.magic, "TRNP", 4) != 0 || pHeader.version != 1) {
-		return false;
-	}
-
+bool TerrainChunkManager::BuildRuntimeFromPackageData(
+	const TerrainPackageData& pkgData,
+	const std::string& baseDir,
+	bool forceOverwriteModels) {
 	chunks_.clear();
-	chunks_.reserve(pHeader.chunkCount);
+	chunks_.reserve(pkgData.chunks.size());
+	singleMeshObject_.reset();
+	appliedDebugLodColors_ = false;
+	lodChunkCounts_.fill(0);
+	renderedChunkCount_ = 0;
+	frustumCulledChunkCount_ = 0;
+	renderedTriangleCount_ = 0;
+	fullDetailTriangleCount_ = 0;
 
 	ModelCommon* modelCommon = ModelManager::GetInstance()->GetModelCommon();
+	packageHeader_ = pkgData.header;
+	uint32_t observedMaxLod = 1;
 
-	for (uint32_t i = 0; i < pHeader.chunkCount; ++i) {
-		ChunkMetaHeader cHeader;
-		ifs.read(reinterpret_cast<char*>(&cHeader), sizeof(cHeader));
-
+	for (const auto& srcChunk : pkgData.chunks) {
 		TerrainChunk chunk;
-		chunk.gridX = cHeader.gridX;
-		chunk.gridY = cHeader.gridY;
-		chunk.worldCx = cHeader.worldCx;
-		chunk.worldCy = cHeader.worldCy;
-		chunk.minX = cHeader.minX;
-		chunk.maxX = cHeader.maxX;
-		chunk.minZ = cHeader.minZ;
-		chunk.maxZ = cHeader.maxZ;
-		chunk.center = { cHeader.centerX, cHeader.centerY, cHeader.centerZ };
+		chunk.gridX = srcChunk.header.gridX;
+		chunk.gridY = srcChunk.header.gridY;
+		chunk.worldCx = srcChunk.header.worldCx;
+		chunk.worldCy = srcChunk.header.worldCy;
+		chunk.minX = srcChunk.header.minX;
+		chunk.maxX = srcChunk.header.maxX;
+		chunk.minZ = srcChunk.header.minZ;
+		chunk.maxZ = srcChunk.header.maxZ;
+		chunk.center = { srcChunk.header.centerX, srcChunk.header.centerY, srcChunk.header.centerZ };
+		chunk.fileName = srcChunk.fileName;
+		chunk.fullPath = srcChunk.fullPath;
 
-		uint32_t fnLen = 0;
-		ifs.read(reinterpret_cast<char*>(&fnLen), sizeof(fnLen));
-		if (fnLen > 0) {
-			chunk.fileName.resize(fnLen);
-			ifs.read(chunk.fileName.data(), fnLen);
-		}
-		uint32_t fpLen = 0;
-		ifs.read(reinterpret_cast<char*>(&fpLen), sizeof(fpLen));
-		if (fpLen > 0) {
-			chunk.fullPath.resize(fpLen);
-			ifs.read(chunk.fullPath.data(), fpLen);
-		}
-
-		for (uint32_t lodIdx = 0; lodIdx < cHeader.lodCount; ++lodIdx) {
-			LodMetaHeader lHeader;
-			ifs.read(reinterpret_cast<char*>(&lHeader), sizeof(lHeader));
-
-			Model::ModelData data;
-			data.vertices.resize(lHeader.vertexCount);
-			if (lHeader.vertexCount > 0) {
-				ifs.read(reinterpret_cast<char*>(data.vertices.data()), sizeof(Model::VertexData) * lHeader.vertexCount);
-			}
-			data.indices.resize(lHeader.indexCount);
-			if (lHeader.indexCount > 0) {
-				ifs.read(reinterpret_cast<char*>(data.indices.data()), sizeof(uint32_t) * lHeader.indexCount);
-			}
-
-			data.materials.resize(lHeader.materialCount);
-			for (uint32_t m = 0; m < lHeader.materialCount; ++m) {
-				auto& mat = data.materials[m];
-				uint32_t texLen = 0;
-				ifs.read(reinterpret_cast<char*>(&texLen), sizeof(texLen));
-				if (texLen > 0) {
-					mat.textureFilePath.resize(texLen);
-					ifs.read(mat.textureFilePath.data(), texLen);
-				}
-				ifs.read(reinterpret_cast<char*>(&mat.baseColor), sizeof(mat.baseColor));
-				ifs.read(reinterpret_cast<char*>(&mat.shininess), sizeof(mat.shininess));
-				ifs.read(reinterpret_cast<char*>(&mat.environmentCoefficient), sizeof(mat.environmentCoefficient));
-				ifs.read(reinterpret_cast<char*>(&mat.specularIntensity), sizeof(mat.specularIntensity));
-				ifs.read(reinterpret_cast<char*>(&mat.emissiveColor), sizeof(mat.emissiveColor));
-				ifs.read(reinterpret_cast<char*>(&mat.emissiveIntensity), sizeof(mat.emissiveIntensity));
-			}
-
-			uint32_t rootNameLen = 0;
-			ifs.read(reinterpret_cast<char*>(&rootNameLen), sizeof(rootNameLen));
-			if (rootNameLen > 0) {
-				data.rootNode.name.resize(rootNameLen);
-				ifs.read(data.rootNode.name.data(), rootNameLen);
-			}
-
-			uint32_t childCount = 0;
-			ifs.read(reinterpret_cast<char*>(&childCount), sizeof(childCount));
-			data.rootNode.children.resize(childCount);
-			for (uint32_t c = 0; c < childCount; ++c) {
-				auto& child = data.rootNode.children[c];
-				uint32_t childNameLen = 0;
-				ifs.read(reinterpret_cast<char*>(&childNameLen), sizeof(childNameLen));
-				if (childNameLen > 0) {
-					child.name.resize(childNameLen);
-					ifs.read(child.name.data(), childNameLen);
-				}
-				uint32_t meshCount = 0;
-				ifs.read(reinterpret_cast<char*>(&meshCount), sizeof(meshCount));
-				child.meshes.resize(meshCount);
-				if (meshCount > 0) {
-					ifs.read(reinterpret_cast<char*>(child.meshes.data()), sizeof(Model::MeshInfo) * meshCount);
-				}
-			}
-
-			// LODキーの設定
-			std::string modelKey = chunk.fullPath;
-			if (lHeader.lodLevel > 0) {
-				modelKey += "_LOD" + std::to_string(lHeader.lodLevel);
-			}
-
-			if (!ModelManager::GetInstance()->FindModel(modelKey) && modelCommon) {
+		chunk.lodMeshes.reserve(srcChunk.lods.size());
+		for (const auto& srcLod : srcChunk.lods) {
+			const std::string modelKey = MakeLodModelKey(chunk.fullPath, srcLod.header.lodLevel);
+			Model* modelPtr = ModelManager::GetInstance()->FindModel(modelKey);
+			if ((!modelPtr || forceOverwriteModels) && modelCommon && !srcLod.modelData.vertices.empty()) {
 				auto model = std::make_unique<Model>();
-				model->InitializeFromModelData(modelCommon, std::move(data));
+				model->InitializeFromModelData(modelCommon, srcLod.modelData);
 				ModelManager::GetInstance()->RegisterModel(modelKey, std::move(model));
+				modelPtr = ModelManager::GetInstance()->FindModel(modelKey);
+			}
+			if (!modelPtr) {
+				continue;
 			}
 
 			TerrainLodMesh lodMesh;
-			lodMesh.lodLevel = lHeader.lodLevel;
-			lodMesh.switchDistance = lHeader.switchDistance;
+			lodMesh.lodLevel = srcLod.header.lodLevel;
+			lodMesh.switchDistance = srcLod.header.switchDistance;
 			lodMesh.fullPath = modelKey;
-			lodMesh.object3d = std::make_unique<Object3d>();
-			lodMesh.object3d->Initialize(object3dCommon_);
-			lodMesh.object3d->SetCamera(camera_);
-			lodMesh.object3d->SetModel(modelKey);
-			if (terrainPipelineState_) {
-				lodMesh.object3d->SetCustomPipelineState(terrainPipelineState_.Get());
+			lodMesh.model = modelPtr;
+			lodMesh.triangleCount = static_cast<uint32_t>(modelPtr->GetModelDataRef().indices.size() / 3);
+			if (!modelPtr->GetModelDataRef().materials.empty()) {
+				lodMesh.originalBaseColor = modelPtr->GetModelDataRef().materials[0].baseColor;
 			}
-			lodMesh.object3d->SetScale({ 1.0f, 1.0f, 1.0f });
-			lodMesh.object3d->SetRotate({ 0.0f, 0.0f, 0.0f });
-			lodMesh.object3d->SetTranslate({ 0.0f, 0.0f, 0.0f });
-			lodMesh.object3d->Update();
-
 			chunk.lodMeshes.push_back(std::move(lodMesh));
 		}
 
-		// LOD0 のオブジェクトを直接 object3d にも初期化
+		std::sort(chunk.lodMeshes.begin(), chunk.lodMeshes.end(), [](const TerrainLodMesh& a, const TerrainLodMesh& b) {
+			return a.lodLevel < b.lodLevel;
+		});
+
 		if (!chunk.lodMeshes.empty()) {
+			observedMaxLod = (std::max)(observedMaxLod, static_cast<uint32_t>(chunk.lodMeshes.size()));
+			Model* lod0Model = chunk.lodMeshes[0].model;
+
 			chunk.object3d = std::make_unique<Object3d>();
 			chunk.object3d->Initialize(object3dCommon_);
 			chunk.object3d->SetCamera(camera_);
-			chunk.object3d->SetModel(chunk.fullPath);
+			chunk.object3d->SetModel(lod0Model);
 			if (terrainPipelineState_) {
 				chunk.object3d->SetCustomPipelineState(terrainPipelineState_.Get());
 			}
@@ -534,40 +443,208 @@ bool TerrainChunkManager::LoadPackage(const std::string& packagePath) {
 			chunk.object3d->SetRotate({ 0.0f, 0.0f, 0.0f });
 			chunk.object3d->SetTranslate({ 0.0f, 0.0f, 0.0f });
 			chunk.object3d->Update();
+			chunk.currentLodIndex = 0;
 			chunk.isLoaded = true;
-			BuildChunkHeightGrid(chunk, ModelManager::GetInstance()->FindModel(chunk.fullPath));
+
+			BuildChunkHeightGrid(chunk, lod0Model);
+			fullDetailTriangleCount_ += chunk.lodMeshes[0].triangleCount;
 		}
 
 		chunks_.push_back(std::move(chunk));
 	}
 
-	isLoaded_ = true;
-	return true;
+	maxLodCount_ = (std::max)(packageHeader_.maxLODCount, observedMaxLod);
+	packageHeader_.maxLODCount = maxLodCount_;
+
+	if (pkgData.water.hasWaterSection) {
+		ApplyWaterData(pkgData.water, baseDir);
+	} else if (!chunkJsonPath_.empty() && std::filesystem::exists(chunkJsonPath_)) {
+		LoadWaterFromJson(chunkJsonPath_);
+	}
+
+	if (debugLodColors_) {
+		ApplyDebugLodColors(true);
+	}
+
+	isLoaded_ = !chunks_.empty();
+	return isLoaded_;
 }
 
-void TerrainChunkManager::LoadWaterFromJson(const std::string& jsonPath) {
-	if (!std::filesystem::exists(jsonPath)) return;
+bool TerrainChunkManager::LoadFromPackage(const std::string& packagePath) {
+	if (!object3dCommon_ || !camera_) {
+		return false;
+	}
+
+	terrainPackagePath_ = packagePath;
+	const std::filesystem::path pkgFs(packagePath);
+	const std::string siblingJson = (pkgFs.parent_path() / "chunks_info.json").generic_string();
+	if (!siblingJson.empty()) {
+		chunkJsonPath_ = siblingJson;
+	}
+
+	auto startTime = std::chrono::high_resolution_clock::now();
+	if (LoadPackage(packagePath)) {
+		auto endTime = std::chrono::high_resolution_clock::now();
+		lastLoadTimeMs_ = std::chrono::duration<double, std::milli>(endTime - startTime).count();
+
+		char logBuf[320];
+		sprintf_s(logBuf,
+			"[TerrainChunkManager] Loaded %zu chunks (maxLOD=%u, fullTris=%u) from %s (%.2f ms)",
+			chunks_.size(),
+			maxLodCount_,
+			fullDetailTriangleCount_,
+			pkgFs.filename().string().c_str(),
+			lastLoadTimeMs_);
+		Benchmark::Log(logBuf);
+		return true;
+	}
+
+	// パッケージが存在しない・読めない場合は chunks_info.json へフォールバック
+	if (!chunkJsonPath_.empty() && std::filesystem::exists(chunkJsonPath_)) {
+		LoadChunked(chunkJsonPath_);
+		return isLoaded_;
+	}
+	return false;
+}
+
+bool TerrainChunkManager::LoadPackage(const std::string& packagePath) {
+	TerrainPackageData pkgData;
+	if (!TerrainPackage::Load(packagePath, pkgData)) {
+		return false;
+	}
+
+	const std::string baseDir = std::filesystem::path(packagePath).parent_path().generic_string();
+
+	// 既存 .terrain が LOD0 のみだった場合は並列生成して .terrain を多段階LOD版へアップグレード
+	bool needsUpgrade = false;
+	if (pkgData.header.maxLODCount <= 1) {
+		needsUpgrade = true;
+	} else {
+		for (const auto& chunk : pkgData.chunks) {
+			if (chunk.lods.size() <= 1) {
+				needsUpgrade = true;
+				break;
+			}
+		}
+	}
+
+	if (needsUpgrade) {
+		auto lodStart = std::chrono::high_resolution_clock::now();
+		uint32_t upgradedChunks = 0;
+		std::vector<TerrainLodLevelSpec> specs = TerrainLodGenerator::GetDefaultLodSpecs();
+		for (size_t i = 0; i < specs.size() && i < kMaxSupportedLodLevels; ++i) {
+			specs[i].switchDistance = lodSwitchDistances_[i];
+		}
+
+		const bool generated = TerrainLodGenerator::GenerateMissingLodsParallel(pkgData, specs, &upgradedChunks);
+		if (!pkgData.water.hasWaterSection && !chunkJsonPath_.empty() && std::filesystem::exists(chunkJsonPath_)) {
+			ParseWaterFromJson(chunkJsonPath_, pkgData.water);
+		}
+		if (generated) {
+			const bool saved = TerrainPackage::Save(packagePath, pkgData);
+			auto lodEnd = std::chrono::high_resolution_clock::now();
+			const double lodMs = std::chrono::duration<double, std::milli>(lodEnd - lodStart).count();
+			char lodBuf[320];
+			sprintf_s(lodBuf,
+				"[TerrainChunkManager] Auto-generated multi-LOD (maxLOD=%u) for %u chunks in %.2f ms (save=%s)",
+				pkgData.header.maxLODCount,
+				upgradedChunks,
+				lodMs,
+				saved ? "OK" : "FAILED");
+			Benchmark::Log(lodBuf);
+		}
+	}
+
+	return BuildRuntimeFromPackageData(pkgData, baseDir, /*forceOverwriteModels=*/false);
+}
+
+bool TerrainChunkManager::RebuildPackageWithLods() {
+	if (mode_ != TerrainMode::Chunked || !object3dCommon_ || !camera_) {
+		return false;
+	}
+
+	TerrainPackageData pkgData;
+	std::string baseDir;
+
+	if (!terrainPackagePath_.empty() && TerrainPackage::Load(terrainPackagePath_, pkgData)) {
+		baseDir = std::filesystem::path(terrainPackagePath_).parent_path().generic_string();
+		// LOD0 のみ残して指定距離で再生成
+		for (auto& chunk : pkgData.chunks) {
+			if (chunk.lods.size() > 1) {
+				chunk.lods.resize(1);
+			}
+			chunk.header.lodCount = static_cast<uint32_t>(chunk.lods.size());
+		}
+		pkgData.header.maxLODCount = 1;
+	} else {
+		return false;
+	}
+
+	if (!pkgData.water.hasWaterSection && !chunkJsonPath_.empty() && std::filesystem::exists(chunkJsonPath_)) {
+		ParseWaterFromJson(chunkJsonPath_, pkgData.water);
+	}
+
+	std::vector<TerrainLodLevelSpec> specs = TerrainLodGenerator::GetDefaultLodSpecs();
+	for (size_t i = 0; i < specs.size() && i < kMaxSupportedLodLevels; ++i) {
+		specs[i].switchDistance = lodSwitchDistances_[i];
+	}
+
+	auto startTime = std::chrono::high_resolution_clock::now();
+	uint32_t generatedChunks = 0;
+	TerrainLodGenerator::GenerateMissingLodsParallel(pkgData, specs, &generatedChunks);
+	const bool saved = TerrainPackage::Save(terrainPackagePath_, pkgData);
+	const bool built = BuildRuntimeFromPackageData(pkgData, baseDir, /*forceOverwriteModels=*/true);
+	auto endTime = std::chrono::high_resolution_clock::now();
+	lastLoadTimeMs_ = std::chrono::duration<double, std::milli>(endTime - startTime).count();
+
+	char logBuf[320];
+	sprintf_s(logBuf,
+		"[TerrainChunkManager] Rebuilt .terrain package (%u chunks updated, maxLOD=%u, save=%s, %.2f ms)",
+		generatedChunks,
+		maxLodCount_,
+		saved ? "OK" : "FAILED",
+		lastLoadTimeMs_);
+	Benchmark::Log(logBuf);
+	return saved && built;
+}
+
+bool TerrainChunkManager::ParseWaterFromJson(const std::string& jsonPath, TerrainPackageWaterData& outWater) const {
+	outWater = TerrainPackageWaterData{};
+	if (!std::filesystem::exists(jsonPath)) {
+		return false;
+	}
 	std::ifstream file(jsonPath);
-	if (!file.is_open()) return;
+	if (!file.is_open()) {
+		return false;
+	}
+
 	json j;
 	try {
 		file >> j;
 	} catch (...) {
-		return;
+		return false;
 	}
 
-	std::string baseDir = std::filesystem::path(jsonPath).parent_path().string();
-	hasWaterLevel_ = j.contains("water_level") && !j["water_level"].is_null();
-	waterLevel_ = hasWaterLevel_ ? j["water_level"].get<float>() : 0.0f;
-	rivers_.clear();
+	outWater.hasWaterSection = true;
+	outWater.hasWaterLevel = j.contains("water_level") && !j["water_level"].is_null();
+	outWater.waterLevel = outWater.hasWaterLevel ? j["water_level"].get<float>() : 0.0f;
+
+	if (j.contains("ocean_mesh") && j["ocean_mesh"].is_string()) {
+		outWater.oceanMeshFile = j["ocean_mesh"].get<std::string>();
+	}
+	if (j.contains("river_mesh") && j["river_mesh"].is_string()) {
+		outWater.riverMeshFile = j["river_mesh"].get<std::string>();
+	}
+
 	if (j.contains("rivers") && j["rivers"].is_array()) {
 		for (const auto& rItem : j["rivers"]) {
-			RiverSpline rs;
+			TerrainWaterRiverSpline rs;
 			rs.width = rItem.value("width", 120.0f);
 			if (rItem.contains("points") && rItem["points"].is_array()) {
 				for (const auto& pt : rItem["points"]) {
 					if (pt.is_array() && pt.size() >= 3) {
-						RiverPoint rp;
+						TerrainWaterRiverPoint rp;
+						// Blender -> DirectX
 						rp.x = -pt[0].get<float>();
 						rp.z = -pt[1].get<float>();
 						rp.y = pt[2].get<float>();
@@ -577,27 +654,43 @@ void TerrainChunkManager::LoadWaterFromJson(const std::string& jsonPath) {
 				}
 			}
 			if (rs.points.size() >= 2) {
-				rivers_.push_back(std::move(rs));
+				outWater.rivers.push_back(std::move(rs));
 			}
 		}
 	}
+	return true;
+}
+
+void TerrainChunkManager::ApplyWaterData(const TerrainPackageWaterData& waterData, const std::string& baseDir) {
+	hasWaterLevel_ = waterData.hasWaterLevel;
+	waterLevel_ = waterData.waterLevel;
+	rivers_.clear();
+	rivers_.reserve(waterData.rivers.size());
+	for (const auto& srcRiver : waterData.rivers) {
+		RiverSpline rs;
+		rs.width = srcRiver.width;
+		rs.points.reserve(srcRiver.points.size());
+		for (const auto& pt : srcRiver.points) {
+			rs.points.push_back({ pt.x, pt.y, pt.z, pt.width });
+		}
+		rivers_.push_back(std::move(rs));
+	}
+
+	auto resolveRelative = [&](const std::string& rel) -> std::string {
+		if (rel.empty()) {
+			return "";
+		}
+		std::string joined = baseDir.empty() ? rel : (baseDir + "/" + rel);
+		std::replace(joined.begin(), joined.end(), '\\', '/');
+		return std::filesystem::exists(joined) ? joined : "";
+	};
+
+	const std::string oceanObjPath = resolveRelative(waterData.oceanMeshFile);
+	const std::string riverObjPath = resolveRelative(waterData.riverMeshFile);
 
 	std::vector<std::string> waterModels;
-	std::string oceanObjPath;
-	if (j.contains("ocean_mesh") && j["ocean_mesh"].is_string()) {
-		oceanObjPath = (baseDir.empty() ? "" : baseDir + "/") + j["ocean_mesh"].get<std::string>();
-		std::replace(oceanObjPath.begin(), oceanObjPath.end(), '\\', '/');
-		if (std::filesystem::exists(oceanObjPath)) waterModels.push_back(oceanObjPath);
-		else oceanObjPath.clear();
-	}
-	std::string riverObjPath;
-	if (j.contains("river_mesh") && j["river_mesh"].is_string()) {
-		riverObjPath = (baseDir.empty() ? "" : baseDir + "/") + j["river_mesh"].get<std::string>();
-		std::replace(riverObjPath.begin(), riverObjPath.end(), '\\', '/');
-		if (std::filesystem::exists(riverObjPath)) waterModels.push_back(riverObjPath);
-		else riverObjPath.clear();
-	}
-
+	if (!oceanObjPath.empty()) waterModels.push_back(oceanObjPath);
+	if (!riverObjPath.empty()) waterModels.push_back(riverObjPath);
 	if (!waterModels.empty()) {
 		ModelManager::GetInstance()->LoadModelsParallel(waterModels, /*useFastObjLoader=*/true);
 	}
@@ -627,14 +720,23 @@ void TerrainChunkManager::LoadWaterFromJson(const std::string& jsonPath) {
 	}
 }
 
+void TerrainChunkManager::LoadWaterFromJson(const std::string& jsonPath) {
+	TerrainPackageWaterData waterData;
+	if (!ParseWaterFromJson(jsonPath, waterData)) {
+		return;
+	}
+	const std::string baseDir = std::filesystem::path(jsonPath).parent_path().generic_string();
+	ApplyWaterData(waterData, baseDir);
+}
+
 void TerrainChunkManager::LoadChunked(const std::string& jsonPath) {
 	chunks_.clear();
 	singleMeshObject_.reset();
 	isLoaded_ = false;
 
-	// 1. 統合パッケージの確認
-	std::filesystem::path jPath(jsonPath);
-	std::filesystem::path packagePath = jPath.parent_path() / "chunks.terrain";
+	const std::filesystem::path jPath(jsonPath);
+	const std::filesystem::path packagePath = jPath.parent_path() / "chunks.terrain";
+	terrainPackagePath_ = packagePath.generic_string();
 
 	std::error_code ec;
 	bool packageValid = false;
@@ -650,12 +752,15 @@ void TerrainChunkManager::LoadChunked(const std::string& jsonPath) {
 	if (packageValid) {
 		auto startTime = std::chrono::high_resolution_clock::now();
 		if (LoadPackage(packagePath.string())) {
-			LoadWaterFromJson(jsonPath);
 			auto endTime = std::chrono::high_resolution_clock::now();
 			lastLoadTimeMs_ = std::chrono::duration<double, std::milli>(endTime - startTime).count();
-			char logBuf[256];
-			sprintf_s(logBuf, "[TerrainChunkManager] Successfully loaded %zu chunks from unified package %s (%.2f ms)",
-				chunks_.size(), packagePath.filename().string().c_str(), lastLoadTimeMs_);
+			char logBuf[320];
+			sprintf_s(logBuf,
+				"[TerrainChunkManager] Successfully loaded %zu chunks (maxLOD=%u) from unified package %s (%.2f ms)",
+				chunks_.size(),
+				maxLodCount_,
+				packagePath.filename().string().c_str(),
+				lastLoadTimeMs_);
 			Benchmark::Log(logBuf);
 			return;
 		}
@@ -671,7 +776,6 @@ void TerrainChunkManager::LoadChunked(const std::string& jsonPath) {
 
 	auto startTime = std::chrono::high_resolution_clock::now();
 
-	// 2. chunks_info.json のパース
 	std::ifstream file(jsonPath);
 	if (!file.is_open()) {
 		Benchmark::Log("[TerrainChunkManager] Error: Failed to open chunks_info.json");
@@ -693,106 +797,92 @@ void TerrainChunkManager::LoadChunked(const std::string& jsonPath) {
 		return;
 	}
 
-	std::string baseDir = std::filesystem::path(jsonPath).parent_path().string();
+	const std::string baseDir = std::filesystem::path(jsonPath).parent_path().generic_string();
 	std::vector<std::string> modelPathsToLoad;
 
-	// 水系メタデータの読み込み
-	hasWaterLevel_ = j.contains("water_level") && !j["water_level"].is_null();
-	waterLevel_ = hasWaterLevel_ ? j["water_level"].get<float>() : 0.0f;
-	rivers_.clear();
-	if (j.contains("rivers") && j["rivers"].is_array()) {
-		for (const auto& rItem : j["rivers"]) {
-			RiverSpline rs;
-			rs.width = rItem.value("width", 120.0f);
-			if (rItem.contains("points") && rItem["points"].is_array()) {
-				for (const auto& pt : rItem["points"]) {
-					if (pt.is_array() && pt.size() >= 3) {
-						RiverPoint rp;
-						// Blender -> DirectX
-						rp.x = -pt[0].get<float>();
-						rp.z = -pt[1].get<float>();
-						rp.y = pt[2].get<float>();
-						rp.width = (pt.size() >= 4) ? pt[3].get<float>() : rs.width;
-						rs.points.push_back(rp);
-					}
-				}
-			}
-			if (rs.points.size() >= 2) {
-				rivers_.push_back(std::move(rs));
-			}
+	struct ParsedJsonChunk {
+		ChunkMetaHeader header{};
+		std::string fileName;
+		std::string fullPath;
+		std::vector<std::pair<uint32_t, std::string>> lodFilePaths; // (lodLevel, path)
+	};
+	std::vector<ParsedJsonChunk> parsedChunks;
+	parsedChunks.reserve(j["chunks"].size());
+
+	TerrainPackageWaterData waterData;
+	ParseWaterFromJson(jsonPath, waterData);
+	if (!waterData.oceanMeshFile.empty()) {
+		std::string oceanPath = baseDir.empty() ? waterData.oceanMeshFile : (baseDir + "/" + waterData.oceanMeshFile);
+		std::replace(oceanPath.begin(), oceanPath.end(), '\\', '/');
+		if (std::filesystem::exists(oceanPath)) {
+			modelPathsToLoad.push_back(oceanPath);
 		}
 	}
-
-	std::string oceanObjPath;
-	if (j.contains("ocean_mesh") && j["ocean_mesh"].is_string()) {
-		oceanObjPath = (baseDir.empty() ? "" : baseDir + "/") + j["ocean_mesh"].get<std::string>();
-		std::replace(oceanObjPath.begin(), oceanObjPath.end(), '\\', '/');
-		if (std::filesystem::exists(oceanObjPath)) {
-			modelPathsToLoad.push_back(oceanObjPath);
-		} else {
-			oceanObjPath.clear();
-		}
-	}
-
-	std::string riverObjPath;
-	if (j.contains("river_mesh") && j["river_mesh"].is_string()) {
-		riverObjPath = (baseDir.empty() ? "" : baseDir + "/") + j["river_mesh"].get<std::string>();
-		std::replace(riverObjPath.begin(), riverObjPath.end(), '\\', '/');
-		if (std::filesystem::exists(riverObjPath)) {
-			modelPathsToLoad.push_back(riverObjPath);
-		} else {
-			riverObjPath.clear();
+	if (!waterData.riverMeshFile.empty()) {
+		std::string riverPath = baseDir.empty() ? waterData.riverMeshFile : (baseDir + "/" + waterData.riverMeshFile);
+		std::replace(riverPath.begin(), riverPath.end(), '\\', '/');
+		if (std::filesystem::exists(riverPath)) {
+			modelPathsToLoad.push_back(riverPath);
 		}
 	}
 
 	for (const auto& item : j["chunks"]) {
-		TerrainChunk chunk;
-		chunk.gridX = item.value("grid_x", 0);
-		chunk.gridY = item.value("grid_y", 0);
-		chunk.worldCx = item.value("world_cx", 0);
-		chunk.worldCy = item.value("world_cy", 0);
+		ParsedJsonChunk pc;
+		pc.header.gridX = item.value("grid_x", 0);
+		pc.header.gridY = item.value("grid_y", 0);
+		pc.header.worldCx = item.value("world_cx", 0);
+		pc.header.worldCy = item.value("world_cy", 0);
 
-		float origMinX = item.value("min_x", 0.0f);
-		float origMaxX = item.value("max_x", 0.0f);
-		float origMinY = item.value("min_y", 0.0f);
-		float origMaxY = item.value("max_y", 0.0f);
+		const float origMinX = item.value("min_x", 0.0f);
+		const float origMaxX = item.value("max_x", 0.0f);
+		const float origMinY = item.value("min_y", 0.0f);
+		const float origMaxY = item.value("max_y", 0.0f);
 
 		// DirectX座標系変換
-		chunk.minX = -origMaxX;
-		chunk.maxX = -origMinX;
-		chunk.minZ = -origMaxY;
-		chunk.maxZ = -origMinY;
+		pc.header.minX = -origMaxX;
+		pc.header.maxX = -origMinX;
+		pc.header.minZ = -origMaxY;
+		pc.header.maxZ = -origMinY;
 
-		chunk.center.x = (chunk.minX + chunk.maxX) * 0.5f;
-		chunk.center.y = 0.0f;
-		chunk.center.z = (chunk.minZ + chunk.maxZ) * 0.5f;
+		pc.header.centerX = (pc.header.minX + pc.header.maxX) * 0.5f;
+		pc.header.centerY = 0.0f;
+		pc.header.centerZ = (pc.header.minZ + pc.header.maxZ) * 0.5f;
 
-		chunk.fileName = item.value("file", "");
-		if (chunk.fileName.empty()) {
-			if (item.contains("lod_files") && !item["lod_files"].empty()) {
-				chunk.fileName = item["lod_files"][0].get<std::string>();
+		pc.fileName = item.value("file", "");
+		if (pc.fileName.empty() && item.contains("lod_files") && item["lod_files"].is_array() && !item["lod_files"].empty()) {
+			pc.fileName = item["lod_files"][0].get<std::string>();
+		}
+
+		pc.fullPath = baseDir.empty() ? pc.fileName : (baseDir + "/" + pc.fileName);
+		std::replace(pc.fullPath.begin(), pc.fullPath.end(), '\\', '/');
+
+		if (item.contains("lod_files") && item["lod_files"].is_array() && !item["lod_files"].empty()) {
+			for (size_t li = 0; li < item["lod_files"].size(); ++li) {
+				if (!item["lod_files"][li].is_string()) continue;
+				const std::string lodRel = item["lod_files"][li].get<std::string>();
+				std::string lodFull = baseDir.empty() ? lodRel : (baseDir + "/" + lodRel);
+				std::replace(lodFull.begin(), lodFull.end(), '\\', '/');
+				if (std::filesystem::exists(lodFull)) {
+					pc.lodFilePaths.emplace_back(static_cast<uint32_t>(li), lodFull);
+					modelPathsToLoad.push_back(lodFull);
+				}
 			}
 		}
 
-		if (!baseDir.empty()) {
-			chunk.fullPath = baseDir + "/" + chunk.fileName;
-		} else {
-			chunk.fullPath = chunk.fileName;
+		if (pc.lodFilePaths.empty() && !pc.fullPath.empty()) {
+			pc.lodFilePaths.emplace_back(0u, pc.fullPath);
+			modelPathsToLoad.push_back(pc.fullPath);
 		}
 
-		std::replace(chunk.fullPath.begin(), chunk.fullPath.end(), '\\', '/');
-
-		modelPathsToLoad.push_back(chunk.fullPath);
-		chunks_.push_back(std::move(chunk));
+		parsedChunks.push_back(std::move(pc));
 	}
 
-	char logBuf[256];
+	char logBuf[320];
 #if BENCHMARK_LEGACY_ASSIMP_TERRAIN
 	sprintf_s(logBuf, "[TerrainChunkManager] Found %zu chunks in %s. Loading sequentially via Assimp...",
-		chunks_.size(), jsonPath.c_str());
+		parsedChunks.size(), jsonPath.c_str());
 	Benchmark::Log(logBuf);
 
-	// 3. 従来方式：Assimpによる逐次ロード
 	if (!modelPathsToLoad.empty()) {
 		auto legacyStart = std::chrono::high_resolution_clock::now();
 		for (const auto& p : modelPathsToLoad) {
@@ -806,10 +896,9 @@ void TerrainChunkManager::LoadChunked(const std::string& jsonPath) {
 	}
 #else
 	sprintf_s(logBuf, "[TerrainChunkManager] Found %zu chunks in %s. Loading models in parallel...",
-		chunks_.size(), jsonPath.c_str());
+		parsedChunks.size(), jsonPath.c_str());
 	Benchmark::Log(logBuf);
 
-	// 3. ModelManager による全チャンクモデルの並列ロード
 	if (!modelPathsToLoad.empty()) {
 		ModelManager::GetInstance()->LoadModelsParallel(modelPathsToLoad, /*useFastObjLoader=*/true);
 
@@ -820,93 +909,66 @@ void TerrainChunkManager::LoadChunked(const std::string& jsonPath) {
 	}
 #endif
 
-	// 4. 各チャンクの Object3d 生成と初期化
-	for (auto& chunk : chunks_) {
-		Model* model = ModelManager::GetInstance()->FindModel(chunk.fullPath);
-		if (model) {
-			chunk.object3d = std::make_unique<Object3d>();
-			chunk.object3d->Initialize(object3dCommon_);
-			chunk.object3d->SetCamera(camera_);
-			chunk.object3d->SetModel(chunk.fullPath);
-			if (terrainPipelineState_) {
-				chunk.object3d->SetCustomPipelineState(terrainPipelineState_.Get());
-			}
-			chunk.object3d->SetScale({ 1.0f, 1.0f, 1.0f });
-			chunk.object3d->SetRotate({ 0.0f, 0.0f, 0.0f });
-			chunk.object3d->SetTranslate({ 0.0f, 0.0f, 0.0f });
-			chunk.object3d->Update();
-			chunk.isLoaded = true;
-			BuildChunkHeightGrid(chunk, model);
+	// TerrainPackageData を構築
+	TerrainPackageData pkgData;
+	pkgData.header.chunkCount = static_cast<uint32_t>(parsedChunks.size());
+	pkgData.water = waterData;
+	pkgData.chunks.reserve(parsedChunks.size());
 
-			// LOD0メッシュとしても登録
-			TerrainLodMesh lodMesh;
-			lodMesh.lodLevel = 0;
-			lodMesh.switchDistance = 0.0f;
-			lodMesh.fullPath = chunk.fullPath;
-			lodMesh.object3d = std::make_unique<Object3d>();
-			lodMesh.object3d->Initialize(object3dCommon_);
-			lodMesh.object3d->SetCamera(camera_);
-			lodMesh.object3d->SetModel(chunk.fullPath);
-			if (terrainPipelineState_) {
-				lodMesh.object3d->SetCustomPipelineState(terrainPipelineState_.Get());
-			}
-			lodMesh.object3d->SetScale({ 1.0f, 1.0f, 1.0f });
-			lodMesh.object3d->SetRotate({ 0.0f, 0.0f, 0.0f });
-			lodMesh.object3d->SetTranslate({ 0.0f, 0.0f, 0.0f });
-			lodMesh.object3d->Update();
-			chunk.lodMeshes.push_back(std::move(lodMesh));
+	for (const auto& pc : parsedChunks) {
+		TerrainPackageChunkData cData;
+		cData.header = pc.header;
+		cData.fileName = pc.fileName;
+		cData.fullPath = pc.fullPath;
+
+		for (const auto& [lodLvl, lodPath] : pc.lodFilePaths) {
+			Model* m = ModelManager::GetInstance()->FindModel(lodPath);
+			if (!m) continue;
+			TerrainPackageLodData lData;
+			lData.header.lodLevel = lodLvl;
+			lData.header.switchDistance = (lodLvl < kMaxSupportedLodLevels) ? lodSwitchDistances_[lodLvl] : 0.0f;
+			lData.modelData = m->GetModelData();
+			lData.header.vertexCount = static_cast<uint32_t>(lData.modelData.vertices.size());
+			lData.header.indexCount = static_cast<uint32_t>(lData.modelData.indices.size());
+			lData.header.materialCount = static_cast<uint32_t>(lData.modelData.materials.size());
+			cData.lods.push_back(std::move(lData));
 		}
+
+		cData.header.lodCount = static_cast<uint32_t>(cData.lods.size());
+		pkgData.chunks.push_back(std::move(cData));
 	}
 
-	// 4.5 水面メッシュの初期化
-	oceanObject_.reset();
-	if (!oceanObjPath.empty() && ModelManager::GetInstance()->FindModel(oceanObjPath)) {
-		oceanObject_ = std::make_unique<Object3d>();
-		oceanObject_->Initialize(object3dCommon_);
-		oceanObject_->SetCamera(camera_);
-		oceanObject_->SetModel(oceanObjPath);
-		oceanObject_->SetBlendMode(BlendMode::kNormal);
-		if (waterPipelineState_) {
-			oceanObject_->SetCustomPipelineState(waterPipelineState_.Get());
-		}
-		oceanObject_->SetMaterialEmissive(0, { 0.0f, 0.0f, 0.0f }, 0.0f);
-		oceanObject_->Update();
+	// 不足LOD（LOD1〜LOD3）を自動生成
+	std::vector<TerrainLodLevelSpec> specs = TerrainLodGenerator::GetDefaultLodSpecs();
+	for (size_t i = 0; i < specs.size() && i < kMaxSupportedLodLevels; ++i) {
+		specs[i].switchDistance = lodSwitchDistances_[i];
 	}
+	uint32_t generatedChunks = 0;
+	TerrainLodGenerator::GenerateMissingLodsParallel(pkgData, specs, &generatedChunks);
 
-	riverObject_.reset();
-	if (!riverObjPath.empty() && ModelManager::GetInstance()->FindModel(riverObjPath)) {
-		riverObject_ = std::make_unique<Object3d>();
-		riverObject_->Initialize(object3dCommon_);
-		riverObject_->SetCamera(camera_);
-		riverObject_->SetModel(riverObjPath);
-		riverObject_->SetBlendMode(BlendMode::kNormal);
-		if (waterPipelineState_) {
-			riverObject_->SetCustomPipelineState(waterPipelineState_.Get());
-		}
-		riverObject_->SetMaterialEmissive(0, { 1.0f, 0.0f, 0.0f }, 0.0f);
-		riverObject_->Update();
-	}
-
-#if BENCHMARK_LEGACY_ASSIMP_TERRAIN
-	auto endTime = std::chrono::high_resolution_clock::now();
-	lastLoadTimeMs_ = std::chrono::duration<double, std::milli>(endTime - startTime).count();
-
-	sprintf_s(logBuf, "[TerrainChunkManager] Successfully loaded terrain via Assimp (%d/%zu chunks, %.2f ms)",
-		GetLoadedChunkCount(), chunks_.size(), lastLoadTimeMs_);
-	Benchmark::Log(logBuf);
-#else
-	// 5. 次回起動のために 1 つの統合パッケージへ保存
-	SavePackage(packagePath.string());
-
-	auto endTime = std::chrono::high_resolution_clock::now();
-	lastLoadTimeMs_ = std::chrono::duration<double, std::milli>(endTime - startTime).count();
-
-	sprintf_s(logBuf, "[TerrainChunkManager] Successfully loaded and created unified package %s (%d/%zu chunks, %.2f ms)",
-		packagePath.filename().string().c_str(), GetLoadedChunkCount(), chunks_.size(), lastLoadTimeMs_);
-	Benchmark::Log(logBuf);
+#if !BENCHMARK_LEGACY_ASSIMP_TERRAIN
+	TerrainPackage::Save(packagePath.string(), pkgData);
 #endif
 
-	isLoaded_ = true;
+	BuildRuntimeFromPackageData(pkgData, baseDir, /*forceOverwriteModels=*/false);
+
+	auto endTime = std::chrono::high_resolution_clock::now();
+	lastLoadTimeMs_ = std::chrono::duration<double, std::milli>(endTime - startTime).count();
+
+#if BENCHMARK_LEGACY_ASSIMP_TERRAIN
+	sprintf_s(logBuf, "[TerrainChunkManager] Successfully loaded terrain via Assimp (%d/%zu chunks, %.2f ms)",
+		GetLoadedChunkCount(), chunks_.size(), lastLoadTimeMs_);
+#else
+	sprintf_s(logBuf,
+		"[TerrainChunkManager] Successfully loaded and created multi-LOD package %s (%d/%zu chunks, maxLOD=%u, generated=%u, %.2f ms)",
+		packagePath.filename().string().c_str(),
+		GetLoadedChunkCount(),
+		chunks_.size(),
+		maxLodCount_,
+		generatedChunks,
+		lastLoadTimeMs_);
+#endif
+	Benchmark::Log(logBuf);
 }
 
 int TerrainChunkManager::GetLoadedChunkCount() const {
@@ -918,6 +980,54 @@ int TerrainChunkManager::GetLoadedChunkCount() const {
 		if (chunk.isLoaded) count++;
 	}
 	return count;
+}
+
+int TerrainChunkManager::GetRenderedLodChunkCount(uint32_t lodLevel) const {
+	if (lodLevel >= kMaxSupportedLodLevels) {
+		return 0;
+	}
+	return lodChunkCounts_[lodLevel];
+}
+
+void TerrainChunkManager::SetLodSwitchDistances(const std::array<float, kMaxSupportedLodLevels>& distances) {
+	lodSwitchDistances_ = distances;
+	lodSwitchDistances_[0] = 0.0f;
+	for (size_t i = 1; i < kMaxSupportedLodLevels; ++i) {
+		lodSwitchDistances_[i] = (std::max)(lodSwitchDistances_[i], lodSwitchDistances_[i - 1]);
+	}
+	useCustomLodDistances_ = true;
+}
+
+void TerrainChunkManager::SetLodHysteresis(float meters) {
+	lodHysteresisMeters_ = (std::max)(0.0f, meters);
+}
+
+float TerrainChunkManager::GetEffectiveSwitchDistance(const TerrainChunk& chunk, int lodIndex) const {
+	if (lodIndex <= 0 || lodIndex >= static_cast<int>(chunk.lodMeshes.size())) {
+		return 0.0f;
+	}
+	const auto& lod = chunk.lodMeshes[lodIndex];
+	if (!useCustomLodDistances_ && lod.switchDistance > 0.0f) {
+		return lod.switchDistance;
+	}
+	if (lod.lodLevel < kMaxSupportedLodLevels) {
+		return lodSwitchDistances_[lod.lodLevel];
+	}
+	return lod.switchDistance;
+}
+
+void TerrainChunkManager::ApplyDebugLodColors(bool enable) {
+	for (auto& chunk : chunks_) {
+		for (auto& lod : chunk.lodMeshes) {
+			if (!lod.model) continue;
+			const Vector4 targetColor = enable ? GetDebugColorForLod(lod.lodLevel) : lod.originalBaseColor;
+			const size_t matCount = lod.model->GetMaterialCount();
+			for (size_t m = 0; m < matCount; ++m) {
+				lod.model->SetMaterialColor(static_cast<uint32_t>(m), targetColor);
+			}
+		}
+	}
+	appliedDebugLodColors_ = enable;
 }
 
 void TerrainChunkManager::Update(const Vector3& viewerPos, Camera* overrideCamera) {
@@ -956,29 +1066,105 @@ void TerrainChunkManager::Update(const Vector3& viewerPos, Camera* overrideCamer
 		return;
 	}
 
+	if (debugLodColors_ != appliedDebugLodColors_) {
+		ApplyDebugLodColors(debugLodColors_);
+	}
+
+	std::array<FrustumPlane, 6> frustumPlanes{};
+	const bool useFrustum = frustumCullingEnabled_ && (camera_ != nullptr);
+	if (useFrustum) {
+		ExtractFrustumPlanes(camera_->GetViewProjectionMatrix(), frustumPlanes);
+	}
+
 	renderedChunkCount_ = 0;
+	frustumCulledChunkCount_ = 0;
+	lodChunkCounts_.fill(0);
+	renderedTriangleCount_ = 0;
+	fullDetailTriangleCount_ = 0;
+
+	constexpr float kSkirtSafetyMinYMargin = 85.0f;
+	constexpr float kSafetyMaxYMargin = 25.0f;
+
 	for (auto& chunk : chunks_) {
-		if (!chunk.isLoaded || !chunk.object3d) {
+		if (!chunk.isLoaded || !chunk.object3d || chunk.lodMeshes.empty()) {
 			chunk.isVisible = false;
+			chunk.isFrustumCulled = false;
 			continue;
 		}
 
 		// チャンクAABBへの最近接最短距離を計算
-		float clampedX = std::clamp(viewerPos.x, chunk.minX, chunk.maxX);
-		float clampedZ = std::clamp(viewerPos.z, chunk.minZ, chunk.maxZ);
-		float dx = clampedX - viewerPos.x;
-		float dz = clampedZ - viewerPos.z;
-		float distToAABB = std::sqrt(dx * dx + dz * dz);
+		const float clampedX = std::clamp(viewerPos.x, chunk.minX, chunk.maxX);
+		const float clampedZ = std::clamp(viewerPos.z, chunk.minZ, chunk.maxZ);
+		const float dx = clampedX - viewerPos.x;
+		const float dz = clampedZ - viewerPos.z;
+		const float distToAABB = std::sqrt(dx * dx + dz * dz);
 		chunk.distanceToViewer = distToAABB;
 
-		// 10kmカリング判定
-		if (distToAABB <= drawDistance_) {
-			chunk.isVisible = true;
-			chunk.object3d->SetCamera(camera_);
-			chunk.object3d->Update();
-		} else {
+		// 1. 距離カリング判定
+		if (distToAABB > drawDistance_) {
 			chunk.isVisible = false;
+			chunk.isFrustumCulled = false;
+			continue;
 		}
+
+		// 2. フラスタムカリング判定
+		if (useFrustum && !IsAabbInFrustum(
+			frustumPlanes,
+			chunk.minX, chunk.minY - kSkirtSafetyMinYMargin, chunk.minZ,
+			chunk.maxX, chunk.maxY + kSafetyMaxYMargin, chunk.maxZ)) {
+			chunk.isVisible = false;
+			chunk.isFrustumCulled = true;
+			++frustumCulledChunkCount_;
+			continue;
+		}
+
+		// 3. 多段階LOD選択（ヒステリシス付き）
+		const int maxLodIdx = static_cast<int>(chunk.lodMeshes.size()) - 1;
+		int targetLodIdx = 0;
+
+		if (!lodEnabled_ || maxLodIdx <= 0) {
+			targetLodIdx = 0;
+		} else if (forcedLodLevel_ >= 0) {
+			targetLodIdx = std::clamp(forcedLodLevel_, 0, maxLodIdx);
+		} else {
+			int rawLodIdx = 0;
+			for (int i = 1; i <= maxLodIdx; ++i) {
+				if (distToAABB >= GetEffectiveSwitchDistance(chunk, i)) {
+					rawLodIdx = i;
+				}
+			}
+
+			int curIdx = std::clamp(chunk.currentLodIndex, 0, maxLodIdx);
+			if (rawLodIdx > curIdx) {
+				while (curIdx < maxLodIdx &&
+					distToAABB >= GetEffectiveSwitchDistance(chunk, curIdx + 1) + lodHysteresisMeters_) {
+					++curIdx;
+				}
+			} else if (rawLodIdx < curIdx) {
+				while (curIdx > 0 &&
+					distToAABB < GetEffectiveSwitchDistance(chunk, curIdx) - lodHysteresisMeters_) {
+					--curIdx;
+				}
+			}
+			targetLodIdx = curIdx;
+		}
+
+		Model* targetModel = chunk.lodMeshes[targetLodIdx].model;
+		if (chunk.currentLodIndex != targetLodIdx || chunk.object3d->GetModel() != targetModel) {
+			chunk.currentLodIndex = targetLodIdx;
+			chunk.object3d->SetModel(targetModel);
+		}
+
+		chunk.isVisible = true;
+		chunk.isFrustumCulled = false;
+		chunk.object3d->SetCamera(camera_);
+		chunk.object3d->Update();
+
+		++renderedChunkCount_;
+		const uint32_t bucket = (std::min)(chunk.lodMeshes[targetLodIdx].lodLevel, kMaxSupportedLodLevels - 1);
+		++lodChunkCounts_[bucket];
+		renderedTriangleCount_ += chunk.lodMeshes[targetLodIdx].triangleCount;
+		fullDetailTriangleCount_ += chunk.lodMeshes[0].triangleCount;
 	}
 }
 
@@ -1052,6 +1238,14 @@ void TerrainChunkManager::Finalize() {
 	hasWaterLevel_ = false;
 	hasWaterTick_ = false;
 	isLoaded_ = false;
+	appliedDebugLodColors_ = false;
+	maxLodCount_ = 1;
+	packageHeader_ = TerrainPackageHeader{};
+	renderedChunkCount_ = 0;
+	frustumCulledChunkCount_ = 0;
+	lodChunkCounts_.fill(0);
+	renderedTriangleCount_ = 0;
+	fullDetailTriangleCount_ = 0;
 }
 
 void TerrainChunkManager::BuildChunkHeightGrid(TerrainChunk& chunk, const Model* model) {
@@ -1073,8 +1267,13 @@ void TerrainChunkManager::BuildChunkHeightGrid(TerrainChunk& chunk, const Model*
 	chunk.heightSamples.assign(kTotalGridSamples, kUnsetHeightSentinel);
 
 	float sumY = kZero;
+	float minY = (std::numeric_limits<float>::max)();
+	float maxY = std::numeric_limits<float>::lowest();
+
 	for (const auto& v : vertices) {
 		sumY += v.position.y;
+		minY = (std::min)(minY, v.position.y);
+		maxY = (std::max)(maxY, v.position.y);
 		const float normX = std::clamp((v.position.x - chunk.minX) / spanX, kZero, kUnit);
 		const float normZ = std::clamp((v.position.z - chunk.minZ) / spanZ, kZero, kUnit);
 		const int ix = static_cast<int>(std::round(normX * static_cast<float>(kMaxCellIndex)));
@@ -1084,6 +1283,10 @@ void TerrainChunkManager::BuildChunkHeightGrid(TerrainChunk& chunk, const Model*
 			chunk.heightSamples[cellIdx] = v.position.y;
 		}
 	}
+
+	chunk.minY = minY;
+	chunk.maxY = maxY;
+	chunk.center.y = (minY + maxY) * 0.5f;
 
 	const float meanY = sumY / static_cast<float>(vertices.size());
 
@@ -1247,7 +1450,7 @@ void TerrainChunkManager::DrawImGui() {
 		SetTerrainMode(TerrainMode::SingleMesh);
 	}
 	ImGui::SameLine();
-	if (ImGui::RadioButton("Chunked (10km Culling)", &modeIndex, 1)) {
+	if (ImGui::RadioButton("Chunked + Multi-LOD", &modeIndex, 1)) {
 		SetTerrainMode(TerrainMode::Chunked);
 	}
 
@@ -1257,16 +1460,61 @@ void TerrainChunkManager::DrawImGui() {
 
 	if (mode_ == TerrainMode::SingleMesh) {
 		ImGui::TextColored(ImVec4(1.0f, 0.8f, 0.2f, 1.0f), "Mode: 1-Mesh Monolithic Terrain (40km x 40km)");
-		ImGui::Text("Rendered Meshes: 1 / 1 (All 730,000+ polygons always drawn)");
-		ImGui::TextDisabled("Note: Distance culling cannot be applied to a single mesh.");
+		ImGui::Text("Rendered Meshes: 1 / 1 (Tris: %u)", renderedTriangleCount_);
+		ImGui::TextDisabled("Note: Distance culling and LOD cannot be applied to a single mesh.");
 	} else {
-		ImGui::TextColored(ImVec4(0.2f, 1.0f, 0.2f, 1.0f), "Mode: 4000m Chunked Terrain with Distance Culling");
+		ImGui::TextColored(ImVec4(0.2f, 1.0f, 0.2f, 1.0f), "Package: %s (TRNP v%u, MaxLOD=%u)",
+			terrainPackagePath_.c_str(), packageHeader_.version, maxLodCount_);
 		ImGui::Text("Loaded Chunks: %d / %zu", GetLoadedChunkCount(), chunks_.size());
-		ImGui::Text("Rendered (In Culling Range): %d / %zu", renderedChunkCount_, chunks_.size());
+
+		const int distCulled = static_cast<int>(chunks_.size()) - renderedChunkCount_ - frustumCulledChunkCount_;
+		ImGui::Text("Rendered: %d | Frustum Culled: %d | Dist Culled: %d",
+			renderedChunkCount_, frustumCulledChunkCount_, (std::max)(0, distCulled));
+
+		ImGui::Text("LOD Breakdown -> LOD0: %d | LOD1: %d | LOD2: %d | LOD3: %d",
+			lodChunkCounts_[0], lodChunkCounts_[1], lodChunkCounts_[2], lodChunkCounts_[3]);
+
+		const float reductionPct = (fullDetailTriangleCount_ > 0)
+			? (1.0f - static_cast<float>(renderedTriangleCount_) / static_cast<float>(fullDetailTriangleCount_)) * 100.0f
+			: 0.0f;
+		ImGui::Text("Triangles: %u / %u full LOD0 (%.1f%% reduced)",
+			renderedTriangleCount_, fullDetailTriangleCount_, reductionPct);
+
+		ImGui::Separator();
+		ImGui::Checkbox("Multi-Level LOD", &lodEnabled_);
+		ImGui::SameLine();
+		ImGui::Checkbox("Frustum Culling", &frustumCullingEnabled_);
+		ImGui::SameLine();
+		ImGui::Checkbox("Debug LOD Colors", &debugLodColors_);
+
+		const char* lodModeLabels[] = { "Auto", "Force LOD0", "Force LOD1", "Force LOD2", "Force LOD3" };
+		int comboIdx = (forcedLodLevel_ < 0) ? 0 : (forcedLodLevel_ + 1);
+		if (ImGui::Combo("LOD Override", &comboIdx, lodModeLabels, IM_ARRAYSIZE(lodModeLabels))) {
+			forcedLodLevel_ = comboIdx - 1;
+		}
 
 		ImGui::SliderFloat("Culling Distance (m)", &drawDistance_, 2000.0f, 40000.0f, "%.0f m");
 		if (ImGui::Button("Reset to 10km (10000m)")) {
 			drawDistance_ = 10000.0f;
+		}
+
+		bool distEdited = false;
+		distEdited |= ImGui::SliderFloat("LOD1 Distance (m)", &lodSwitchDistances_[1], 500.0f, 15000.0f, "%.0f m");
+		distEdited |= ImGui::SliderFloat("LOD2 Distance (m)", &lodSwitchDistances_[2], 1000.0f, 25000.0f, "%.0f m");
+		distEdited |= ImGui::SliderFloat("LOD3 Distance (m)", &lodSwitchDistances_[3], 2000.0f, 35000.0f, "%.0f m");
+		if (distEdited) {
+			SetLodSwitchDistances(lodSwitchDistances_);
+		}
+		ImGui::SliderFloat("LOD Hysteresis (m)", &lodHysteresisMeters_, 0.0f, 500.0f, "%.0f m");
+
+		if (ImGui::Button("Reset LOD Distances")) {
+			lodSwitchDistances_ = { 0.0f, 2500.0f, 5000.0f, 8000.0f };
+			lodHysteresisMeters_ = 150.0f;
+			useCustomLodDistances_ = false;
+		}
+		ImGui::SameLine();
+		if (ImGui::Button("Rebuild .terrain Package")) {
+			RebuildPackageWithLods();
 		}
 	}
 

@@ -39,6 +39,7 @@ public:
 
 	// 描画
 	void Draw(Camera* camera = nullptr);
+	void DrawEffects(Camera* camera = nullptr);
 
 	// ウェイポイントパス登録
 	void SetWaypointPaths(const std::vector<WaypointPath>& paths);

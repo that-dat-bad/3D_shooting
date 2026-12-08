@@ -201,17 +201,19 @@ PixelShaderOutput main(PixelInput input)
         skyReflect = float3(0.45f, 0.62f, 0.85f);
     }
 
-    // 太陽スペキュラ
+    // 太陽スペキュラ・時間帯連動ライティング
     float3 H = normalize(L + V);
     float spec = pow(saturate(dot(N, H)), 180.0f) * 1.4f;
     float NdotL = saturate(dot(N, L));
 
-    float3 litWater = waterBodyColor * (0.35f + 0.65f * NdotL) * gDirectionalLight.color.rgb * max(gDirectionalLight.intensity, 0.8f);
-    float3 finalCol = lerp(litWater, skyReflect, fresnel * 0.85f) + gDirectionalLight.color.rgb * spec;
+    float dayFactor = saturate(gDirectionalLight.intensity * 1.3f);
+    float3 waterAmbient = lerp(float3(0.05f, 0.07f, 0.12f), float3(0.22f, 0.28f, 0.36f), dayFactor);
+    float3 litWater = waterBodyColor * (waterAmbient + gDirectionalLight.color.rgb * (NdotL * gDirectionalLight.intensity));
+    float3 finalCol = lerp(litWater, skyReflect * lerp(0.18f, 1.0f, dayFactor), fresnel * 0.85f)
+                    + gDirectionalLight.color.rgb * (spec * gDirectionalLight.intensity);
     finalCol = lerp(finalCol, float3(0.92f, 0.96f, 0.99f), foam * 0.75f);
 
     // Terrain.PS.hlsl と同じ大気遠景フォグを適用して地平線・地形と統一
-    float dayFactor = saturate(gDirectionalLight.intensity * 1.3f);
     float fogFactor = saturate((distToCam - 1500.0f) / 22000.0f);
     fogFactor = pow(fogFactor, 1.4f);
     float3 fogColor = lerp(float3(0.05f, 0.06f, 0.10f), float3(0.18f, 0.24f, 0.34f), dayFactor);

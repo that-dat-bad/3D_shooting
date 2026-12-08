@@ -39,6 +39,9 @@ void Player::Initialize(FlightModel* flightModel, const GunPodData& gunpodData, 
 	controlMode_ = ControlMode::Manual;
 	throttle_ = 0.6f;
 	wepDetentTimer_ = 0.0f;
+	manualPitchSmoothed_ = 0.0f;
+	manualRollSmoothed_ = 0.0f;
+	manualYawSmoothed_ = 0.0f;
 }
 
 void Player::ResetForSortie(float initialThrottle, const Vector3& initialForward) {
@@ -46,6 +49,9 @@ void Player::ResetForSortie(float initialThrottle, const Vector3& initialForward
 	wepDetentTimer_ = 0.0f;
 	controlMode_ = ControlMode::Manual;
 	isFiringThisFrame_ = false;
+	manualPitchSmoothed_ = 0.0f;
+	manualRollSmoothed_ = 0.0f;
+	manualYawSmoothed_ = 0.0f;
 	ResetMuzzleFlash();
 
 	if (flightModel_) {
@@ -66,6 +72,9 @@ void Player::SetControlMode(ControlMode mode) {
 	if (flightModel_) {
 		flightModel_->SetAutopilot(mode == ControlMode::Autopilot);
 		if (mode == ControlMode::Autopilot) {
+			manualPitchSmoothed_ = 0.0f;
+			manualRollSmoothed_ = 0.0f;
+			manualYawSmoothed_ = 0.0f;
 			flightModel_->SetControlInput(0.0f, 0.0f, 0.0f);
 		}
 	}
@@ -74,6 +83,9 @@ void Player::SetControlMode(ControlMode mode) {
 void Player::EnterAutopilot(bool invulnerable, bool disableGEffects) {
 	controlMode_ = ControlMode::Autopilot;
 	isFiringThisFrame_ = false;
+	manualPitchSmoothed_ = 0.0f;
+	manualRollSmoothed_ = 0.0f;
+	manualYawSmoothed_ = 0.0f;
 	if (!flightModel_) {
 		return;
 	}
@@ -245,6 +257,30 @@ Player::FrameEvents Player::UpdateControls(
 	                             std::fabs(cmd.manualRoll) > 0.01f ||
 	                             std::fabs(cmd.manualYaw) > 0.01f);
 
+	auto AdvanceManualAxis = [](float current, float target, float dt) {
+		const float safeDt = (std::max)(0.0f, dt);
+		const float clampedTarget = std::clamp(target, -1.0f, 1.0f);
+		const float diff = clampedTarget - current;
+		if (safeDt <= 0.0f) {
+			return current;
+		}
+		if (std::fabs(diff) <= 1e-5f) {
+			return clampedTarget;
+		}
+		constexpr float kPressRate = 5.0f;   // 押し込み: 0 -> ±1.0 約0.20s
+		constexpr float kReleaseRate = 7.5f; // 戻し: ±1.0 -> 0 約0.13s
+		constexpr float kReverseRate = 9.0f; // 反対入力時の切り返し
+		float rate = kReleaseRate;
+		if (std::fabs(clampedTarget) > 0.01f) {
+			rate = (current * clampedTarget < -0.01f) ? kReverseRate : kPressRate;
+		}
+		const float maxStep = rate * safeDt;
+		if (std::fabs(diff) <= maxStep) {
+			return clampedTarget;
+		}
+		return current + (diff > 0.0f ? maxStep : -maxStep);
+	};
+
 	// --- 操舵入力の決定 ---
 	float finalPitch = 0.0f;
 	float finalRoll = 0.0f;
@@ -256,7 +292,11 @@ Player::FrameEvents Player::UpdateControls(
 			const Matrix4x4& mat = activeCamera->GetWorldMatrix();
 			Vector3 camRight = { mat.m[0][0], mat.m[0][1], mat.m[0][2] };
 			Vector3 camUp = { mat.m[1][0], mat.m[1][1], mat.m[1][2] };
-			mouseAimController_.UpdateTargetDirection(cmd.mouseDeltaX, cmd.mouseDeltaY, camRight, camUp);
+			constexpr float kBaseFovY = 0.45f;
+			const float fovScale = std::clamp(
+				std::tan(activeCamera->GetFovY() * 0.5f) / std::tan(kBaseFovY * 0.5f),
+				0.25f, 1.5f);
+			mouseAimController_.UpdateTargetDirection(cmd.mouseDeltaX, cmd.mouseDeltaY, camRight, camUp, fovScale);
 		}
 
 		// 失速中はエイム目標を機首方向へ戻す
@@ -288,10 +328,17 @@ Player::FrameEvents Player::UpdateControls(
 				finalPitch, finalRoll, finalYaw,
 				controlState
 			);
+			manualPitchSmoothed_ = std::clamp(finalPitch, -1.0f, 1.0f);
+			manualRollSmoothed_ = std::clamp(finalRoll, -1.0f, 1.0f);
+			manualYawSmoothed_ = std::clamp(finalYaw, -1.0f, 1.0f);
 		} else {
 			// 手動操縦モード
-			if (mouseAimEnabled_ && isFreeViewActive && hasManualInput) {
-				mouseAimController_.ResetToDirection(flightModel_->GetForwardDirection());
+			if (mouseAimEnabled_ && hasManualInput) {
+				if (isFreeViewActive) {
+					mouseAimController_.ResetToDirection(flightModel_->GetForwardDirection());
+				} else {
+					mouseAimController_.ResetControlState();
+				}
 			}
 
 			// インストラクター ON/OFF
@@ -299,14 +346,21 @@ Player::FrameEvents Player::UpdateControls(
 				flightInstructor_.ToggleEnabled();
 			}
 
+			manualPitchSmoothed_ = AdvanceManualAxis(manualPitchSmoothed_, cmd.manualPitch, gameDeltaTime);
+			manualRollSmoothed_ = AdvanceManualAxis(manualRollSmoothed_, cmd.manualRoll, gameDeltaTime);
+			manualYawSmoothed_ = AdvanceManualAxis(manualYawSmoothed_, cmd.manualYaw, gameDeltaTime);
+
 			// インストラクターによる補正
 			flightInstructor_.ApplyCorrection(
-				cmd.manualPitch, cmd.manualRoll, cmd.manualYaw,
+				manualPitchSmoothed_, manualRollSmoothed_, manualYawSmoothed_,
 				flightModel_->GetOrientation(),
 				finalPitch, finalRoll, finalYaw
 			);
 		}
 	} else {
+		manualPitchSmoothed_ = AdvanceManualAxis(manualPitchSmoothed_, 0.0f, gameDeltaTime);
+		manualRollSmoothed_ = AdvanceManualAxis(manualRollSmoothed_, 0.0f, gameDeltaTime);
+		manualYawSmoothed_ = AdvanceManualAxis(manualYawSmoothed_, 0.0f, gameDeltaTime);
 		if (mouseAimEnabled_) {
 			mouseAimController_.ResetToDirection(flightModel_->GetForwardDirection());
 		}
@@ -431,7 +485,7 @@ Player::FrameEvents Player::UpdateWeapons(
 				if (pLight) {
 					pLight->position = firePos;
 					pLight->color = { 1.0f, 0.4f, 0.05f, 1.0f };
-					pLight->intensity = 30.0f;
+					pLight->intensity = 8.0f;
 					pLight->radius = 30.0f;
 					pLight->decay = 2.0f;
 				}
@@ -467,7 +521,7 @@ Player::FrameEvents Player::UpdateWeapons(
 	// 動的ライトの減衰
 	PointLight* pLight = Object3dCommon::GetInstance()->GetPointLightData();
 	if (pLight && pLight->intensity > 0.0f) {
-		pLight->intensity -= 200.0f * gameDeltaTime;
+		pLight->intensity -= (std::max)(24.0f, pLight->intensity * 8.0f) * gameDeltaTime;
 		if (pLight->intensity < 0.0f) { pLight->intensity = 0.0f; }
 	}
 

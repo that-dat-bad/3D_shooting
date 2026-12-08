@@ -141,6 +141,51 @@ void StageScene::UpdateFlightAndEffects(float gameDeltaTime) {
 			sample.timeSec = missionElapsedTime_;
 			traj.push_back(sample);
 		}
+
+		auto& unitTrajs = GameResult::GetInstance().unitTrajectories;
+		const auto& enemies = enemyManager_.GetEnemies();
+		if (unitTrajs.size() < enemies.size()) {
+			unitTrajs.resize(enemies.size());
+		}
+		for (size_t i = 0; i < enemies.size(); ++i) {
+			const Enemy* enemy = enemies[i].get();
+			if (!enemy || !enemy->IsAircraftForDebrief()) {
+				continue;
+			}
+			auto& ut = unitTrajs[i];
+			if (ut.samples.empty()) {
+				ut.faction = enemy->GetTacticalFaction();
+				switch (ut.faction) {
+				case TacticalFaction::Ally:    ut.callsign = "ALLY"; break;
+				case TacticalFaction::Unknown: ut.callsign = "UNKNOWN"; break;
+				default:                       ut.callsign = "HOSTILE"; break;
+				}
+			}
+
+			if (!enemy->IsAlive() && !ut.isDestroyed) {
+				ut.isDestroyed = true;
+				ut.destroyedTimeSec = missionElapsedTime_;
+				if (ut.samples.size() < 2000) {
+					TrajectorySample finalSample;
+					finalSample.pos = enemy->GetPosition();
+					finalSample.forward = enemy->GetTrajectoryForward();
+					finalSample.up = enemy->GetTrajectoryUp();
+					finalSample.timeSec = missionElapsedTime_;
+					ut.samples.push_back(finalSample);
+				}
+			}
+
+			if (enemy->IsRenderActive()) {
+				if (ut.samples.empty() || (ut.samples.size() < 2000 && (missionElapsedTime_ - ut.samples.back().timeSec) >= 0.12f)) {
+					TrajectorySample uSample;
+					uSample.pos = enemy->GetPosition();
+					uSample.forward = enemy->GetTrajectoryForward();
+					uSample.up = enemy->GetTrajectoryUp();
+					uSample.timeSec = missionElapsedTime_;
+					ut.samples.push_back(uSample);
+				}
+			}
+		}
 	}
 
 	// 飛行モデルの更新
@@ -209,6 +254,27 @@ void StageScene::UpdateFlightAndEffects(float gameDeltaTime) {
 
 	// 部位破壊イベントのチェックと破片放出
 	CheckPartDestructionEvents();
+
+	// ビジュアルモデルの動翼・フラップ・エアブレーキ・降着装置ボーン状態を同期
+	{
+		static float sWheelSpinRad = 0.0f;
+		if (flightModel_.IsOnGround() && flightModel_.IsGearExtended()) {
+			const float groundSpeed = flightModel_.GetSpeed();
+			sWheelSpinRad = std::fmod(sWheelSpinRad + (groundSpeed / 0.34f) * gameDeltaTime, 6.2831853f);
+		}
+		AircraftVisualModel::ControlSurfaceState ctrlState{};
+		ctrlState.pitch = flightModel_.GetPitchInput();
+		ctrlState.roll = flightModel_.GetRollInput();
+		ctrlState.yaw = flightModel_.GetYawInput();
+		ctrlState.flap = flightModel_.GetFlapPosition();
+		ctrlState.airBrake = flightModel_.GetAirBrakePosition();
+		ctrlState.gear = flightModel_.GetGearPosition();
+		ctrlState.canopy = 0.0f;
+		ctrlState.throttle = flightModel_.GetCurrentThrottle();
+		ctrlState.wheelSpinRad = sWheelSpinRad;
+		ctrlState.mach = flightModel_.GetSpeed() / 340.0f;
+		aircraftVisualModel_.SetControlSurfaceState(ctrlState);
+	}
 
 	// ビジュアルモデルの更新
 	aircraftVisualModel_.Update(flightModel_.GetWorldMatrix(), gameDeltaTime);
@@ -861,11 +927,11 @@ void StageScene::UpdateDebugAndStatusUI(float gameDeltaTime) {
 
 		if (mouseAimCtrl.GetAlgorithmMode() != MouseAimController::AlgorithmMode::LegacyPID) {
 			if (ImGui::TreeNode("Virtual Instructor Tuning")) {
-				ImGui::SliderFloat("Roll Bank Kp", &mouseAimCtrl.GetCascadeRollKpRef(), 0.5f, 6.0f);
+				ImGui::SliderFloat("Roll Bank Kp", &mouseAimCtrl.GetCascadeRollKpRef(), 0.5f, 8.0f);
 				ImGui::SliderFloat("Roll Rate Kd", &mouseAimCtrl.GetCascadeRollKdRef(), 0.0f, 1.5f);
-				ImGui::SliderFloat("Pitch Elev Kp", &mouseAimCtrl.GetCascadePitchKpRef(), 0.5f, 5.0f);
+				ImGui::SliderFloat("Pitch Elev Kp", &mouseAimCtrl.GetCascadePitchKpRef(), 0.5f, 8.0f);
 				ImGui::SliderFloat("Pitch Rate Kd", &mouseAimCtrl.GetCascadePitchKdRef(), 0.0f, 1.5f);
-				ImGui::SliderFloat("Yaw Turn Kp", &mouseAimCtrl.GetCascadeYawKpRef(), 0.2f, 4.0f);
+				ImGui::SliderFloat("Yaw Turn Kp", &mouseAimCtrl.GetCascadeYawKpRef(), 0.2f, 8.0f);
 				ImGui::SliderFloat("Yaw/Slip Kd", &mouseAimCtrl.GetCascadeYawKdRef(), 0.0f, 1.5f);
 				if (mouseAimCtrl.GetAlgorithmMode() == MouseAimController::AlgorithmMode::AnalyticalPredictor) {
 					ImGui::SliderInt("Predict Steps", &mouseAimCtrl.GetPredictionStepsRef(), 1, 20);

@@ -30,6 +30,9 @@ DirectXCommon* DirectXCommon::GetInstance() {
 void DirectXCommon::Finalize() {
 	if (instance_) {
 		instance_->WaitForGPU();
+		for (auto& resources : instance_->frameDeferredResources_) {
+			resources.clear();
+		}
 		if (instance_->fenceEvent_) {
 			CloseHandle(instance_->fenceEvent_);
 			instance_->fenceEvent_ = nullptr;
@@ -92,6 +95,7 @@ void DirectXCommon::PreDraw()
 		fence_->SetEventOnCompletion(frameFenceValues_[currentFrameIndex_], fenceEvent_);
 		WaitForSingleObject(fenceEvent_, INFINITE);
 	}
+	frameDeferredResources_[currentFrameIndex_].clear();
 
 	hr = commandAllocators_[currentFrameIndex_]->Reset();
 	assert(SUCCEEDED(hr));
@@ -742,11 +746,18 @@ void DirectXCommon::FlushTextureUploads()
 	uploadRecording_ = false;
 }
 
+void DirectXCommon::DeferReleaseForCurrentFrame(Microsoft::WRL::ComPtr<ID3D12Resource> resource)
+{
+	if (resource) {
+		frameDeferredResources_[currentFrameIndex_].push_back(std::move(resource));
+	}
+}
+
 //レンダーテクスチャを生成して RTV を作成
 void DirectXCommon::CreateRenderTargetTextures()
 {
     D3D12_RENDER_TARGET_VIEW_DESC rtvDesc{};
-    rtvDesc.Format = rtvFormat_;
+    rtvDesc.Format = sceneRtvFormat_;
     rtvDesc.ViewDimension = D3D12_RTV_DIMENSION_TEXTURE2D;
 
     Vector4 defaultClear = { 0.02f, 0.02f, 0.03f, 1.0f };
@@ -754,7 +765,7 @@ void DirectXCommon::CreateRenderTargetTextures()
 
     for (uint32_t i = 0; i < kRenderTextureCount_; ++i) {
         // リソース作成
-        renderTextures_[i] = CreateRenderTextureResource(device_.Get(), winApp_->kClientWidth, winApp_->kClientHeight, rtvFormat_, defaultClear);
+        renderTextures_[i] = CreateRenderTextureResource(device_.Get(), winApp_->kClientWidth, winApp_->kClientHeight, sceneRtvFormat_, defaultClear);
 
         uint32_t descriptorIndex = kSwapChainBufferCount_ + i;
         renderTextureRtvHandles_[i] = GetCPUDescriptorHandle(rtvDescriptorHeap_.Get(), descriptorSize, descriptorIndex);
@@ -767,7 +778,7 @@ void DirectXCommon::SetupRenderTextureSRV(SrvManager* srvManager) {
 	renderTextureSrvIndex_ = srvManager->Allocate();
 
 	D3D12_SHADER_RESOURCE_VIEW_DESC srvDesc{};
-	srvDesc.Format = rtvFormat_;
+	srvDesc.Format = sceneRtvFormat_;
 	srvDesc.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
 	srvDesc.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
 	srvDesc.Texture2D.MipLevels = 1;

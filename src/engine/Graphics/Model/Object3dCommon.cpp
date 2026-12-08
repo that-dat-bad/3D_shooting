@@ -31,7 +31,7 @@ void Object3dCommon::Initialize(DirectXCommon* dxCommon)
 	pointLightResource_->Map(0, nullptr, reinterpret_cast<void**>(&pointLightData));
 	pointLightData->color = { 1.0f, 1.0f, 1.0f, 1.0f };
 	pointLightData->position = { 0.0f, 2.0f, 0.0f };
-	pointLightData->intensity = 1.0f;
+	pointLightData->intensity = 0.0f;
 
 	pointLightData->radius = 10.0f;
 	pointLightData->decay = 1.0f;
@@ -181,7 +181,7 @@ void Object3dCommon::CreateGraphicsPipeline(DirectXCommon* dxCommon)
 	graphicsPipelineStateDesc.DSVFormat = DXGI_FORMAT_D24_UNORM_S8_UINT;
 
 	graphicsPipelineStateDesc.NumRenderTargets = 1;
-	graphicsPipelineStateDesc.RTVFormats[0] = dxCommon->GetRTVFormat();
+	graphicsPipelineStateDesc.RTVFormats[0] = dxCommon->GetSceneRTVFormat();
 	graphicsPipelineStateDesc.PrimitiveTopologyType = D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE;
 	graphicsPipelineStateDesc.SampleDesc.Count = 1;
 	graphicsPipelineStateDesc.SampleMask = D3D12_DEFAULT_SAMPLE_MASK;

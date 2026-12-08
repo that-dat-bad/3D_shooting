@@ -34,7 +34,7 @@ void GpuExplosionEmitter::EmitMultiStage(
 		if (PointLight* pLight = Object3dCommon::GetInstance()->GetPointLightData()) {
 			pLight->position = position;
 			pLight->color = { 1.0f, 0.58f, 0.18f, 1.0f };
-			pLight->intensity = isMassive ? 420.0f : 280.0f;
+			pLight->intensity = isMassive ? 45.0f : 26.0f;
 			pLight->radius = 480.0f * s;
 			pLight->decay = 2.2f;
 		}

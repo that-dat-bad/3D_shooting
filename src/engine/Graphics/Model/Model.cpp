@@ -28,6 +28,18 @@
 //--補助関数群--
 
 
+	// X軸反転(-x)空間と互換にするための行列共役 (S * M * S, S = diag(-1, 1, 1, 1))
+	Matrix4x4 ConjugateMatrixX(const Matrix4x4& m) {
+		Matrix4x4 r = m;
+		r.m[0][1] = -r.m[0][1];
+		r.m[0][2] = -r.m[0][2];
+		r.m[0][3] = -r.m[0][3];
+		r.m[1][0] = -r.m[1][0];
+		r.m[2][0] = -r.m[2][0];
+		r.m[3][0] = -r.m[3][0];
+		return r;
+	}
+
 // 時間に合わせて「移動」を計算する
 Vector3 CalculateTranslate(const std::vector<Model::KeyframeVector3>& keys, float time) {
 	if (keys.empty()) { return { 0,0,0 }; }
@@ -174,11 +186,30 @@ void Model::InitializeFromModelData(ModelCommon* modelCommon, ModelData modelDat
 		materialDatas_.push_back(matPtr);
 	}
 
-	//7.ボーン用のバッファ作成
-	boneResource_ = dxCommon->CreateBufferResource(sizeof(BoneMatrix));
-	boneResource_->Map(0, nullptr, reinterpret_cast<void**>(&boneData_));
-	for (int i = 0; i < 100; i++) {
-		boneData_->matrices[i] = Identity4x4();
+	//7.ボーン用のバッファ作成（ボーンを持つモデルのみフレーム×複数スロットで確保し、静的メッシュは共有単位バッファを使用）
+	if (!modelData_.bones.empty()) {
+		const size_t totalBytes = kBoneCbStride * kMaxBoneSlotsPerFrame * DirectXCommon::kSwapChainBufferCount_;
+		boneResource_ = dxCommon->CreateBufferResource(totalBytes);
+		boneResource_->Map(0, nullptr, reinterpret_cast<void**>(&boneResourceMapped_));
+		const uint32_t totalSlots = kMaxBoneSlotsPerFrame * DirectXCommon::kSwapChainBufferCount_;
+		for (uint32_t s = 0; s < totalSlots; ++s) {
+			BoneMatrix* slotPtr = reinterpret_cast<BoneMatrix*>(boneResourceMapped_ + static_cast<size_t>(s) * kBoneCbStride);
+			for (int i = 0; i < 100; ++i) {
+				slotPtr->matrices[i] = Identity4x4();
+			}
+		}
+		boneData_ = reinterpret_cast<BoneMatrix*>(boneResourceMapped_);
+		activeBoneGpuAddress_ = boneResource_->GetGPUVirtualAddress();
+		lastBoneFrameIndex_ = 0xFFFFFFFFu;
+		currentBoneSlotInFrame_ = 0;
+		skinnedVertexState_ = D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
+		skinningDirty_ = true;
+	} else {
+		boneResource_.Reset();
+		boneResourceMapped_ = nullptr;
+		boneData_ = nullptr;
+		activeBoneGpuAddress_ = 0;
+		skinningDirty_ = false;
 	}
 
 }
@@ -321,37 +352,79 @@ namespace {
 	}
 }
 
+void Model::DispatchSkinning(ID3D12GraphicsCommandList* commandList) {
+	if (!commandList || modelData_.vertices.empty() || modelData_.bones.empty() || !skinnedVertexBuffer_ || !skinningDirty_) {
+		return;
+	}
+
+	SrvManager* srvManager = modelCommon_->GetSrvManager();
+	DirectXCommon* dxCommon = modelCommon_->GetDirectXCommon();
+	if (!srvManager || !dxCommon) {
+		return;
+	}
+
+	if (skinnedVertexState_ != D3D12_RESOURCE_STATE_UNORDERED_ACCESS) {
+		D3D12_RESOURCE_BARRIER barrier{};
+		barrier.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+		barrier.Flags = D3D12_RESOURCE_BARRIER_FLAG_NONE;
+		barrier.Transition.pResource = skinnedVertexBuffer_.Get();
+		barrier.Transition.StateBefore = skinnedVertexState_;
+		barrier.Transition.StateAfter = D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
+		barrier.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
+		commandList->ResourceBarrier(1, &barrier);
+		skinnedVertexState_ = D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
+	}
+
+	const D3D12_GPU_VIRTUAL_ADDRESS boneAddress = (activeBoneGpuAddress_ != 0)
+		? activeBoneGpuAddress_
+		: (boneResource_ ? boneResource_->GetGPUVirtualAddress() : modelCommon_->GetSharedIdentityBoneAddress());
+
+	commandList->SetPipelineState(modelCommon_->GetSkinningPipelineState());
+	commandList->SetComputeRootSignature(modelCommon_->GetSkinningRootSignature());
+
+	commandList->SetComputeRootConstantBufferView(0, skinningParamsResource_->GetGPUVirtualAddress());
+	commandList->SetComputeRootConstantBufferView(1, boneAddress);
+
+	srvManager->SetComputeRootDescriptorTable(2, rawVertexSrvIndex_);
+	srvManager->SetComputeRootDescriptorTable(3, skinnedVertexUavIndex_);
+
+	const UINT dispatchX = (static_cast<UINT>(modelData_.vertices.size()) + 127) / 128;
+	commandList->Dispatch(dispatchX, 1, 1);
+
+	dxCommon->UAVBarrier(skinnedVertexBuffer_.Get());
+
+	{
+		D3D12_RESOURCE_BARRIER barrier{};
+		barrier.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+		barrier.Flags = D3D12_RESOURCE_BARRIER_FLAG_NONE;
+		barrier.Transition.pResource = skinnedVertexBuffer_.Get();
+		barrier.Transition.StateBefore = D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
+		barrier.Transition.StateAfter = D3D12_RESOURCE_STATE_VERTEX_AND_CONSTANT_BUFFER;
+		barrier.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
+		commandList->ResourceBarrier(1, &barrier);
+		skinnedVertexState_ = D3D12_RESOURCE_STATE_VERTEX_AND_CONSTANT_BUFFER;
+	}
+
+	skinningDirty_ = false;
+}
+
 void Model::Draw() {
 	if (modelData_.vertices.empty()) { return; }
 
 	// コマンドリストの取得
 	ID3D12GraphicsCommandList* commandList = modelCommon_->GetDirectXCommon()->GetCommandList();
-	SrvManager* srvManager = modelCommon_->GetSrvManager();
 
-	D3D12_VERTEX_BUFFER_VIEW* vbView = &vertexBufferView_;
-
-	// ボーンが存在する場合、Compute Shader でスキニング計算を実行
-	if (!modelData_.bones.empty() && skinnedVertexBuffer_ && srvManager) {
-		commandList->SetPipelineState(modelCommon_->GetSkinningPipelineState());
-		commandList->SetComputeRootSignature(modelCommon_->GetSkinningRootSignature());
-
-		commandList->SetComputeRootConstantBufferView(0, skinningParamsResource_->GetGPUVirtualAddress());
-		commandList->SetComputeRootConstantBufferView(1, boneResource_->GetGPUVirtualAddress());
-
-		srvManager->SetComputeRootDescriptorTable(2, rawVertexSrvIndex_);
-		srvManager->SetComputeRootDescriptorTable(3, skinnedVertexUavIndex_);
-
-		UINT dispatchX = (static_cast<UINT>(modelData_.vertices.size()) + 127) / 128;
-		commandList->Dispatch(dispatchX, 1, 1);
-
-		modelCommon_->GetDirectXCommon()->UAVBarrier(skinnedVertexBuffer_.Get());
-		vbView = &skinnedVertexBufferView_;
-	}
+	D3D12_VERTEX_BUFFER_VIEW* vbView = (!modelData_.bones.empty() && skinnedVertexBuffer_)
+		? &skinnedVertexBufferView_
+		: &vertexBufferView_;
 
 	// 頂点バッファ・インデックスバッファ・ボーンバッファの設定
 	commandList->IASetVertexBuffers(0, 1, vbView);
 	commandList->IASetIndexBuffer(&indexBufferView_);
-	commandList->SetGraphicsRootConstantBufferView(7, boneResource_->GetGPUVirtualAddress());
+	const D3D12_GPU_VIRTUAL_ADDRESS boneAddress = (activeBoneGpuAddress_ != 0)
+		? activeBoneGpuAddress_
+		: (boneResource_ ? boneResource_->GetGPUVirtualAddress() : modelCommon_->GetSharedIdentityBoneAddress());
+	commandList->SetGraphicsRootConstantBufferView(7, boneAddress);
 
 	// ルートノード配下の全メッシュをマテリアル切り替えしながら描画
 	DrawNodeMeshesRecursive(modelData_.rootNode, commandList, materialResources_, modelData_.materials);
@@ -366,31 +439,18 @@ void Model::DrawNode(const std::string& nodeName) {
 void Model::DrawNodeRecursive(const Node& node, const std::string& targetName, bool isTargetFound) {
 	if (node.name == targetName) {
 		ID3D12GraphicsCommandList* commandList = modelCommon_->GetDirectXCommon()->GetCommandList();
-		SrvManager* srvManager = modelCommon_->GetSrvManager();
 
-		D3D12_VERTEX_BUFFER_VIEW* vbView = &vertexBufferView_;
-
-		if (!modelData_.bones.empty() && skinnedVertexBuffer_ && srvManager) {
-			commandList->SetPipelineState(modelCommon_->GetSkinningPipelineState());
-			commandList->SetComputeRootSignature(modelCommon_->GetSkinningRootSignature());
-
-			commandList->SetComputeRootConstantBufferView(0, skinningParamsResource_->GetGPUVirtualAddress());
-			commandList->SetComputeRootConstantBufferView(1, boneResource_->GetGPUVirtualAddress());
-
-			srvManager->SetComputeRootDescriptorTable(2, rawVertexSrvIndex_);
-			srvManager->SetComputeRootDescriptorTable(3, skinnedVertexUavIndex_);
-
-			UINT dispatchX = (static_cast<UINT>(modelData_.vertices.size()) + 127) / 128;
-			commandList->Dispatch(dispatchX, 1, 1);
-
-			modelCommon_->GetDirectXCommon()->UAVBarrier(skinnedVertexBuffer_.Get());
-			vbView = &skinnedVertexBufferView_;
-		}
+		D3D12_VERTEX_BUFFER_VIEW* vbView = (!modelData_.bones.empty() && skinnedVertexBuffer_)
+			? &skinnedVertexBufferView_
+			: &vertexBufferView_;
 
 		// 頂点バッファ・インデックスバッファ・ボーンバッファの設定
 		commandList->IASetVertexBuffers(0, 1, vbView);
 		commandList->IASetIndexBuffer(&indexBufferView_);
-		commandList->SetGraphicsRootConstantBufferView(7, boneResource_->GetGPUVirtualAddress());
+		const D3D12_GPU_VIRTUAL_ADDRESS boneAddress = (activeBoneGpuAddress_ != 0)
+			? activeBoneGpuAddress_
+			: (boneResource_ ? boneResource_->GetGPUVirtualAddress() : modelCommon_->GetSharedIdentityBoneAddress());
+		commandList->SetGraphicsRootConstantBufferView(7, boneAddress);
 
 		// ターゲットノード自身の全メッシュを描画
 		for (const auto& mesh : node.meshes) {
@@ -427,11 +487,13 @@ Model::ModelData Model::LoadModelFile(const std::string& directoryPath, const st
 
 		aiMatrix4x4 aiLocalMatrix = node->mTransformation;
 		aiLocalMatrix.Transpose();
+		Matrix4x4 rawLocal{};
 		for (int i = 0; i < 4; ++i) {
 			for (int j = 0; j < 4; ++j) {
-				resultNode.localMatrix.m[i][j] = aiLocalMatrix[i][j];
+				rawLocal.m[i][j] = aiLocalMatrix[i][j];
 			}
 		}
+		resultNode.localMatrix = ConjugateMatrixX(rawLocal);
 
 		// 行列の掛け合わせの順序は
 		aiMatrix4x4 globalTransform = node->mTransformation * parentTransform;
@@ -457,12 +519,13 @@ Model::ModelData Model::LoadModelFile(const std::string& directoryPath, const st
 						ModelData::BoneData boneData;
 						boneData.name = boneName;
 						aiMatrix4x4 m = ai_bone->mOffsetMatrix;
-						boneData.inverseBindPoseMatrix = {
+						Matrix4x4 rawInvBind = {
 							m.a1, m.b1, m.c1, m.d1,
 							m.a2, m.b2, m.c2, m.d2,
 							m.a3, m.b3, m.c3, m.d3,
 							m.a4, m.b4, m.c4, m.d4
 						};
+						boneData.inverseBindPoseMatrix = ConjugateMatrixX(rawInvBind);
 						modelData.bones.push_back(boneData);
 					} else {
 						myBoneIndex = modelData.boneIndexMap[boneName];
@@ -489,9 +552,12 @@ Model::ModelData Model::LoadModelFile(const std::string& directoryPath, const st
 
 				if (hasNormals) {
 					aiVector3D normal = mesh->mNormals[vertexIndex];
-					aiMatrix3x3 normalMatrix = aiMatrix3x3(globalTransform);
-					normal.Normalize();
-					vertex.normal = { normal.x, normal.y, normal.z };
+					if (normal.SquareLength() > 1e-8f) {
+						normal.Normalize();
+						vertex.normal = { normal.x, normal.y, normal.z };
+					} else {
+						vertex.normal = { 0.0f, 1.0f, 0.0f };
+					}
 				} else {
 					vertex.normal = { 0.0f, 1.0f, 0.0f };
 				}
@@ -514,10 +580,27 @@ Model::ModelData Model::LoadModelFile(const std::string& directoryPath, const st
 				vertex.indices[3] = 0;
 
 				auto& weights = vertexWeightMap[vertexIndex];
-				for (size_t w = 0; w < weights.size(); ++w) {
-					if (w >= 4) { break; }
-
-					if (w == 0) { vertex.weight.x = weights[w].second; vertex.indices[0] = weights[w].first; } else if (w == 1) { vertex.weight.y = weights[w].second; vertex.indices[1] = weights[w].first; } else if (w == 2) { vertex.weight.z = weights[w].second; vertex.indices[2] = weights[w].first; } else if (w == 3) { vertex.weight.w = weights[w].second; vertex.indices[3] = weights[w].first; }
+				if (!weights.empty()) {
+					if (weights.size() > 4) {
+						std::sort(weights.begin(), weights.end(), [](const auto& a, const auto& b) {
+							return a.second > b.second;
+						});
+						weights.resize(4);
+					}
+					float totalWeight = 0.0f;
+					for (const auto& wPair : weights) {
+						totalWeight += wPair.second;
+					}
+					if (totalWeight > 1e-6f) {
+						vertex.weight = { 0.0f, 0.0f, 0.0f, 0.0f };
+						for (size_t w = 0; w < weights.size(); ++w) {
+							const float normW = weights[w].second / totalWeight;
+							if (w == 0) { vertex.weight.x = normW; vertex.indices[0] = weights[w].first; }
+							else if (w == 1) { vertex.weight.y = normW; vertex.indices[1] = weights[w].first; }
+							else if (w == 2) { vertex.weight.z = normW; vertex.indices[2] = weights[w].first; }
+							else if (w == 3) { vertex.weight.w = normW; vertex.indices[3] = weights[w].first; }
+						}
+					}
 				}
 				// =================================================================
 
@@ -1038,7 +1121,7 @@ Model::Animation Model::LoadAnimationFile(const std::string& directoryPath, cons
 			aiVectorKey& key = nodeAnim->mPositionKeys[keyframeIndex];
 			KeyframeVector3 keyframe;
 			keyframe.time = float(key.mTime) / ticksPerSecond;
-			keyframe.value = { float(key.mValue.x), float(key.mValue.y), float(key.mValue.z) };
+			keyframe.value = { -float(key.mValue.x), float(key.mValue.y), float(key.mValue.z) };
 			nodeAnimation.translate.push_back(keyframe);
 		}
 
@@ -1046,7 +1129,7 @@ Model::Animation Model::LoadAnimationFile(const std::string& directoryPath, cons
 			aiQuatKey& key = nodeAnim->mRotationKeys[keyframeIndex];
 			KeyframeQuaternion keyframe;
 			keyframe.time = float(key.mTime) / ticksPerSecond;
-			keyframe.value = { float(key.mValue.x), float(key.mValue.y), float(key.mValue.z), float(key.mValue.w) };
+			keyframe.value = { float(key.mValue.x), -float(key.mValue.y), -float(key.mValue.z), float(key.mValue.w) };
 			nodeAnimation.rotate.push_back(keyframe);
 		}
 
@@ -1087,6 +1170,85 @@ void Model::PlayAnimation(Animation* animation) {
 	animationTime_ = 0.0f;
 }
 
+Model::BoneMatrix* Model::AcquireBoneMatrixSlot(D3D12_GPU_VIRTUAL_ADDRESS* outGpuAddress) {
+	if (!boneResource_ || !boneResourceMapped_ || !modelCommon_ || !modelCommon_->GetDirectXCommon()) {
+		if (outGpuAddress) { *outGpuAddress = 0; }
+		return boneData_;
+	}
+
+	const uint32_t frameIdx = modelCommon_->GetDirectXCommon()->GetCurrentFrameIndex() % DirectXCommon::kSwapChainBufferCount_;
+	if (frameIdx != lastBoneFrameIndex_) {
+		lastBoneFrameIndex_ = frameIdx;
+		currentBoneSlotInFrame_ = 0;
+	}
+
+	const uint32_t slotInFrame = currentBoneSlotInFrame_ % kMaxBoneSlotsPerFrame;
+	currentBoneSlotInFrame_++;
+
+	const uint32_t globalSlot = frameIdx * kMaxBoneSlotsPerFrame + slotInFrame;
+	const size_t byteOffset = static_cast<size_t>(globalSlot) * kBoneCbStride;
+	if (outGpuAddress) {
+		*outGpuAddress = boneResource_->GetGPUVirtualAddress() + byteOffset;
+	}
+	return reinterpret_cast<BoneMatrix*>(boneResourceMapped_ + byteOffset);
+}
+
+void Model::SetBoneLocalRotation(const std::string& boneName, const Quaternion& deltaRot) {
+	auto& ov = boneOverrides_[boneName];
+	ov.rotate = deltaRot;
+}
+
+void Model::SetBoneLocalTransform(const std::string& boneName, const Vector3& deltaTranslate, const Quaternion& deltaRot, const Vector3& deltaScale) {
+	auto& ov = boneOverrides_[boneName];
+	ov.translate = deltaTranslate;
+	ov.rotate = deltaRot;
+	ov.scale = deltaScale;
+}
+
+void Model::ClearBoneOverrides() {
+	boneOverrides_.clear();
+}
+
+void Model::UpdateBoneMatrices() {
+	if (modelData_.bones.empty() || !boneResource_) {
+		return;
+	}
+
+	D3D12_GPU_VIRTUAL_ADDRESS slotGpuAddr = 0;
+	BoneMatrix* targetBoneMatrix = AcquireBoneMatrixSlot(&slotGpuAddr);
+	if (!targetBoneMatrix) {
+		return;
+	}
+
+	UpdateBoneHierarchyRecursive(modelData_.rootNode, Identity4x4(), targetBoneMatrix);
+	activeBoneGpuAddress_ = slotGpuAddr;
+	skinningDirty_ = true;
+}
+
+void Model::UpdateBoneHierarchyRecursive(const Node& node, const Matrix4x4& parentMatrix, BoneMatrix* targetBoneMatrix) {
+	Matrix4x4 localMatrix = node.localMatrix;
+	auto it = boneOverrides_.find(node.name);
+	if (it != boneOverrides_.end()) {
+		const BoneLocalOverride& ov = it->second;
+		const Matrix4x4 deltaGlTF = MakeAffineMatrix(ov.scale, ov.rotate, ov.translate);
+		const Matrix4x4 deltaXFlipped = ConjugateMatrixX(deltaGlTF);
+		localMatrix = deltaXFlipped * node.localMatrix;
+	}
+
+	const Matrix4x4 globalMatrix = localMatrix * parentMatrix;
+	auto boneIt = modelData_.boneIndexMap.find(node.name);
+	if (targetBoneMatrix && boneIt != modelData_.boneIndexMap.end()) {
+		const uint32_t index = boneIt->second;
+		if (index < 100) {
+			targetBoneMatrix->matrices[index] = modelData_.bones[index].inverseBindPoseMatrix * globalMatrix;
+		}
+	}
+
+	for (const auto& child : node.children) {
+		UpdateBoneHierarchyRecursive(child, globalMatrix, targetBoneMatrix);
+	}
+}
+
 void Model::Update(float deltaTime) {
 	if (!playingAnimation_) { return; }
 
@@ -1095,11 +1257,21 @@ void Model::Update(float deltaTime) {
 	// ループ再生：再生時間がアニメーションの長さを超えたら最初に戻る
 	animationTime_ = std::fmod(animationTime_, playingAnimation_->duration);
 
+	D3D12_GPU_VIRTUAL_ADDRESS slotGpuAddr = 0;
+	BoneMatrix* targetBoneMatrix = AcquireBoneMatrixSlot(&slotGpuAddr);
 	// 全ボーンの行列計算
-	UpdateNodeAnimation(modelData_.rootNode, Identity4x4());
+	UpdateNodeAnimation(modelData_.rootNode, Identity4x4(), targetBoneMatrix);
+	if (slotGpuAddr != 0) {
+		activeBoneGpuAddress_ = slotGpuAddr;
+		skinningDirty_ = true;
+	}
 }
 
 void Model::UpdateNodeAnimation(const Node& node, const Matrix4x4& parentMatrix) {
+	UpdateNodeAnimation(node, parentMatrix, boneData_);
+}
+
+void Model::UpdateNodeAnimation(const Node& node, const Matrix4x4& parentMatrix, BoneMatrix* targetBoneMatrix) {
 	Matrix4x4 localMatrix = node.localMatrix;
 
 	// もしアニメーションデータが存在するなら、時間に合わせて計算する
@@ -1117,14 +1289,16 @@ void Model::UpdateNodeAnimation(const Node& node, const Matrix4x4& parentMatrix)
 	Matrix4x4 globalMatrix = localMatrix * parentMatrix;
 
 	// ボーンの行列を書き込む
-	if (modelData_.boneIndexMap.contains(node.name)) {
+	if (targetBoneMatrix && modelData_.boneIndexMap.contains(node.name)) {
 		uint32_t index = modelData_.boneIndexMap[node.name];
-		boneData_->matrices[index] = modelData_.bones[index].inverseBindPoseMatrix * globalMatrix;
+		if (index < 100) {
+			targetBoneMatrix->matrices[index] = modelData_.bones[index].inverseBindPoseMatrix * globalMatrix;
+		}
 	}
 
 	// 子供たちへ再帰
 	for (const auto& child : node.children) {
-		UpdateNodeAnimation(child, globalMatrix);
+		UpdateNodeAnimation(child, globalMatrix, targetBoneMatrix);
 	}
 }
 

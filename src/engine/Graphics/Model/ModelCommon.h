@@ -27,14 +27,17 @@ public:
 
 	ID3D12RootSignature* GetSkinningRootSignature() const { return skinningRootSignature_.Get(); }
 	ID3D12PipelineState* GetSkinningPipelineState() const { return skinningPipelineState_.Get(); }
+	D3D12_GPU_VIRTUAL_ADDRESS GetSharedIdentityBoneAddress() const;
 
 private:
 	DirectXCommon* dxCommon_ = nullptr;
 	SrvManager* srvManager_ = nullptr;
 	Microsoft::WRL::ComPtr<ID3D12RootSignature> skinningRootSignature_;
 	Microsoft::WRL::ComPtr<ID3D12PipelineState> skinningPipelineState_;
+	Microsoft::WRL::ComPtr<ID3D12Resource> sharedIdentityBoneResource_;
 
 	void CreateSkinningPipeline();
+	void CreateSharedIdentityBoneResource();
 };
 
 

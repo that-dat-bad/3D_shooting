@@ -123,8 +123,8 @@ void StageScene::InitializeAssets() {
 
 	// 1つのモデルファイルからノード名に基づいて自動セットアップ
 	aircraftVisualModel_.SetupFromSingleModel(generalConfig.modelPath);
-	aircraftVisualModel_.SetupCanopyMaterial();
 	aircraftVisualModel_.SetMaterialProperties(48.0f, 1.15f, 0.45f);
+	aircraftVisualModel_.SetupCanopyMaterial();
 
 	if (!aircraftVisualModel_.IsPartVisible(DamagePart::Fuse)) {
 		std::vector<DamagePart> parts = {
@@ -167,7 +167,7 @@ void StageScene::InitializeAssets() {
 
 	// ライティング設定
 	environmentManager_.Initialize();
-	Object3dCommon::GetInstance()->SetLightType(1);
+	Object3dCommon::GetInstance()->SetLightType(1 | 2);
 	Object3dCommon::GetInstance()->SetShadingModel(1);
 	Object3dCommon::GetInstance()->SetSpecularModel(2);
 
@@ -207,7 +207,7 @@ void StageScene::InitializeAssets() {
 
 	// 地形チャンクマネージャー初期化
 	terrainChunkManager_ = TerrainChunkManager::GetInstance();
-	terrainChunkManager_->Initialize(Object3dCommon::GetInstance(), CameraManager::GetInstance()->GetActiveCamera(), "Resources/terrains/demo2/chunks_info.json");
+	terrainChunkManager_->Initialize(Object3dCommon::GetInstance(), CameraManager::GetInstance()->GetActiveCamera(), "Resources/terrains/demo2/chunks.terrain");
 
 	// 初回のみテクスチャアップロードを確定
 	DirectXCommon::GetInstance()->FlushTextureUploads();
@@ -382,9 +382,12 @@ void StageScene::ResetGameplayState() {
 		enableEnemies_ ? mission.groundEnemies : kEmptyGroundEnemies
 	);
 
-	// エフェクトマネージャー初期化＆残存破片・GPUパーティクルのリセット
+	// エフェクトマネージャー初期化＆残存破片・CPU/GPUパーティクルのリセット
 	EffectManager::GetInstance()->Initialize();
 	DebrisManager::GetInstance()->Clear();
+	if (ParticleManager* pm = ParticleManager::GetInstance()) {
+		pm->ClearAllParticles();
+	}
 	if (GPUParticleManager* gpu = GPUParticleManager::GetInstance(); gpu && gpu->IsInitialized()) {
 		gpu->ClearAllParticles();
 		gpu->ClearWakeFields();
@@ -413,6 +416,9 @@ void StageScene::ResetGameplayState() {
 	});
 
 	// ゲーム状態リセット
+	if (PointLight* pLight = Object3dCommon::GetInstance()->GetPointLightData()) {
+		pLight->intensity = 0.0f;
+	}
 	isMissionCleared_ = false;
 	isMissionFailed_ = false;
 	isGameOver_ = false;
@@ -508,6 +514,7 @@ void StageScene::ResetGameplayState() {
 	endSeqTimer_ = 0.0f;
 
 	GameResult::GetInstance().flightTrajectory.clear();
+	GameResult::GetInstance().unitTrajectories.clear();
 	if (terrainChunkManager_) {
 		GameResult::GetInstance().terrainPath = terrainChunkManager_->GetActiveTerrainPath();
 	}
@@ -664,54 +671,26 @@ void StageScene::Update() {
 }
 
 void StageScene::Draw() {
+	Camera* cam = CameraManager::GetInstance()->GetActiveCamera();
+
+	// ============================================================
+	// 1. 背景パス（無限遠: スカイボックス・太陽）
+	// ============================================================
 	if (skybox_) {
 		SkyboxCommon::GetInstance()->SetupCommonState();
 		skybox_->Draw();
 	}
 
 	// 太陽の見た目を無限遠に描画
-	environmentManager_.Draw(CameraManager::GetInstance()->GetActiveCamera());
+	environmentManager_.Draw(cam);
 
-	// 3Dオブジェクト描画
+	// ============================================================
+	// 2. 不透明ジオメトリパス（深度バッファ書き込み: 地形・機体・破片・搭載ミサイル・敵）
+	// ============================================================
 	Object3dCommon::GetInstance()->SetupCommonState();
-	Object3dCommon::GetInstance()->SetLightType(1); // 自機・通常3Dモデル描画時は平行光源を保証
+	Object3dCommon::GetInstance()->SetLightType(1 | 2); // 平行光源＋動的PointLightを有効化
 
-	// 部位破壊対応ビジュアルモデルの描画
-	if (!combatBootSequence_.IsFinished() && !combatBootSequence_.IsQuickMode()) {
-		float timer = combatBootSequence_.GetTimer();
-
-		if (timer < 2.00f) {
-			// 1. 【作戦ブリーフィングフェーズ】起動開始前は待機
-		} else if (timer < 4.50f) {
-			// 2. スキャン波形マテリアライズフェーズ
-			float scanProg = std::clamp((timer - 2.00f) / 2.50f, 0.0f, 1.0f);
-
-			combatBootSequence_.BeginAircraftScanDraw(aircraftVisualModel_, scanProg);
-			aircraftVisualModel_.Draw();
-			combatBootSequence_.EndAircraftScanDraw(aircraftVisualModel_);
-		} else {
-			// 3. 【起動完了・完全実体装甲フェーズ】
-			aircraftVisualModel_.Draw();
-		}
-	} else {
-		// 通常戦闘時およびクイックリトライ時
-		aircraftVisualModel_.Draw();
-	}
-
-	// 自機アフターバーナーの描画
-	if (afterburner_ && !isGameOver_ && (combatBootSequence_.IsFinished() || sortieIntroTimer_ >= 4.50f)) {
-		Matrix4x4 baseRotate = MakeAffineMatrix(Vector3{ 1.0f, 1.0f, 1.0f }, Vector3{ 0.0f, 3.14159265f, 0.0f }, Vector3{ 0.0f, 0.0f, 0.0f });
-		Matrix4x4 visualWorld = Multiply(baseRotate, flightModel_.GetWorldMatrix());
-		afterburner_->Draw(visualWorld, CameraManager::GetInstance()->GetActiveCamera());
-	}
-
-	DebrisManager::GetInstance()->Draw();
-
-	// 敵描画
-	Camera* cam = CameraManager::GetInstance()->GetActiveCamera();
-	enemyManager_.Draw(cam);
-
-	// 地面描画
+	// 地形・地面描画（アフターバーナー等の加算/半透明エフェクトより先に深度を書き込む）
 	if (!isFreeFlightMode_ && terrainChunkManager_ && terrainChunkManager_->IsLoaded()) {
 		// 自機の地面投影シャドウ情報を SpotLight 経由で地形シェーダーへ渡す
 		SpotLight* shadowLight = Object3dCommon::GetInstance()->GetSpotLightData();
@@ -742,14 +721,39 @@ void StageScene::Draw() {
 			shadowLight->cosAngle = 0.0f;
 			shadowLight->cosFalloffStart = 0.0f;
 		}
-		Object3dCommon::GetInstance()->SetLightType(1);
+		Object3dCommon::GetInstance()->SetLightType(1 | 2);
 	} else {
 		DrawGround();
 	}
 
-	// 目標リング・弾丸・ミサイル描画
-	DrawMissionReachAreaRings(cam);
+	Object3dCommon::GetInstance()->SetupCommonState();
+	Object3dCommon::GetInstance()->SetLightType(1 | 2);
 
+	// 部位破壊対応ビジュアルモデルの描画
+	if (!combatBootSequence_.IsFinished() && !combatBootSequence_.IsQuickMode()) {
+		float timer = combatBootSequence_.GetTimer();
+
+		if (timer < 2.00f) {
+			// 1. 【作戦ブリーフィングフェーズ】起動開始前は待機
+		} else if (timer < 4.50f) {
+			// 2. スキャン波形マテリアライズフェーズ
+			float scanProg = std::clamp((timer - 2.00f) / 2.50f, 0.0f, 1.0f);
+
+			combatBootSequence_.BeginAircraftScanDraw(aircraftVisualModel_, scanProg);
+			aircraftVisualModel_.Draw();
+			combatBootSequence_.EndAircraftScanDraw(aircraftVisualModel_);
+		} else {
+			// 3. 【起動完了・完全実体装甲フェーズ】
+			aircraftVisualModel_.Draw();
+		}
+	} else {
+		// 通常戦闘時およびクイックリトライ時
+		aircraftVisualModel_.Draw();
+	}
+
+	DebrisManager::GetInstance()->Draw();
+
+	// 翼下パイロン搭載ミサイルの描画（不透明メッシュ）
 	const MissileLauncher* missileLauncher = player_.GetMissileLauncher();
 	if (missileLauncher && !isGameOver_ && (combatBootSequence_.IsFinished() || sortieIntroTimer_ >= 4.50f)) {
 		const Vector3 acPos = flightModel_.GetPosition();
@@ -770,6 +774,26 @@ void StageScene::Draw() {
 		}
 	}
 
+	// 敵機・地上目標の不透明描画
+	Object3dCommon::GetInstance()->SetupCommonState();
+	Object3dCommon::GetInstance()->SetLightType(1 | 2);
+	enemyManager_.Draw(cam);
+
+	// ============================================================
+	// 3. 半透明・加算エフェクトパス（DepthTest=ON, DepthWrite=OFF）
+	// ============================================================
+	// 自機アフターバーナーの描画
+	if (afterburner_ && !isGameOver_ && (combatBootSequence_.IsFinished() || sortieIntroTimer_ >= 4.50f)) {
+		Matrix4x4 baseRotate = MakeAffineMatrix(Vector3{ 1.0f, 1.0f, 1.0f }, Vector3{ 0.0f, 3.14159265f, 0.0f }, Vector3{ 0.0f, 0.0f, 0.0f });
+		Matrix4x4 visualWorld = Multiply(baseRotate, flightModel_.GetWorldMatrix());
+		afterburner_->Draw(visualWorld, cam);
+	}
+
+	// 僚機アフターバーナー・ドローンリング・監視塔ビーコン等の加算エフェクト描画
+	enemyManager_.DrawEffects(cam);
+
+	// 目標リング・弾丸・ミサイル描画
+	DrawMissionReachAreaRings(cam);
 	bulletManager_.Draw(cam);
 	missileManager_.Draw(cam);
 
@@ -829,6 +853,9 @@ void StageScene::DrawUI() {
 void StageScene::Finalize() {
 	GameSound::GetInstance()->StopAllLoops();
 	EffectManager::GetInstance()->SetDestroyEffectHook(nullptr);
+	if (ParticleManager* pm = ParticleManager::GetInstance()) {
+		pm->ClearAllParticles();
+	}
 	if (GPUParticleManager* gpu = GPUParticleManager::GetInstance(); gpu && gpu->IsInitialized()) {
 		gpu->ClearAllParticles();
 		gpu->ClearWakeFields();

@@ -1,13 +1,13 @@
 {
   "isTwinEngine": false,
-  "singleNozzleOffset": [0, 0.011, 7.6],
+  "singleNozzleOffset": [0, 0, 5.68],
   "leftNozzleOffset": [-0.407, 0.011, 7.6],
   "rightNozzleOffset": [0.396, 0.011, 7.6],
-  "baseFlameLength": 4.67,
-  "baseFlameRadius": 0.467,
-  "shockDiamondCount": 5,
+  "baseFlameLength": 6.56,
+  "baseFlameRadius": 0.252,
+  "shockDiamondCount": 10,
   "baseFlameColor": [0.769608, 0.199947, 0.199947],
   "coreColor": [0.916667, 0.0763889, 0.0763889],
   "nozzleRotation": [0, 0, 0],
-  "currentIntensity": 0.4475
+  "currentIntensity": 0
 }

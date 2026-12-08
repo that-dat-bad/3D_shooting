@@ -1,7 +1,39 @@
 #include "TextRenderer.h"
 #include "FontManager.h"
+#include "../Sprite/SpriteCommon.h"
 #include "../../Game/System/BenchmarkConfig.h"
 #include <chrono>
+#include <cmath>
+
+namespace {
+char32_t DecodeNextUtf8(const std::string& text, size_t& i) {
+    unsigned char c = static_cast<unsigned char>(text[i]);
+    if (c <= 0x7F) {
+        i += 1;
+        return static_cast<char32_t>(c);
+    }
+    if ((c & 0xE0) == 0xC0) {
+        if (i + 1 >= text.length()) { i = text.length(); return 0; }
+        char32_t cp = ((c & 0x1F) << 6) | (static_cast<unsigned char>(text[i + 1]) & 0x3F);
+        i += 2;
+        return cp;
+    }
+    if ((c & 0xF0) == 0xE0) {
+        if (i + 2 >= text.length()) { i = text.length(); return 0; }
+        char32_t cp = ((c & 0x0F) << 12) | ((static_cast<unsigned char>(text[i + 1]) & 0x3F) << 6) | (static_cast<unsigned char>(text[i + 2]) & 0x3F);
+        i += 3;
+        return cp;
+    }
+    if ((c & 0xF8) == 0xF0) {
+        if (i + 3 >= text.length()) { i = text.length(); return 0; }
+        char32_t cp = ((c & 0x07) << 18) | ((static_cast<unsigned char>(text[i + 1]) & 0x3F) << 12) | ((static_cast<unsigned char>(text[i + 2]) & 0x3F) << 6) | (static_cast<unsigned char>(text[i + 3]) & 0x3F);
+        i += 4;
+        return cp;
+    }
+    i += 1;
+    return 0;
+}
+} // namespace
 
 TextRenderer* TextRenderer::GetInstance() {
     static TextRenderer instance;
@@ -53,110 +85,90 @@ Sprite* TextRenderer::GetNextSprite() {
 }
 
 Vector2 TextRenderer::CalculateTextSize(const std::string& fontName, const std::string& text, float size) {
-    const CharacterInfo* info = FontManager::GetInstance()->GetCharacterInfo(fontName);
+    if (size <= 0.0f) { return {0.0f, 0.0f}; }
+
+    FontManager* fontManager = FontManager::GetInstance();
+    CharacterInfo* info = fontManager->GetFont(fontName);
     if (!info) { return {0.0f, 0.0f}; }
 
-    float scale = size / info->size;
+    const float bucketSize = FontManager::QuantizeFontSize(size);
+    const float glyphScale = size / bucketSize;
+    const float vScale = (info->size > 0.0f) ? (size / info->size) : 1.0f;
     float totalWidth = 0.0f;
 
     for (size_t i = 0; i < text.length(); ) {
-        char32_t codepoint = 0;
-        unsigned char c = text[i];
-        if (c <= 0x7F) {
-            codepoint = c; i += 1;
-        } else if ((c & 0xE0) == 0xC0) {
-            if (i + 1 >= text.length()) break;
-            codepoint = ((c & 0x1F) << 6) | (text[i+1] & 0x3F); i += 2;
-        } else if ((c & 0xF0) == 0xE0) {
-            if (i + 2 >= text.length()) break;
-            codepoint = ((c & 0x0F) << 12) | ((text[i+1] & 0x3F) << 6) | (text[i+2] & 0x3F); i += 3;
-        } else if ((c & 0xF8) == 0xF0) {
-            if (i + 3 >= text.length()) break;
-            codepoint = ((c & 0x07) << 18) | ((text[i+1] & 0x3F) << 12) | ((text[i+2] & 0x3F) << 6) | (text[i+3] & 0x3F); i += 4;
-        } else {
-            i += 1; continue;
-        }
+        char32_t codepoint = DecodeNextUtf8(text, i);
+        if (codepoint == 0) { continue; }
 
-        auto it = info->glyphs.find(codepoint);
-        if (it != info->glyphs.end()) {
-            totalWidth += it->second.xadvance * scale;
+        const GlyphInfo* glyph = fontManager->GetOrCreateGlyph(info, codepoint, bucketSize);
+        if (glyph && !glyph->isMissing) {
+            totalWidth += glyph->xadvance * glyphScale;
         } else {
             totalWidth += (codepoint > 0x7F) ? size : (size * 0.5f);
         }
     }
-    float fontHeight = (info->ascent - info->descent) * scale;
+    float fontHeight = (info->ascent - info->descent) * vScale;
     if (fontHeight <= 0.0f) { fontHeight = size; }
     return {totalWidth, fontHeight};
 }
 
 void TextRenderer::Print(const std::string& fontName, const std::string& text, float x, float y, float size, const Vector4& color, const Vector2& anchorPoint) {
-    const CharacterInfo* info = FontManager::GetInstance()->GetCharacterInfo(fontName);
+    if (size <= 0.001f || text.empty()) { return; }
+
+    FontManager* fontManager = FontManager::GetInstance();
+    CharacterInfo* info = fontManager->GetFont(fontName);
     if (!info) { return; }
 
-    float scale = size / info->size;
-    
-    // anchorPoint.x が 0.0fの場合はテキスト幅の事前計算をスキップして高速化
+    const float bucketSize = FontManager::QuantizeFontSize(size);
+    const float glyphScale = size / bucketSize;
+    const float vScale = (info->size > 0.0f) ? (size / info->size) : 1.0f;
+
+    // anchorPoint.x が 0.0f の場合はテキスト幅の事前計算をスキップして高速化
     float startX = x;
     if (std::abs(anchorPoint.x) > 0.0001f) {
         Vector2 textSize = CalculateTextSize(fontName, text, size);
         startX = x - textSize.x * anchorPoint.x;
     }
-    
+
     // アンカーに応じたベースライン位置の計算
-    float scaledAscent = info->ascent * scale;
-    float scaledDescent = info->descent * scale;
+    float scaledAscent = info->ascent * vScale;
+    float scaledDescent = info->descent * vScale;
     float startY = y + scaledAscent * (1.0f - anchorPoint.y) + scaledDescent * anchorPoint.y;
 
     for (size_t i = 0; i < text.length(); ) {
-        char32_t codepoint = 0;
-        unsigned char c = text[i];
-        if (c <= 0x7F) {
-            codepoint = c;
-            i += 1;
-        } else if ((c & 0xE0) == 0xC0) {
-            if (i + 1 >= text.length()) { break; }
-            codepoint = ((c & 0x1F) << 6) | (text[i+1] & 0x3F);
-            i += 2;
-        } else if ((c & 0xF0) == 0xE0) {
-            if (i + 2 >= text.length()) { break; }
-            codepoint = ((c & 0x0F) << 12) | ((text[i+1] & 0x3F) << 6) | (text[i+2] & 0x3F);
-            i += 3;
-        } else if ((c & 0xF8) == 0xF0) {
-            if (i + 3 >= text.length()) { break; }
-            codepoint = ((c & 0x07) << 18) | ((text[i+1] & 0x3F) << 12) | ((text[i+2] & 0x3F) << 6) | (text[i+3] & 0x3F);
-            i += 4;
-        } else {
-            i += 1;
-            continue;
-        }
+        char32_t codepoint = DecodeNextUtf8(text, i);
+        if (codepoint == 0) { continue; }
 
-        auto it = info->glyphs.find(codepoint);
-        if (it != info->glyphs.end()) {
-            const stbtt_packedchar* b = &it->second;
-            
-            // 四角形の生成
-            float xpos = std::round(startX + b->xoff * scale);
-            float ypos = std::round(startY + b->yoff * scale);
-            float width = std::round((b->x1 - b->x0) * scale);
-            float height = std::round((b->y1 - b->y0) * scale);
+        const GlyphInfo* glyph = fontManager->GetOrCreateGlyph(info, codepoint, bucketSize);
+        if (glyph && !glyph->isMissing) {
+            if (glyph->hasBitmap) {
+                const float glyphW = static_cast<float>(glyph->x1 - glyph->x0);
+                const float glyphH = static_cast<float>(glyph->y1 - glyph->y0);
 
-            Sprite* sprite = GetNextSprite();
-            sprite->SetTextureIndex(info->textureIndex);
-            
-            // テクスチャのピクセル座標指定
-            sprite->SetTextureLeftTop({(float)b->x0, (float)b->y0});
-            sprite->SetTextureSize({(float)(b->x1 - b->x0), (float)(b->y1 - b->y0)});
-            
-            // 描画サイズと位置
-            sprite->SetSize({width, height});
-            sprite->SetPosition({xpos, ypos});
-            sprite->SetAnchorPoint({0.0f, 0.0f}); // 左上基準
-            sprite->SetColor(color);
-            
-            sprite->Update();
+                const float xpos = std::round(startX + glyph->xoff * glyphScale);
+                const float ypos = std::round(startY + glyph->yoff * glyphScale);
+                const bool isNative = std::abs(glyphScale - 1.0f) < 0.001f;
+                const float width = isNative ? glyphW : (glyphW * glyphScale);
+                const float height = isNative ? glyphH : (glyphH * glyphScale);
+
+                Sprite* sprite = GetNextSprite();
+                sprite->SetTextureIndex(glyph->textureIndex);
+
+                // テクスチャのピクセル座標指定
+                sprite->SetTextureLeftTop({static_cast<float>(glyph->x0), static_cast<float>(glyph->y0)});
+                sprite->SetTextureSize({glyphW, glyphH});
+
+                // 描画サイズと位置
+                sprite->SetSize({width, height});
+                sprite->SetPosition({xpos, ypos});
+                sprite->SetAnchorPoint({0.0f, 0.0f}); // 左上基準
+                sprite->SetColor(color);
+
+                sprite->Update();
+            }
 
             // 次の文字へ進める
-            startX += b->xadvance * scale;
+            startX += glyph->xadvance * glyphScale;
         } else {
             // 未登録文字または特殊スペース時の文字送りフォールバック
             float adv = (codepoint > 0x7F) ? size : (size * 0.5f);
@@ -166,10 +178,15 @@ void TextRenderer::Print(const std::string& fontName, const std::string& text, f
 }
 
 void TextRenderer::Flush() {
-    for (uint32_t i = flushedSpriteCount_; i < usedSpriteCount_; ++i) {
-        spritePool_[i]->Draw();
+    if (flushedSpriteCount_ < usedSpriteCount_) {
+        if (spriteCommon_) {
+            FontManager::GetInstance()->FlushGlyphUploads(spriteCommon_->GetDirectXCommon());
+        }
+        for (uint32_t i = flushedSpriteCount_; i < usedSpriteCount_; ++i) {
+            spritePool_[i]->Draw();
+        }
+        flushedSpriteCount_ = usedSpriteCount_;
     }
-    flushedSpriteCount_ = usedSpriteCount_;
 }
 
 void TextRenderer::Draw() {

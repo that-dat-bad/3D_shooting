@@ -164,6 +164,9 @@ void Enemy::Initialize(
 	isDownedSpiral_ = false;
 	isCrashedFloor_ = false;
 	useVisualModel_ = false;
+	useVisualOrientation_ = false;
+	visualForward_ = { 0.0f, 0.0f, 1.0f };
+	visualUp_ = { 0.0f, 1.0f, 0.0f };
 	brokenPart_ = 0;
 	pendingBrokenPartLog_.clear();
 	playerFlightModel_ = playerFlightModel;
@@ -237,6 +240,9 @@ void Enemy::Initialize(
 
 		MyMath::Vector3 right{}, up{}, fwd{};
 		BuildAircraftBasis(specialForward_, specialRollRad_, right, up, fwd);
+		visualForward_ = fwd;
+		visualUp_ = up;
+		useVisualOrientation_ = true;
 		visualModel_.Update(BuildWorldMatrixFromBasis(right, up, fwd, specialPos_), 0.0f);
 		return;
 	}
@@ -253,6 +259,13 @@ void Enemy::Initialize(
 		droneRotorAngle_ = 0.0f;
 		flightModel_.SetPosition(specialPos_);
 		flightModel_.SetVelocity(specialVel_);
+		{
+			MyMath::Vector3 right{}, up{}, fwd{};
+			BuildAircraftBasis(specialVel_, 0.0f, right, up, fwd);
+			visualForward_ = fwd;
+			visualUp_ = up;
+			useVisualOrientation_ = true;
+		}
 
 		object3d_ = std::make_unique<Object3d>();
 		object3d_->Initialize(Object3dCommon::GetInstance());
@@ -320,6 +333,9 @@ void Enemy::Initialize(
 
 		MyMath::Vector3 right{}, up{}, fwd{};
 		BuildAircraftBasis(specialVel_, 0.0f, right, up, fwd);
+		visualForward_ = fwd;
+		visualUp_ = up;
+		useVisualOrientation_ = true;
 		visualModel_.Update(BuildWorldMatrixFromBasis(right, up, fwd, specialPos_), 0.0f);
 		return;
 	}
@@ -638,6 +654,9 @@ void Enemy::UpdateAllyWingman(float deltaTime) {
 	}
 	MyMath::Vector3 right{}, up{}, fwd{};
 	BuildAircraftBasis(specialForward_, specialRollRad_, right, up, fwd);
+	visualForward_ = fwd;
+	visualUp_ = up;
+	useVisualOrientation_ = true;
 	visualModel_.Update(BuildWorldMatrixFromBasis(right, up, fwd, specialPos_), dt);
 
 	if (afterburner_) {
@@ -741,6 +760,13 @@ void Enemy::UpdateCanyonDrone(float deltaTime) {
 
 	flightModel_.SetPosition(specialPos_);
 	flightModel_.SetVelocity(specialVel_);
+	{
+		MyMath::Vector3 right{}, up{}, fwd{};
+		BuildAircraftBasis(specialVel_, -specialVel_.x * 0.012f, right, up, fwd);
+		visualForward_ = fwd;
+		visualUp_ = up;
+		useVisualOrientation_ = true;
+	}
 
 	if (object3d_) {
 		Camera* cam = CameraManager::GetInstance()->GetActiveCamera();
@@ -814,6 +840,9 @@ void Enemy::UpdateCanyonWesternFighter(float deltaTime) {
 		}
 		MyMath::Vector3 right{}, up{}, fwd{};
 		BuildAircraftBasis(specialVel_, -specialVel_.x * 0.014f, right, up, fwd);
+		visualForward_ = fwd;
+		visualUp_ = up;
+		useVisualOrientation_ = true;
 		visualModel_.Update(BuildWorldMatrixFromBasis(right, up, fwd, specialPos_), dt);
 		return;
 	}
@@ -863,6 +892,9 @@ void Enemy::UpdateCanyonWesternFighter(float deltaTime) {
 	const float bankRoll = -std::clamp(specialVel_.x * 0.015f, -0.65f, 0.65f);
 	MyMath::Vector3 right{}, up{}, fwd{};
 	BuildAircraftBasis(specialVel_, bankRoll, right, up, fwd);
+	visualForward_ = fwd;
+	visualUp_ = up;
+	useVisualOrientation_ = true;
 
 	Camera* cam = CameraManager::GetInstance()->GetActiveCamera();
 	if (cam) {
@@ -897,6 +929,9 @@ void Enemy::UpdateDownedSpiral(float deltaTime) {
 	}
 	MyMath::Vector3 right{}, up{}, fwd{};
 	BuildAircraftBasis(specialVel_, spiralRoll, right, up, fwd);
+	visualForward_ = fwd;
+	visualUp_ = up;
+	useVisualOrientation_ = true;
 	visualModel_.Update(BuildWorldMatrixFromBasis(right, up, fwd, specialPos_), dt);
 
 	flightModel_.SetPosition(specialPos_);
@@ -1052,19 +1087,6 @@ void Enemy::Draw() {
 		Camera* cam = CameraManager::GetInstance()->GetActiveCamera();
 		visualModel_.SetCamera(cam);
 		visualModel_.Draw();
-		if (afterburner_ && cam) {
-			MyMath::Vector3 right{}, up{}, fwd{};
-			BuildAircraftBasis(specialForward_, specialRollRad_, right, up, fwd);
-			const MyMath::Matrix4x4 coraxWorld = BuildWorldMatrixFromBasis(right, up, fwd, specialPos_);
-			const MyMath::Matrix4x4 baseRotate = MyMath::MakeAffineMatrix(
-				MyMath::Vector3{ 1.0f, 1.0f, 1.0f },
-				MyMath::Vector3{ 0.0f, 3.14159265f, 0.0f },
-				MyMath::Vector3{ 0.0f, 0.0f, 0.0f });
-			const MyMath::Matrix4x4 visualWorld = MyMath::Multiply(baseRotate, coraxWorld);
-			afterburner_->Draw(visualWorld, cam);
-			Object3dCommon::GetInstance()->SetupCommonState();
-			Object3dCommon::GetInstance()->SetLightType(1);
-		}
 		return;
 	}
 
@@ -1084,11 +1106,31 @@ void Enemy::Draw() {
 	if (!object3d_) { return; }
 
 	object3d_->Draw();
+}
+
+void Enemy::DrawEffects(Camera* camera) {
+	if (!isAlive_) { return; }
+	Camera* cam = camera ? camera : CameraManager::GetInstance()->GetActiveCamera();
+	if (!cam) { return; }
+
+	if (aiType_ == AIType::AllyWingman) {
+		if (afterburner_) {
+			MyMath::Vector3 right{}, up{}, fwd{};
+			BuildAircraftBasis(specialForward_, specialRollRad_, right, up, fwd);
+			const MyMath::Matrix4x4 coraxWorld = BuildWorldMatrixFromBasis(right, up, fwd, specialPos_);
+			const MyMath::Matrix4x4 baseRotate = MyMath::MakeAffineMatrix(
+				MyMath::Vector3{ 1.0f, 1.0f, 1.0f },
+				MyMath::Vector3{ 0.0f, 3.14159265f, 0.0f },
+				MyMath::Vector3{ 0.0f, 0.0f, 0.0f });
+			const MyMath::Matrix4x4 visualWorld = MyMath::Multiply(baseRotate, coraxWorld);
+			afterburner_->Draw(visualWorld, cam);
+		}
+		return;
+	}
 
 	if (aiType_ == AIType::CanyonDrone) {
-		Camera* cam = CameraManager::GetInstance()->GetActiveCamera();
 		PrimitiveModel* prim = PrimitiveModel::GetInstance();
-		if (prim && cam) {
+		if (prim) {
 			prim->DrawRing(
 				{ 4.8f, 4.8f, 1.0f },
 				{ 0.0f, 0.0f, specialAnimTimer_ * 2.0f },
@@ -1116,8 +1158,6 @@ void Enemy::Draw() {
 					cam,
 					BlendMode::kAdd);
 			}
-			Object3dCommon::GetInstance()->SetupCommonState();
-			Object3dCommon::GetInstance()->SetLightType(1);
 		}
 	}
 }

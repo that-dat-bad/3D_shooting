@@ -368,6 +368,7 @@ FodyWeavers.xsd
 assets/shaders/compiled/
 /.github/upgrades/scenarios/cppbuildtoolsupgrade
 /benchmark_log.txt
-*.terrain
 docs/
 skills-lock.json
+/Resources/terrains/demo/chunks.terrain
+/Resources/terrains/demo2/chunks.terrain

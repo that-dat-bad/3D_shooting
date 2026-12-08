@@ -481,7 +481,7 @@ MyMath::Vector3 FlightModel::CalculateTotalForce(float deltaTime)
 		MyMath::Vector3 right = GetRightDirection();
 		float sideVel = MyMath::Dot(velocity_, right);
 		// 横滑り速度に対する強力な抵抗をかける
-		float sideDragMag = dynamicPressure * wingArea * 0.2f * (sideVel / speed) * 5.0f;
+		float sideDragMag = dynamicPressure * wingArea * 0.5f * (sideVel / speed) * 5.0f;
 		MyMath::Vector3 sideForce = MyMath::Multiply(-sideDragMag, right);
 		totalForce = MyMath::Add(totalForce, sideForce);
 	}

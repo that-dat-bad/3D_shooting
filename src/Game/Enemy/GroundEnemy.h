@@ -78,6 +78,7 @@ public:
 	// 描画
 	// camera: カメラ
 	void Draw(Camera* camera);
+	void DrawEffects(Camera* camera);
 
 	// ダメージ処理
 	// damage: ダメージ量

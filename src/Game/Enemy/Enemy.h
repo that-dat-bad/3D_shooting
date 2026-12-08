@@ -13,6 +13,7 @@
 #include "../Graphics/AircraftVisualModel.h"
 #include "../Graphics/Afterburner.h"
 #include "../System/Waypoint.h"
+#include "../System/GameResult.h"
 
 class Bullet;
 class EffectHandle;
@@ -99,6 +100,7 @@ public:
 
 	// 描画
 	void Draw();
+	void DrawEffects(Camera* camera = nullptr);
 
 	// ダメージ処理
 	// damage: ダメージ量
@@ -120,6 +122,22 @@ public:
 	// === アクセッサ ===
 	bool IsAlive() const { return isAlive_; }
 	bool IsAlly() const { return aiType_ == AIType::AllyWingman; }
+	void SetTacticalFaction(TacticalFaction faction) { hasFactionOverride_ = true; factionOverride_ = faction; }
+	TacticalFaction GetTacticalFaction() const {
+		if (hasFactionOverride_) {
+			return factionOverride_;
+		}
+		if (aiType_ == AIType::AllyWingman) {
+			return TacticalFaction::Ally;
+		}
+		if (aiType_ == AIType::CanyonWesternFighter) {
+			return TacticalFaction::Unknown;
+		}
+		return TacticalFaction::Enemy;
+	}
+	bool IsAircraftForDebrief() const { return aiType_ != AIType::BarrageBalloon; }
+	MyMath::Vector3 GetTrajectoryForward() const { return useVisualOrientation_ ? visualForward_ : flightModel_.GetForwardDirection(); }
+	MyMath::Vector3 GetTrajectoryUp() const { return useVisualOrientation_ ? visualUp_ : flightModel_.GetUpDirection(); }
 	bool IsRenderActive() const { return isAlive_ || (isDownedSpiral_ && !isCrashedFloor_); }
 	bool IsInDivePass() const { return isInDivePass_; }
 	bool IsDownedSpiral() const { return isDownedSpiral_; }
@@ -244,6 +262,11 @@ private:
 	MyMath::Vector3 specialVel_{};
 	MyMath::Vector3 specialForward_{ 0.0f, 0.0f, 1.0f };
 	float specialRollRad_ = 0.0f;
+	MyMath::Vector3 visualForward_{ 0.0f, 0.0f, 1.0f };
+	MyMath::Vector3 visualUp_{ 0.0f, 1.0f, 0.0f };
+	bool useVisualOrientation_ = false;
+	bool hasFactionOverride_ = false;
+	TacticalFaction factionOverride_ = TacticalFaction::Enemy;
 	float specialFireTimer_ = 0.0f;
 	MyMath::Vector3 lastWingTipL_{};
 	MyMath::Vector3 lastWingTipR_{};

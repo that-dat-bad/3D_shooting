@@ -45,6 +45,7 @@ void ClearScene::PrewarmAssets() {
 
 		// 必須テクスチャのロード
 		TextureManager::GetInstance()->LoadTexture("assets/textures/white1x1.png");
+		TextureManager::GetInstance()->LoadTexture("assets/textures/circle2.png");
 
 		// ============================
 		// 疑似OS環境および背景パネル初期化
@@ -215,31 +216,27 @@ void ClearScene::Initialize() {
 	pseudoOS_.BringWindowToFront(0);
 
 	// 3D等高線マップ & プレイヤー飛行軌跡用カメラの初期化
+	usePreviewTrajectories_ = false;
+	previewPlayerTraj_.clear();
+	previewUnitTrajs_.clear();
+
 	trajCenter_ = { 0.0f, 0.0f, 0.0f };
-	trajOrbitDist_ = 2800.0f;
+	curPlayerPos_ = { 0.0f, 0.0f, 0.0f };
+	curPlayerForward_ = { 0.0f, 0.0f, 1.0f };
+	curPlayerUp_ = { 0.0f, 1.0f, 0.0f };
+	curPlayerSegIdx_ = 0;
+	hasActivePlayerSample_ = false;
+
+	trajOrbitDist_ = 1850.0f;
+	camPitch_ = 0.56f;
+	camYawSpeed_ = 0.08f;
+	trajStartTimeSec_ = 0.0f;
 	trajDurationSec_ = 0.0f;
-	if (!result.flightTrajectory.empty()) {
-		Vector3 minP = result.flightTrajectory.front().pos;
-		Vector3 maxP = result.flightTrajectory.front().pos;
-		for (const auto& s : result.flightTrajectory) {
-			minP.x = (std::min)(minP.x, s.pos.x);
-			minP.y = (std::min)(minP.y, s.pos.y);
-			minP.z = (std::min)(minP.z, s.pos.z);
-			maxP.x = (std::max)(maxP.x, s.pos.x);
-			maxP.y = (std::max)(maxP.y, s.pos.y);
-			maxP.z = (std::max)(maxP.z, s.pos.z);
-		}
-		trajDurationSec_ = (std::max)(0.0f, result.flightTrajectory.back().timeSec - result.flightTrajectory.front().timeSec);
-		const Vector3& endP = result.flightTrajectory.back().pos;
-		// 自機最終位置の少し下を注視点にし、自機・軌跡・地表等高線がすべて画面内に収まるようにする
-		trajCenter_ = {
-			endP.x,
-			endP.y - 120.0f,
-			endP.z
-		};
-		float span = (std::max)(maxP.x - minP.x, maxP.z - minP.z);
-		trajOrbitDist_ = std::clamp(span * 1.35f, 2200.0f, 5500.0f);
-	}
+	replayTimer_ = 0.0f;
+	curReplayTime_ = 0.0f;
+	replayPlayDuration_ = 1.0f;
+
+	UpdateReplayState(0.0f);
 	tacticalCam_.SetFovY(0.55f);
 	tacticalCam_.SetNearClip(20.0f);
 	tacticalCam_.SetFarClip(80000.0f);
@@ -355,6 +352,7 @@ void ClearScene::Update() {
 		if (btnClickFlashTimer_ < 0.0f) btnClickFlashTimer_ = 0.0f;
 	}
 
+	UpdateReplayState(dt);
 	UpdateTacticalCamera();
 	if (auto* tcm = TerrainChunkManager::GetInstance(); tcm && tcm->IsLoaded()) {
 		tcm->SetCamera(&tacticalCam_);
@@ -437,13 +435,174 @@ void ClearScene::Update() {
 	ImGui::Text("Enemies: %d", result.enemiesDestroyed);
 	ImGui::Text("Time: %.1fs", result.clearTimeSeconds);
 	ImGui::Text("HP: %.1f/%.1f", result.playerHPRemaining, result.playerMaxHP);
+
+	ImGui::Separator();
+	const auto& activePlayerTraj = GetActivePlayerTrajectory();
+	const auto& activeUnits = GetActiveUnitTrajectories();
+	int allyCount = 0;
+	int enemyCount = 0;
+	int unknownCount = 0;
+	for (const auto& u : activeUnits) {
+		switch (u.faction) {
+		case TacticalFaction::Ally:    ++allyCount; break;
+		case TacticalFaction::Unknown: ++unknownCount; break;
+		case TacticalFaction::Enemy:   ++enemyCount; break;
+		default: break;
+		}
+	}
+	ImGui::Text("Tactical Units [P:%d / A:%d / E:%d / U:%d]",
+		activePlayerTraj.empty() ? 0 : 1, allyCount, enemyCount, unknownCount);
+	ImGui::Checkbox("Show Enemies (Red)", &showEnemies_);
+	ImGui::Checkbox("Show Allies (Blue)", &showAllies_);
+	ImGui::Checkbox("Show Unknowns (Yellow)", &showUnknowns_);
+	ImGui::Checkbox("Loop Replay", &loopReplay_);
+	ImGui::SliderFloat("Orbit Distance", &trajOrbitDist_, 600.0f, 6000.0f);
+	ImGui::SliderFloat("Camera Pitch", &camPitch_, 0.20f, 1.35f);
+	if (replayPlayDuration_ > 0.01f) {
+		if (ImGui::SliderFloat("Replay Time", &replayTimer_, 0.0f, replayPlayDuration_)) {
+			UpdateReplayState(0.0f);
+			UpdateTacticalCamera();
+		}
+	}
+	if (ImGui::Button("Restart Replay")) {
+		replayTimer_ = 0.0f;
+		UpdateReplayState(0.0f);
+		UpdateTacticalCamera();
+	}
+	ImGui::SameLine();
+	if (ImGui::Button("Load Sample Units (Enemy/Ally/Unknown)")) {
+		BuildPreviewTrajectories();
+	}
 	ImGui::End();
 #endif
 }
 
+Vector4 ClearScene::GetFactionColor(TacticalFaction faction) {
+	switch (faction) {
+	case TacticalFaction::Player:  return { 0.16f, 0.90f, 0.34f, 1.00f }; // 緑（自機）
+	case TacticalFaction::Ally:    return { 0.22f, 0.58f, 1.00f, 1.00f }; // 青（味方機）
+	case TacticalFaction::Enemy:   return { 1.00f, 0.24f, 0.22f, 1.00f }; // 赤（敵機）
+	case TacticalFaction::Unknown: return { 1.00f, 0.86f, 0.22f, 1.00f }; // 黄（不明機）
+	default:                       return { 1.00f, 0.24f, 0.22f, 1.00f };
+	}
+}
+
+const std::vector<TrajectorySample>& ClearScene::GetActivePlayerTrajectory() const {
+	return usePreviewTrajectories_ ? previewPlayerTraj_ : GameResult::GetInstance().flightTrajectory;
+}
+
+const std::vector<UnitTrajectory>& ClearScene::GetActiveUnitTrajectories() const {
+	return usePreviewTrajectories_ ? previewUnitTrajs_ : GameResult::GetInstance().unitTrajectories;
+}
+
+bool ClearScene::SampleTrajectoryAtTime(
+	const std::vector<TrajectorySample>& samples,
+	float timeSec,
+	Vector3& outPos,
+	Vector3& outForward,
+	Vector3& outUp,
+	size_t& outActiveSegIdx) {
+	if (samples.empty()) {
+		return false;
+	}
+
+	auto safeNorm = [](const Vector3& v, const Vector3& fallback) -> Vector3 {
+		float len = std::sqrt(v.x * v.x + v.y * v.y + v.z * v.z);
+		if (len > 0.0001f) {
+			return { v.x / len, v.y / len, v.z / len };
+		}
+		return fallback;
+	};
+
+	if (samples.size() == 1 || timeSec <= samples.front().timeSec) {
+		outPos = samples.front().pos;
+		outForward = safeNorm(samples.front().forward, { 0.0f, 0.0f, 1.0f });
+		outUp = safeNorm(samples.front().up, { 0.0f, 1.0f, 0.0f });
+		outActiveSegIdx = 0;
+		return true;
+	}
+
+	if (timeSec >= samples.back().timeSec) {
+		outPos = samples.back().pos;
+		outForward = safeNorm(samples.back().forward, { 0.0f, 0.0f, 1.0f });
+		outUp = safeNorm(samples.back().up, { 0.0f, 1.0f, 0.0f });
+		outActiveSegIdx = samples.size() - 2;
+		return true;
+	}
+
+	auto it = std::upper_bound(samples.begin(), samples.end(), timeSec,
+		[](float t, const TrajectorySample& s) {
+			return t < s.timeSec;
+		});
+	size_t nextIdx = static_cast<size_t>(std::distance(samples.begin(), it));
+	if (nextIdx == 0) {
+		nextIdx = 1;
+	} else if (nextIdx >= samples.size()) {
+		nextIdx = samples.size() - 1;
+	}
+	size_t idx = nextIdx - 1;
+	outActiveSegIdx = idx;
+
+	const TrajectorySample& s0 = samples[idx];
+	const TrajectorySample& s1 = samples[idx + 1];
+	const float segDt = (std::max)(0.0001f, s1.timeSec - s0.timeSec);
+	const float localT = std::clamp((timeSec - s0.timeSec) / segDt, 0.0f, 1.0f);
+
+	outPos = {
+		s0.pos.x + (s1.pos.x - s0.pos.x) * localT,
+		s0.pos.y + (s1.pos.y - s0.pos.y) * localT,
+		s0.pos.z + (s1.pos.z - s0.pos.z) * localT
+	};
+	outForward = safeNorm({
+		s0.forward.x + (s1.forward.x - s0.forward.x) * localT,
+		s0.forward.y + (s1.forward.y - s0.forward.y) * localT,
+		s0.forward.z + (s1.forward.z - s0.forward.z) * localT
+	}, safeNorm(s0.forward, { 0.0f, 0.0f, 1.0f }));
+	outUp = safeNorm({
+		s0.up.x + (s1.up.x - s0.up.x) * localT,
+		s0.up.y + (s1.up.y - s0.up.y) * localT,
+		s0.up.z + (s1.up.z - s0.up.z) * localT
+	}, safeNorm(s0.up, { 0.0f, 1.0f, 0.0f }));
+
+	return true;
+}
+
+void ClearScene::UpdateReplayState(float dt) {
+	const auto& traj = GetActivePlayerTrajectory();
+	if (traj.empty()) {
+		trajStartTimeSec_ = 0.0f;
+		trajDurationSec_ = 0.0f;
+		replayPlayDuration_ = 1.0f;
+		curReplayTime_ = 0.0f;
+		hasActivePlayerSample_ = false;
+		return;
+	}
+
+	trajStartTimeSec_ = traj.front().timeSec;
+	trajDurationSec_ = (std::max)(0.0f, traj.back().timeSec - trajStartTimeSec_);
+	replayPlayDuration_ = (trajDurationSec_ > 0.1f) ? std::clamp(trajDurationSec_, 4.0f, 14.0f) : 1.0f;
+
+	replayTimer_ += dt;
+	if (loopReplay_ && replayPlayDuration_ > 0.01f) {
+		const float cyclePeriod = replayPlayDuration_ + 2.0f;
+		replayTimer_ = std::fmod(replayTimer_, cyclePeriod);
+	} else {
+		replayTimer_ = std::clamp(replayTimer_, 0.0f, replayPlayDuration_);
+	}
+
+	const float playFrac = std::clamp(replayTimer_ / replayPlayDuration_, 0.0f, 1.0f);
+	curReplayTime_ = trajStartTimeSec_ + trajDurationSec_ * playFrac;
+
+	if (SampleTrajectoryAtTime(traj, curReplayTime_, curPlayerPos_, curPlayerForward_, curPlayerUp_, curPlayerSegIdx_)) {
+		hasActivePlayerSample_ = true;
+		// ACシリーズ同様、リプレイ再生中も自機を常にカメラ中心（注視点）に捉え続ける
+		trajCenter_ = curPlayerPos_;
+	}
+}
+
 void ClearScene::UpdateTacticalCamera() {
-	const float pitch = 0.52f;
-	const float yaw = animTimer_ * 0.06f + 0.45f;
+	const float pitch = camPitch_;
+	const float yaw = animTimer_ * camYawSpeed_ + 0.45f;
 	Vector3 camPos = {
 		trajCenter_.x - trajOrbitDist_ * std::cos(pitch) * std::sin(yaw),
 		trajCenter_.y + trajOrbitDist_ * std::sin(pitch),
@@ -455,17 +614,142 @@ void ClearScene::UpdateTacticalCamera() {
 	Object3dCommon::GetInstance()->SetCameraPosition(camPos);
 }
 
+void ClearScene::BuildPreviewTrajectories() {
+	previewPlayerTraj_.clear();
+	previewUnitTrajs_.clear();
+
+	const Vector3 baseOrigin = hasActivePlayerSample_ ? curPlayerPos_ : Vector3{ 0.0f, 260.0f, 0.0f };
+	constexpr float kTotalSec = 12.0f;
+	constexpr float kStepSec = 0.10f;
+	const int numSteps = static_cast<int>(kTotalSec / kStepSec);
+
+	auto makeForward = [](const Vector3& p0, const Vector3& p1) -> Vector3 {
+		Vector3 d = { p1.x - p0.x, p1.y - p0.y, p1.z - p0.z };
+		float len = std::sqrt(d.x * d.x + d.y * d.y + d.z * d.z);
+		if (len > 0.0001f) {
+			return { d.x / len, d.y / len, d.z / len };
+		}
+		return { 0.0f, 0.0f, 1.0f };
+	};
+
+	auto playerPosAt = [&](float t) -> Vector3 {
+		float a = t * 0.24f;
+		return {
+			baseOrigin.x + std::sin(a) * 950.0f,
+			baseOrigin.y + std::sin(t * 0.45f) * 90.0f,
+			baseOrigin.z + t * 220.0f
+		};
+	};
+
+	UnitTrajectory ally;
+	ally.faction = TacticalFaction::Ally;
+	ally.callsign = "ALLY";
+
+	UnitTrajectory enemy1;
+	enemy1.faction = TacticalFaction::Enemy;
+	enemy1.callsign = "HOSTILE";
+	enemy1.isDestroyed = true;
+	enemy1.destroyedTimeSec = 7.5f;
+
+	UnitTrajectory enemy2;
+	enemy2.faction = TacticalFaction::Enemy;
+	enemy2.callsign = "HOSTILE";
+
+	UnitTrajectory unknown;
+	unknown.faction = TacticalFaction::Unknown;
+	unknown.callsign = "UNKNOWN";
+
+	for (int i = 0; i <= numSteps; ++i) {
+		const float t = i * kStepSec;
+		const float tNext = t + kStepSec;
+
+		// Player
+		{
+			Vector3 p0 = playerPosAt(t);
+			Vector3 p1 = playerPosAt(tNext);
+			previewPlayerTraj_.push_back({ p0, makeForward(p0, p1), { 0.0f, 1.0f, 0.0f }, t });
+		}
+
+		// Ally Wingman (formation offset)
+		{
+			auto posAt = [&](float tt) -> Vector3 {
+				Vector3 pp = playerPosAt(tt);
+				return { pp.x - 160.0f, pp.y + 35.0f, pp.z - 120.0f };
+			};
+			Vector3 p0 = posAt(t);
+			Vector3 p1 = posAt(tNext);
+			ally.samples.push_back({ p0, makeForward(p0, p1), { 0.0f, 1.0f, 0.0f }, t });
+		}
+
+		// Enemy 1 (intercepted & downed at 7.5s)
+		if (t <= 7.55f) {
+			auto posAt = [&](float tt) -> Vector3 {
+				Vector3 pp = playerPosAt(tt);
+				float converge = (std::max)(0.0f, 1.0f - tt / 7.5f);
+				return {
+					pp.x + 580.0f * converge + std::cos(tt * 0.9f) * 180.0f * converge,
+					pp.y + 110.0f * converge,
+					pp.z + 650.0f * converge
+				};
+			};
+			Vector3 p0 = posAt(t);
+			Vector3 p1 = posAt(tNext);
+			enemy1.samples.push_back({ p0, makeForward(p0, p1), { 0.0f, 1.0f, 0.0f }, t });
+		}
+
+		// Enemy 2 (evasive break)
+		{
+			auto posAt = [&](float tt) -> Vector3 {
+				return {
+					baseOrigin.x - 420.0f - std::cos(tt * 0.35f) * 620.0f,
+					baseOrigin.y + 140.0f + std::cos(tt * 0.5f) * 70.0f,
+					baseOrigin.z + 400.0f + tt * 195.0f
+				};
+			};
+			Vector3 p0 = posAt(t);
+			Vector3 p1 = posAt(tNext);
+			enemy2.samples.push_back({ p0, makeForward(p0, p1), { 0.0f, 1.0f, 0.0f }, t });
+		}
+
+		// Unknown fighter (high-speed crossing pass)
+		{
+			auto posAt = [&](float tt) -> Vector3 {
+				return {
+					baseOrigin.x - 1400.0f + tt * 290.0f,
+					baseOrigin.y + 220.0f + std::sin(tt * 0.6f) * 60.0f,
+					baseOrigin.z + 1800.0f - tt * 65.0f
+				};
+			};
+			Vector3 p0 = posAt(t);
+			Vector3 p1 = posAt(tNext);
+			unknown.samples.push_back({ p0, makeForward(p0, p1), { 0.0f, 1.0f, 0.0f }, t });
+		}
+	}
+
+	previewUnitTrajs_.push_back(std::move(ally));
+	previewUnitTrajs_.push_back(std::move(enemy1));
+	previewUnitTrajs_.push_back(std::move(enemy2));
+	previewUnitTrajs_.push_back(std::move(unknown));
+
+	usePreviewTrajectories_ = true;
+	replayTimer_ = 0.0f;
+	UpdateReplayState(0.0f);
+	UpdateTacticalCamera();
+}
+
 void ClearScene::DrawTacticalAircraftMarker(
 	PrimitiveModel* prim,
 	const Vector3& pos,
 	const Vector3& forward,
 	const Vector3& up,
 	float groundY,
-	const Vector4& color) {
+	const Vector4& color,
+	TacticalFaction faction,
+	float scale) {
 	if (!prim) return;
 
 	// 垂直ドロップライン
-	prim->DrawLine3D(pos, { pos.x, groundY + 4.0f, pos.z }, { color.x, color.y, color.z, 0.85f }, &tacticalCam_);
+	prim->DrawLine3D(pos, { pos.x, groundY + 4.0f, pos.z }, { color.x, color.y, color.z, 0.75f }, &tacticalCam_);
 
 	Vector3 dir = forward;
 	float dLen = std::sqrt(dir.x * dir.x + dir.y * dir.y + dir.z * dir.z);
@@ -501,20 +785,24 @@ void ClearScene::DrawTacticalAircraftMarker(
 	};
 
 	// コンパクトで視認性の高いカーナビ風3Dシェブロン
-	const float hThick = 6.5f;
+	const float hThick = 6.5f * scale;
+	const float fTip = 48.0f * scale;
+	const float fTail = -34.0f * scale;
+	const float fNotch = -16.0f * scale;
+	const float rWing = 28.0f * scale;
 	Vector3 topPts[4] = {
-		makePt( 48.0f,   0.0f,  hThick),
-		makePt(-34.0f, -28.0f,  hThick),
-		makePt(-16.0f,   0.0f,  hThick),
-		makePt(-34.0f,  28.0f,  hThick)
+		makePt(fTip,   0.0f,   hThick),
+		makePt(fTail, -rWing,  hThick),
+		makePt(fNotch, 0.0f,   hThick),
+		makePt(fTail,  rWing,  hThick)
 	};
 	Vector3 botPts[4] = {
-		makePt( 48.0f,   0.0f, -hThick),
-		makePt(-34.0f, -28.0f, -hThick),
-		makePt(-16.0f,   0.0f, -hThick),
-		makePt(-34.0f,  28.0f, -hThick)
+		makePt(fTip,   0.0f,  -hThick),
+		makePt(fTail, -rWing, -hThick),
+		makePt(fNotch, 0.0f,  -hThick),
+		makePt(fTail,  rWing, -hThick)
 	};
-	// 緑単色ソリッド面
+	// 陣営カラーソリッド面
 	prim->DrawTriangle3D(topPts[0], topPts[1], topPts[2], color, &tacticalCam_);
 	prim->DrawTriangle3D(topPts[0], topPts[2], topPts[3], color, &tacticalCam_);
 	prim->DrawTriangle3D(botPts[0], botPts[1], botPts[2], color, &tacticalCam_);
@@ -526,20 +814,20 @@ void ClearScene::DrawTacticalAircraftMarker(
 	}
 
 	// 枠線
-	const float edgeExpand = 0.4f;
+	const float edgeExpand = 0.4f * scale;
 	Vector3 edgeTopPts[4] = {
-		makePt( 48.0f + edgeExpand,   0.0f,               hThick + edgeExpand),
-		makePt(-34.0f - edgeExpand, -28.0f - edgeExpand,  hThick + edgeExpand),
-		makePt(-16.0f - edgeExpand,   0.0f,               hThick + edgeExpand),
-		makePt(-34.0f - edgeExpand,  28.0f + edgeExpand,  hThick + edgeExpand)
+		makePt(fTip + edgeExpand,   0.0f,                 hThick + edgeExpand),
+		makePt(fTail - edgeExpand, -rWing - edgeExpand,   hThick + edgeExpand),
+		makePt(fNotch - edgeExpand, 0.0f,                 hThick + edgeExpand),
+		makePt(fTail - edgeExpand,  rWing + edgeExpand,   hThick + edgeExpand)
 	};
 	Vector3 edgeBotPts[4] = {
-		makePt( 48.0f + edgeExpand,   0.0f,              -hThick - edgeExpand),
-		makePt(-34.0f - edgeExpand, -28.0f - edgeExpand, -hThick - edgeExpand),
-		makePt(-16.0f - edgeExpand,   0.0f,              -hThick - edgeExpand),
-		makePt(-34.0f - edgeExpand,  28.0f + edgeExpand, -hThick - edgeExpand)
+		makePt(fTip + edgeExpand,   0.0f,                -hThick - edgeExpand),
+		makePt(fTail - edgeExpand, -rWing - edgeExpand,  -hThick - edgeExpand),
+		makePt(fNotch - edgeExpand, 0.0f,                -hThick - edgeExpand),
+		makePt(fTail - edgeExpand,  rWing + edgeExpand,  -hThick - edgeExpand)
 	};
-	const Vector4 edgeCol = { color.x * 0.30f, color.y * 0.46f, color.z * 0.34f, 1.00f };
+	const Vector4 edgeCol = { color.x * 0.35f, color.y * 0.35f, color.z * 0.35f, 1.00f };
 	for (int k = 0; k < 4; ++k) {
 		int nk = (k + 1) % 4;
 		prim->DrawLine3D(edgeTopPts[k], edgeTopPts[nk], edgeCol, &tacticalCam_);
@@ -548,11 +836,26 @@ void ClearScene::DrawTacticalAircraftMarker(
 	}
 	prim->DrawLine3D(edgeTopPts[0], edgeTopPts[2], edgeCol, &tacticalCam_);
 
+	// 不明機（UNKNOWN）は視認識別用の菱形レティクルを追加描画
+	if (faction == TacticalFaction::Unknown) {
+		const float pulseDiam = (62.0f + 8.0f * std::sin(animTimer_ * 5.0f)) * scale;
+		const Vector3 d0 = { pos.x + pulseDiam, pos.y, pos.z };
+		const Vector3 d1 = { pos.x, pos.y, pos.z + pulseDiam };
+		const Vector3 d2 = { pos.x - pulseDiam, pos.y, pos.z };
+		const Vector3 d3 = { pos.x, pos.y, pos.z - pulseDiam };
+		const Vector4 diamCol = { color.x, color.y, color.z, 0.92f };
+		prim->DrawLine3D(d0, d1, diamCol, &tacticalCam_);
+		prim->DrawLine3D(d1, d2, diamCol, &tacticalCam_);
+		prim->DrawLine3D(d2, d3, diamCol, &tacticalCam_);
+		prim->DrawLine3D(d3, d0, diamCol, &tacticalCam_);
+	}
+
 	// 地表の小さな着地点リング
 	uint32_t ringTex = TextureManager::GetInstance()->GetTextureIndexByFilePath("assets/textures/circle2.png");
 	float pulse = 1.0f + 0.18f * std::sin(animTimer_ * 4.5f);
+	float ringRadius = 65.0f * scale * pulse;
 	prim->DrawRing(
-		{ 65.0f * pulse, 65.0f * pulse, 1.0f },
+		{ ringRadius, ringRadius, 1.0f },
 		{ 1.5707963f, 0.0f, animTimer_ * 0.9f },
 		{ pos.x, groundY + 8.0f, pos.z },
 		{ color.x, color.y, color.z, 0.75f },
@@ -561,62 +864,74 @@ void ClearScene::DrawTacticalAircraftMarker(
 		BlendMode::kAdd);
 }
 
+void ClearScene::DrawTacticalDestroyedMarker(
+	PrimitiveModel* prim,
+	const Vector3& pos,
+	float groundY,
+	const Vector4& color) {
+	if (!prim) return;
+
+	prim->DrawLine3D(pos, { pos.x, groundY + 4.0f, pos.z }, { color.x, color.y, color.z, 0.45f }, &tacticalCam_);
+
+	const float arm = 34.0f;
+	const Vector4 crossCol = { color.x, color.y, color.z, 0.95f };
+	prim->DrawLine3D({ pos.x - arm, pos.y, pos.z - arm }, { pos.x + arm, pos.y, pos.z + arm }, crossCol, &tacticalCam_);
+	prim->DrawLine3D({ pos.x - arm, pos.y, pos.z + arm }, { pos.x + arm, pos.y, pos.z - arm }, crossCol, &tacticalCam_);
+	prim->DrawLine3D({ pos.x - arm, pos.y + 4.0f, pos.z - arm }, { pos.x + arm, pos.y + 4.0f, pos.z + arm }, crossCol, &tacticalCam_);
+	prim->DrawLine3D({ pos.x - arm, pos.y + 4.0f, pos.z + arm }, { pos.x + arm, pos.y + 4.0f, pos.z - arm }, crossCol, &tacticalCam_);
+
+	uint32_t ringTex = TextureManager::GetInstance()->GetTextureIndexByFilePath("assets/textures/circle2.png");
+	prim->DrawRing(
+		{ 46.0f, 46.0f, 1.0f },
+		{ 1.5707963f, 0.0f, 0.0f },
+		{ pos.x, groundY + 8.0f, pos.z },
+		{ color.x, color.y, color.z, 0.40f },
+		ringTex,
+		&tacticalCam_,
+		BlendMode::kAdd);
+}
+
 void ClearScene::Draw() {
-	// 1. 3D等高線地形 + プレイヤー飛行軌跡の描画
+	// 1. 3D等高線地形 + 航空機飛行軌跡の描画
 	if (auto* tcm = TerrainChunkManager::GetInstance(); tcm && tcm->IsLoaded()) {
 		tcm->DrawContourMap(&tacticalCam_);
 	}
 
-	const auto& traj = GameResult::GetInstance().flightTrajectory;
-	if (PrimitiveModel* prim = PrimitiveModel::GetInstance(); prim && !traj.empty()) {
-		const Vector4 playerGreen = { 0.16f, 0.90f, 0.34f, 1.00f };
-		const Vector4 trajCol = playerGreen;
-		const Vector4 trajFutureCol = { playerGreen.x, playerGreen.y, playerGreen.z, 0.25f };
-		const Vector4 trajGroundCol = { playerGreen.x, playerGreen.y, playerGreen.z, 0.40f };
+	const auto& traj = GetActivePlayerTrajectory();
+	const auto& unitTrajs = GetActiveUnitTrajectories();
+	if (PrimitiveModel* prim = PrimitiveModel::GetInstance(); prim) {
 		auto* tcm = TerrainChunkManager::GetInstance();
 
-		// 記録された実時刻に基づき1回再生し、クリア地点で静止表示
-		const float playDuration = (trajDurationSec_ > 0.1f) ? (std::min)(trajDurationSec_, 10.0f) : 1.0f;
-		const float playFrac = std::clamp(animTimer_ / playDuration, 0.0f, 1.0f);
-		const float targetTime = traj.front().timeSec + trajDurationSec_ * playFrac;
+		// 1a. 自機軌跡と自機マーカー
+		if (!traj.empty()) {
+			const Vector4 playerGreen = GetFactionColor(TacticalFaction::Player);
+			const Vector4 trajCol = playerGreen;
+			const Vector4 trajFutureCol = { playerGreen.x, playerGreen.y, playerGreen.z, 0.25f };
+			const Vector4 trajGroundCol = { playerGreen.x, playerGreen.y, playerGreen.z, 0.40f };
 
-		Vector3 curPos = traj.back().pos;
-		Vector3 curForward = traj.back().forward;
-		Vector3 curUp = traj.back().up;
-		size_t activeSegIdx = (traj.size() >= 2) ? (traj.size() - 2) : 0;
-
-		if (traj.size() >= 2 && trajDurationSec_ > 0.001f) {
-			for (size_t i = 0; i + 1 < traj.size(); ++i) {
-				if (targetTime <= traj[i + 1].timeSec || i + 2 == traj.size()) {
-					activeSegIdx = i;
-					float segDt = (std::max)(0.0001f, traj[i + 1].timeSec - traj[i].timeSec);
-					float localT = std::clamp((targetTime - traj[i].timeSec) / segDt, 0.0f, 1.0f);
-					const auto& s0 = traj[i];
-					const auto& s1 = traj[i + 1];
-					curPos = {
-						s0.pos.x + (s1.pos.x - s0.pos.x) * localT,
-						s0.pos.y + (s1.pos.y - s0.pos.y) * localT,
-						s0.pos.z + (s1.pos.z - s0.pos.z) * localT
-					};
-					curForward = {
-						s0.forward.x + (s1.forward.x - s0.forward.x) * localT,
-						s0.forward.y + (s1.forward.y - s0.forward.y) * localT,
-						s0.forward.z + (s1.forward.z - s0.forward.z) * localT
-					};
-					curUp = {
-						s0.up.x + (s1.up.x - s0.up.x) * localT,
-						s0.up.y + (s1.up.y - s0.up.y) * localT,
-						s0.up.z + (s1.up.z - s0.up.z) * localT
-					};
-					break;
+			if (traj.size() >= 2 && trajDurationSec_ > 0.001f) {
+				const size_t step = (std::max)(static_cast<size_t>(1), traj.size() / 400);
+				size_t prevIdx = 0;
+				for (size_t i = step; i < traj.size(); i += step) {
+					if (i <= curPlayerSegIdx_) {
+						const Vector3& a = traj[prevIdx].pos;
+						const Vector3& b = traj[i].pos;
+						prim->DrawLine3D(a, b, trajCol, &tacticalCam_);
+						prim->DrawLine3D({ a.x, a.y + 4.0f, a.z }, { b.x, b.y + 4.0f, b.z }, trajCol, &tacticalCam_);
+						if (tcm && tcm->IsLoaded()) {
+							float ga = tcm->GetTerrainHeightAt(a.x, a.z, 0.0f) + 5.0f;
+							float gb = tcm->GetTerrainHeightAt(b.x, b.z, 0.0f) + 5.0f;
+							prim->DrawLine3D({ a.x, ga, a.z }, { b.x, gb, b.z }, trajGroundCol, &tacticalCam_);
+						}
+						prevIdx = i;
+					} else {
+						break;
+					}
 				}
-			}
-
-			// 実際の飛行軌跡を描画
-			for (size_t i = 0; i + 1 < traj.size(); ++i) {
-				const Vector3& a = traj[i].pos;
-				const Vector3& b = (i == activeSegIdx) ? curPos : traj[i + 1].pos;
-				if (i <= activeSegIdx) {
+				// 最後のステップ頂点から現在の補間済み自機座標まで接続
+				{
+					const Vector3& a = traj[prevIdx].pos;
+					const Vector3& b = curPlayerPos_;
 					prim->DrawLine3D(a, b, trajCol, &tacticalCam_);
 					prim->DrawLine3D({ a.x, a.y + 4.0f, a.z }, { b.x, b.y + 4.0f, b.z }, trajCol, &tacticalCam_);
 					if (tcm && tcm->IsLoaded()) {
@@ -624,17 +939,92 @@ void ClearScene::Draw() {
 						float gb = tcm->GetTerrainHeightAt(b.x, b.z, 0.0f) + 5.0f;
 						prim->DrawLine3D({ a.x, ga, a.z }, { b.x, gb, b.z }, trajGroundCol, &tacticalCam_);
 					}
-					if (i == activeSegIdx && playFrac < 1.0f) {
-						prim->DrawLine3D(curPos, traj[i + 1].pos, trajFutureCol, &tacticalCam_);
+				}
+
+				// 未到達の未来軌跡を薄く描画
+				if (curReplayTime_ < traj.back().timeSec) {
+					size_t nextFutureIdx = (std::min)(curPlayerSegIdx_ + step, traj.size() - 1);
+					prim->DrawLine3D(curPlayerPos_, traj[nextFutureIdx].pos, trajFutureCol, &tacticalCam_);
+					for (size_t i = nextFutureIdx; i + 1 < traj.size(); i += step) {
+						size_t j = (std::min)(i + step, traj.size() - 1);
+						prim->DrawLine3D(traj[i].pos, traj[j].pos, trajFutureCol, &tacticalCam_);
 					}
-				} else {
-					prim->DrawLine3D(a, traj[i + 1].pos, trajFutureCol, &tacticalCam_);
 				}
 			}
 		}
 
-		float groundY = (tcm && tcm->IsLoaded()) ? tcm->GetTerrainHeightAt(curPos.x, curPos.z, 0.0f) : 0.0f;
-		DrawTacticalAircraftMarker(prim, curPos, curForward, curUp, groundY, playerGreen);
+		// 1b. 敵機・味方機・不明機の軌跡とマーカー
+		auto isFactionVisible = [this](TacticalFaction f) {
+			switch (f) {
+			case TacticalFaction::Ally:    return showAllies_;
+			case TacticalFaction::Enemy:   return showEnemies_;
+			case TacticalFaction::Unknown: return showUnknowns_;
+			default:                       return true;
+			}
+		};
+
+		size_t visibleUnitCount = 0;
+		for (const auto& unit : unitTrajs) {
+			if (!unit.samples.empty() && isFactionVisible(unit.faction)) {
+				++visibleUnitCount;
+			}
+		}
+		const size_t maxSegsPerUnit = std::clamp<size_t>(1600 / (std::max)(static_cast<size_t>(1), visibleUnitCount), 40, 180);
+
+		for (const auto& unit : unitTrajs) {
+			if (unit.samples.empty() || !isFactionVisible(unit.faction)) {
+				continue;
+			}
+			const auto& samples = unit.samples;
+			if (curReplayTime_ < samples.front().timeSec) {
+				continue; // まだ出現していない機体
+			}
+
+			const Vector4 unitCol = GetFactionColor(unit.faction);
+			const float unitEndTime = samples.back().timeSec;
+			const bool isDownNow = unit.isDestroyed && (curReplayTime_ >= unitEndTime);
+			const float sampleTime = (std::min)(curReplayTime_, unitEndTime);
+
+			Vector3 uPos{};
+			Vector3 uFwd{ 0.0f, 0.0f, 1.0f };
+			Vector3 uUp{ 0.0f, 1.0f, 0.0f };
+			size_t uSegIdx = 0;
+			if (!SampleTrajectoryAtTime(samples, sampleTime, uPos, uFwd, uUp, uSegIdx)) {
+				continue;
+			}
+
+			const float trailAlpha = isDownNow ? 0.45f : 0.85f;
+			const Vector4 trailCol = { unitCol.x, unitCol.y, unitCol.z, trailAlpha };
+
+			if (samples.size() >= 2) {
+				const size_t step = (std::max)(static_cast<size_t>(1), samples.size() / maxSegsPerUnit);
+				size_t prevIdx = 0;
+				for (size_t i = step; i < samples.size(); i += step) {
+					if (i <= uSegIdx) {
+						prim->DrawLine3D(samples[prevIdx].pos, samples[i].pos, trailCol, &tacticalCam_);
+						prevIdx = i;
+					} else {
+						break;
+					}
+				}
+				prim->DrawLine3D(samples[prevIdx].pos, uPos, trailCol, &tacticalCam_);
+			}
+
+			const float groundY = (tcm && tcm->IsLoaded()) ? tcm->GetTerrainHeightAt(uPos.x, uPos.z, 0.0f) : 0.0f;
+			if (isDownNow) {
+				DrawTacticalDestroyedMarker(prim, uPos, groundY, unitCol);
+			} else {
+				const float markerScale = (unit.faction == TacticalFaction::Unknown) ? 0.88f : 0.85f;
+				DrawTacticalAircraftMarker(prim, uPos, uFwd, uUp, groundY, unitCol, unit.faction, markerScale);
+			}
+		}
+
+		// 1c. 自機マーカーを最後に描画（常に最前面・視認性確保）
+		if (hasActivePlayerSample_) {
+			const Vector4 playerGreen = GetFactionColor(TacticalFaction::Player);
+			const float groundY = (tcm && tcm->IsLoaded()) ? tcm->GetTerrainHeightAt(curPlayerPos_.x, curPlayerPos_.z, 0.0f) : 0.0f;
+			DrawTacticalAircraftMarker(prim, curPlayerPos_, curPlayerForward_, curPlayerUp_, groundY, playerGreen, TacticalFaction::Player, 1.0f);
+		}
 	}
 
 	// CRTモニター感・走査線・ブルーム・微細色収差の適用
@@ -703,6 +1093,62 @@ void ClearScene::Draw() {
 	}
 }
 
+void ClearScene::DrawTacticalLegendUI() {
+	TextRenderer* tr = TextRenderer::GetInstance();
+	if (!tr) return;
+
+	const auto& playerTraj = GetActivePlayerTrajectory();
+	const auto& unitTrajs = GetActiveUnitTrajectories();
+
+	int allyTotal = 0, enemyTotal = 0, unknownTotal = 0;
+	for (const auto& u : unitTrajs) {
+		if (u.samples.empty()) continue;
+		switch (u.faction) {
+		case TacticalFaction::Ally:    ++allyTotal; break;
+		case TacticalFaction::Enemy:   ++enemyTotal; break;
+		case TacticalFaction::Unknown: ++unknownTotal; break;
+		default: break;
+		}
+	}
+
+	const float boxX = 18.0f;
+	const float boxY = 556.0f;
+	const float boxW = 228.0f;
+	const float boxH = 116.0f;
+
+	pseudoOS_.DrawPanel({ boxX, boxY }, { boxW, boxH },
+		{ 0.01f, 0.04f, 0.07f, 0.86f }, { 0.20f, 0.72f, 0.90f, 0.75f }, 1.0f);
+	tr->Print("HackGen", "TACTICAL IFF LEGEND", boxX + 12.0f, boxY + 8.0f, 11.5f,
+		{ 0.45f, 0.95f, 1.0f, 0.95f });
+
+	struct LegendRow {
+		TacticalFaction faction;
+		const char* label;
+		int count;
+		bool visible;
+	};
+	const LegendRow rows[4] = {
+		{ TacticalFaction::Player,  "PLAYER",  playerTraj.empty() ? 0 : 1, true },
+		{ TacticalFaction::Ally,    "ALLY",    allyTotal,                  showAllies_ },
+		{ TacticalFaction::Enemy,   "ENEMY",   enemyTotal,                 showEnemies_ },
+		{ TacticalFaction::Unknown, "UNKNOWN", unknownTotal,               showUnknowns_ }
+	};
+
+	float rowY = boxY + 30.0f;
+	for (const auto& row : rows) {
+		Vector4 col = GetFactionColor(row.faction);
+		if (!row.visible) {
+			col.w = 0.30f;
+		}
+		pseudoOS_.DrawRect({ boxX + 14.0f, rowY + 3.0f }, { 10.0f, 10.0f }, col);
+		char buf[48];
+		snprintf(buf, sizeof(buf), "%-7s : %2d", row.label, row.count);
+		tr->Print("HackGen", buf, boxX + 32.0f, rowY, 11.0f,
+			{ 0.88f, 0.96f, 1.0f, row.visible ? 0.95f : 0.40f });
+		rowY += 20.0f;
+	}
+}
+
 void ClearScene::DrawUI() {
 	auto DrawRectHelper = [this](const Vector2& pos, const Vector2& size, const Vector4& col, BlendMode blend = BlendMode::kNormal) {
 		if (!uploadSprite_) return;
@@ -721,6 +1167,9 @@ void ClearScene::DrawUI() {
 	// 画面全体のゆっくり動くサイバースキャンビーム
 	float beamY = std::fmod(animTimer_ * 80.0f, kScreenHeight - 32.0f);
 	DrawRectHelper({ 0.0f, beamY }, { kScreenWidth, 2.0f }, { 0.25f, 0.85f, 1.0f, 0.18f }, BlendMode::kAdd);
+
+	// IFF凡例HUD
+	DrawTacticalLegendUI();
 
 	// 2. 疑似OSデスクトップ環境
 	pseudoOS_.Draw();

@@ -7,9 +7,6 @@ namespace {
 	constexpr float kTwoPi = 6.283185307179586f;
 	constexpr float kGravity = 9.81f;
 
-	// War Thunder準拠: 天頂・天底のジンバル反転を防止する最大仰角
-	constexpr float kMaxSinElevation = 0.9996f;
-
 	// デッドゾーン
 	constexpr float kDeadZone = 0.003f;
 
@@ -85,17 +82,22 @@ void MouseAimController::Initialize()
 	bankPID_.SetGains(2.5f, 0.1f, 0.5f, 0.3f);
 
 	algorithmMode_ = AlgorithmMode::CascadePD;
-	cascadeRollKp_ = 4.50f;
-	cascadeRollKd_ = 0.22f;
-	cascadePitchKp_ = 2.40f;
-	cascadePitchKi_ = 0.60f;
-	cascadePitchKd_ = 0.35f;
-	cascadeYawKp_ = 3.40f;
-	cascadeYawKi_ = 0.00f;
-	cascadeYawKd_ = 0.35f;
+	cascadeRollKp_ = 5.80f;
+	cascadeRollKd_ = 0.28f;
+	cascadePitchKp_ = 5.40f;
+	cascadePitchKi_ = 2.80f;
+	cascadePitchKd_ = 0.48f;
+	cascadeYawKp_ = 5.40f;
+	cascadeYawKi_ = 3.20f;
+	cascadeYawKd_ = 0.48f;
 	cascadePitchIntegral_ = 0.0f;
 	cascadeYawIntegral_ = 0.0f;
+	bankElevIntegral_ = 0.0f;
 	inSplitS_ = false;
+	splitSSign_ = 1.0f;
+	hasPrevTargetDirection_ = false;
+	prevTargetDirection_ = targetDirection_;
+	filteredTargetAngVel_ = { 0.0f, 0.0f, 0.0f };
 	predictionSteps_ = 6;
 	predictionStepDt_ = 0.012f;
 	lastAngleErrorDeg_ = 0.0f;
@@ -107,14 +109,14 @@ void MouseAimController::Initialize()
 // ===========================================================
 // マウス相対移動量でカメラ視点基準の目標方向を回転
 // ===========================================================
-void MouseAimController::UpdateTargetDirection(long deltaX, long deltaY, const MyMath::Vector3& camRight, const MyMath::Vector3& camUp)
+void MouseAimController::UpdateTargetDirection(long deltaX, long deltaY, const MyMath::Vector3& camRight, const MyMath::Vector3& camUp, float fovScale)
 {
-	(void)camUp;
 	if (!enabled_) { return; }
 	if (deltaX == 0 && deltaY == 0) { return; }
 
-	float yawDelta = static_cast<float>(deltaX) * sensitivity_ * kAngleScale;
-	float pitchDelta = static_cast<float>(deltaY) * sensitivity_ * kAngleScale;
+	const float safeFovScale = std::clamp(fovScale, 0.20f, 2.0f);
+	float yawDelta = static_cast<float>(deltaX) * sensitivity_ * kAngleScale * safeFovScale;
+	float pitchDelta = static_cast<float>(deltaY) * sensitivity_ * kAngleScale * safeFovScale;
 
 	// 1フレーム内の極端なOSスパイク入力に対する安全ガード
 	constexpr float kMaxStepAngle = 0.85f;
@@ -129,16 +131,9 @@ void MouseAimController::UpdateTargetDirection(long deltaX, long deltaY, const M
 	MyMath::Vector3 rAxis = SafeNormalize(camRight, { 1.0f, 0.0f, 0.0f });
 	MyMath::Vector3 dirAfterPitch = RotateVectorAxisAngle(targetDirection_, rAxis, pitchDelta);
 
-	// 2. ヨー回転
-	const MyMath::Vector3 worldUp = { 0.0f, 1.0f, 0.0f };
-	MyMath::Vector3 dirAfterYaw = RotateVectorAxisAngle(dirAfterPitch, worldUp, yawDelta);
-
-	// 3. ジンバルロックガード
-	if (dirAfterYaw.y > kMaxSinElevation) {
-		dirAfterYaw.y = kMaxSinElevation;
-	} else if (dirAfterYaw.y < -kMaxSinElevation) {
-		dirAfterYaw.y = -kMaxSinElevation;
-	}
+	// 2. ヨー回転（カメラUp軸基準で高仰角・旋回中も入力方向を一致させる）
+	MyMath::Vector3 uAxis = SafeNormalize(camUp, { 0.0f, 1.0f, 0.0f });
+	MyMath::Vector3 dirAfterYaw = RotateVectorAxisAngle(dirAfterPitch, uAxis, yawDelta);
 
 	targetDirection_ = SafeNormalize(dirAfterYaw, targetDirection_);
 }
@@ -166,7 +161,27 @@ void MouseAimController::ResetToDirection(const MyMath::Vector3& forward)
 	bankPID_.Reset();
 	cascadePitchIntegral_ = 0.0f;
 	cascadeYawIntegral_ = 0.0f;
+	bankElevIntegral_ = 0.0f;
 	inSplitS_ = false;
+	splitSSign_ = 1.0f;
+	hasPrevTargetDirection_ = true;
+	prevTargetDirection_ = targetDirection_;
+	filteredTargetAngVel_ = { 0.0f, 0.0f, 0.0f };
+}
+
+
+// ===========================================================
+// 目標方向を保ったまま制御内部状態のみリセット
+// ===========================================================
+void MouseAimController::ResetControlState()
+{
+	cascadePitchIntegral_ = 0.0f;
+	cascadeYawIntegral_ = 0.0f;
+	bankElevIntegral_ = 0.0f;
+	inSplitS_ = false;
+	splitSSign_ = 1.0f;
+	hasPrevTargetDirection_ = false;
+	filteredTargetAngVel_ = { 0.0f, 0.0f, 0.0f };
 }
 
 
@@ -292,6 +307,28 @@ void MouseAimController::CalculateSteeringInput(
 	const MyMath::Vector3 evalRight = GetRightFromOrientation(evalOrient);
 
 	// =========================================================================
+	// 0. 目標角速度推定（動目標トラッキングFF）
+	// =========================================================================
+	if (hasPrevTargetDirection_) {
+		const MyMath::Vector3 c = MyMath::Cross(prevTargetDirection_, targetDirection_);
+		const float s = std::sqrt(c.x * c.x + c.y * c.y + c.z * c.z);
+		const float d = std::clamp(MyMath::Dot(prevTargetDirection_, targetDirection_), -1.0f, 1.0f);
+		const float ang = std::atan2(s, d);
+		MyMath::Vector3 rawW = { 0.0f, 0.0f, 0.0f };
+		if (s > 1e-6f && ang < 0.25f) {
+			const float rate = (std::min)(ang / deltaTime, 1.5f);
+			const float invS = 1.0f / s;
+			rawW = { c.x * invS * rate, c.y * invS * rate, c.z * invS * rate };
+		}
+		const float alpha = 1.0f - std::exp(-12.0f * deltaTime);
+		filteredTargetAngVel_.x += (rawW.x - filteredTargetAngVel_.x) * alpha;
+		filteredTargetAngVel_.y += (rawW.y - filteredTargetAngVel_.y) * alpha;
+		filteredTargetAngVel_.z += (rawW.z - filteredTargetAngVel_.z) * alpha;
+	}
+	prevTargetDirection_ = targetDirection_;
+	hasPrevTargetDirection_ = true;
+
+	// =========================================================================
 	// 1. 並行輸送水平基準ベクトルの更新と現在右バンク角 beta の算出
 	// =========================================================================
 	const MyMath::Vector3 worldUp = { 0.0f, 1.0f, 0.0f };
@@ -303,7 +340,7 @@ void MouseAimController::CalculateSteeringInput(
 	};
 	MyMath::Vector3 horizonUp = SafeNormalize(transportedProj, evalUp);
 
-	const float horizonWeight = 1.0f - SmoothStep(0.78f, 0.96f, std::fabs(evalForward.y));
+	const float horizonWeight = 1.0f - SmoothStep(0.82f, 0.97f, std::fabs(evalForward.y));
 	if (horizonWeight > 0.0001f) {
 		const float wDotF = MyMath::Dot(worldUp, evalForward);
 		const MyMath::Vector3 worldProj = {
@@ -328,236 +365,281 @@ void MouseAimController::CalculateSteeringInput(
 	}
 	transportedHorizonUp_ = horizonUp;
 
-	const MyMath::Vector3 horizonRight = SafeNormalize({
-		horizonUp.y * evalForward.z - horizonUp.z * evalForward.y,
-		horizonUp.z * evalForward.x - horizonUp.x * evalForward.z,
-		horizonUp.x * evalForward.y - horizonUp.y * evalForward.x
-	}, evalRight);
+	const MyMath::Vector3 horizonRight = SafeNormalize(MyMath::Cross(horizonUp, evalForward), evalRight);
 
 	// 右バンク角 beta: 右翼下げで正、outRoll 負が右ロール
-	const MyMath::Vector3 upCross = {
-		evalUp.y * horizonUp.z - evalUp.z * horizonUp.y,
-		evalUp.z * horizonUp.x - evalUp.x * horizonUp.z,
-		evalUp.x * horizonUp.y - evalUp.y * horizonUp.x
-	};
-	const float sinBeta = MyMath::Dot(upCross, evalForward);
+	const float sinBeta = MyMath::Dot(MyMath::Cross(evalUp, horizonUp), evalForward);
 	const float cosBeta = MyMath::Dot(evalUp, horizonUp);
 	const float beta = std::atan2(sinBeta, cosBeta);
 
 	// =========================================================================
-	// 2. 全天球方位角誤差・ワールド仰角差と天頂接平面誤差の連続ブレンド
+	// 2. 機体ローカル & 水平接平面の厳密な3D角度誤差
 	// =========================================================================
-	const float tRight = MyMath::Dot(targetDirection_, horizonRight);
-	const float tUp = MyMath::Dot(targetDirection_, horizonUp);
-	const float tFwd = MyMath::Dot(targetDirection_, evalForward);
-	const float tangentYaw = std::atan2(tRight, (std::max)(0.1f, tFwd));
-	const float tangentPitch = std::atan2(tUp, (std::max)(0.1f, tFwd));
+	const float lRight = MyMath::Dot(targetDirection_, evalRight);
+	const float lUp = MyMath::Dot(targetDirection_, evalUp);
+	const float lFwd = MyMath::Dot(targetDirection_, evalForward);
+	const float lTrans = std::hypot(lRight, lUp);
+	const float totalAngle = std::atan2(lTrans, lFwd);
+
+	const float pitchErr = (lTrans > 1e-6f) ? (totalAngle * (lUp / lTrans)) : 0.0f;
+	const float yawErr = (lTrans > 1e-6f) ? (totalAngle * (lRight / lTrans)) : 0.0f;
+
+	const float hRight = MyMath::Dot(targetDirection_, horizonRight);
+	const float hUp = MyMath::Dot(targetDirection_, horizonUp);
+	const float hTrans = std::hypot(hRight, hUp);
+	const float hYawErr = (hTrans > 1e-6f) ? (totalAngle * (hRight / hTrans)) : 0.0f;
+	const float hPitchErr = (hTrans > 1e-6f) ? (totalAngle * (hUp / hTrans)) : 0.0f;
 
 	const float thetaAc = std::asin(std::clamp(evalForward.y, -1.0f, 1.0f));
 	const float thetaTarget = std::asin(std::clamp(targetDirection_.y, -1.0f, 1.0f));
-	const float spherePitch = thetaTarget - thetaAc;
-
-	const float fHorizSq = evalForward.x * evalForward.x + evalForward.z * evalForward.z;
-	const float tHorizSq = targetDirection_.x * targetDirection_.x + targetDirection_.z * targetDirection_.z;
-	float sphereYaw = tangentYaw;
-	if (fHorizSq > 0.0001f && tHorizSq > 0.0001f) {
-		const float crossY = evalForward.z * targetDirection_.x - evalForward.x * targetDirection_.z;
-		const float dotXZ = evalForward.x * targetDirection_.x + evalForward.z * targetDirection_.z;
-		sphereYaw = std::atan2(crossY, dotXZ);
-	}
-
-	const float targetHorizonWeight = 1.0f - SmoothStep(0.78f, 0.96f, std::fabs(targetDirection_.y));
-	const float sphereWeight = horizonWeight * targetHorizonWeight;
-	const float deltaPsi = tangentYaw * (1.0f - sphereWeight) + sphereYaw * sphereWeight;
-	const float deltaTheta = tangentPitch * (1.0f - sphereWeight) + spherePitch * sphereWeight;
+	const float targetHorizonW = 1.0f - SmoothStep(0.82f, 0.97f, std::fabs(targetDirection_.y));
+	const float elevW = horizonWeight * targetHorizonW;
+	const float worldPitchErr = (thetaTarget - thetaAc) * elevW + hPitchErr * (1.0f - elevW);
 
 	// =========================================================================
-	// 3. 現在角速度の符号統一と目標世界角速度の算出
+	// 3. 現在角速度・空力パラメータ・動目標トラッキングFF
 	// =========================================================================
-	// 機首上げ角速度 omegaUp は -omega.x、右振り角速度 omegaRight は +omega.y
+	// 機首上げ角速度 omegaUp は -omega.x、右振り角速度 omegaRight は +omega.y、右ロール角速度 omegaRollRight は -omega.z
 	const float omegaUp = -localAngularVelocity.x;
 	const float omegaRight = localAngularVelocity.y;
 	const float omegaRollRight = -localAngularVelocity.z;
-	const float curYawRate = omegaUp * sinBeta + omegaRight * cosBeta;
 
 	const float eff = std::clamp(state.controlEfficiency, 0.15f, 1.5f);
 	const float maxPitchRate = kModelPitchRate * eff;
 	const float maxRollRate = kModelRollRate * eff;
 	const float maxYawRate = kModelYawRate * eff;
-	const float vSafe = (std::max)(40.0f, state.speed);
-	const float vEff = std::clamp(state.speed, 45.0f, 260.0f);
 
-	// ワールド仰角の微小リーキー積分器: 符号反転時は高速減衰
-	const float thetaIntInput = std::clamp(deltaTheta, -0.30f, 0.30f);
-	const bool signFlipped = (cascadePitchIntegral_ * thetaIntInput) < 0.0f;
-	const float leakRate = signFlipped ? 8.0f : 1.2f;
-	cascadePitchIntegral_ *= std::exp(-leakRate * deltaTime);
-	if (std::fabs(deltaTheta) < 0.40f && horizonWeight > 0.3f && cosBeta > 0.85f && std::fabs(deltaPsi) < 0.12f) {
-		cascadePitchIntegral_ = std::clamp(
-			cascadePitchIntegral_ + thetaIntInput * deltaTime,
-			-0.25f, 0.25f
-		);
+	const float fmDamp = 7.5f * ((state.speed > 30.0f) ? std::clamp(state.speed / 150.0f, 0.5f, 2.0f) : 1.0f);
+	const float aeroScale = (state.speed > 20.0f) ? std::clamp(state.speed / 120.0f, 0.25f, 1.8f) : 0.0f;
+
+	const float ffWeight = 0.78f * (1.0f - SmoothStep(0.30f, 0.70f, totalAngle));
+	// LH座標系: +evalRight 回りで機首下げのため機首上げ角速度は -Dot(w, evalRight)、+evalUp 回りで機首右振りのため +Dot(w, evalUp)
+	const float targetOmegaUpFF = std::clamp(-MyMath::Dot(filteredTargetAngVel_, evalRight), -1.1f, 1.1f) * ffWeight;
+	const float targetOmegaRightFF = std::clamp(MyMath::Dot(filteredTargetAngVel_, evalUp), -0.65f, 0.65f) * ffWeight;
+	const float targetHorizYawRate = std::clamp(MyMath::Dot(filteredTargetAngVel_, horizonUp), -1.0f, 1.0f) * ffWeight;
+	const float targetHorizPitchRate = std::clamp(-MyMath::Dot(filteredTargetAngVel_, horizonRight), -1.0f, 1.0f) * ffWeight;
+
+	// =========================================================================
+	// 4. 縦・背面機動判定（インメルマン／ループ／Split-S）＋ 目標ロール誤差算出
+	// =========================================================================
+	const bool isSidewaysHorizTurn = (std::fabs(targetDirection_.y) < 0.32f && std::fabs(evalForward.y) < 0.42f && std::fabs(hRight) > 0.55f);
+	const bool wantLoopPull = (!isSidewaysHorizTurn) && (
+		(evalForward.y > 0.48f && lUp > 0.12f && totalAngle > 0.22f) ||
+		(cosBeta < -0.55f && lUp > 0.18f && totalAngle > 0.25f && std::fabs(hRight) < 0.55f) ||
+		(std::fabs(evalForward.y) > 0.74f && totalAngle > 0.18f)
+	);
+	const float diveSplitThreshold = (state.speed > 180.0f) ? -0.52f : -0.62f;
+	const bool wantSplitS = (hPitchErr < diveSplitThreshold && std::fabs(hYawErr) < 0.60f && totalAngle > 0.50f && std::fabs(hRight) < 0.55f);
+	const bool wantOverTop = (totalAngle > 1.35f && lUp > 0.30f && std::fabs(lRight) < 0.45f && evalForward.y > 0.22f);
+
+	if (wantLoopPull || wantSplitS || wantOverTop) {
+		if (!inSplitS_) {
+			inSplitS_ = true;
+			if (std::fabs(hRight) > 0.04f) {
+				splitSSign_ = (hRight >= 0.0f) ? 1.0f : -1.0f;
+			} else if (std::fabs(beta) > 0.10f) {
+				splitSSign_ = (beta >= 0.0f) ? 1.0f : -1.0f;
+			} else {
+				splitSSign_ = 1.0f;
+			}
+		}
+	} else {
+		const bool reachedTarget = (totalAngle < 0.24f && std::fabs(evalForward.y) < 0.72f);
+		const bool switchedToHoriz = (isSidewaysHorizTurn && cosBeta > -0.15f);
+		if (reachedTarget || switchedToHoriz) {
+			inSplitS_ = false;
+		}
 	}
-	cascadeYawIntegral_ = 0.0f;
 
-	// 正負G制限を考慮した目標世界ピッチ角速度
+	const float curHY = omegaUp * sinBeta + omegaRight * cosBeta;
+	const float curHP = omegaUp * cosBeta - omegaRight * sinBeta;
+	const float leadW = 1.0f - SmoothStep(1.1f, 1.8f, totalAngle);
+	const float hYawLead = hYawErr - curHY * 0.07f * leadW;
+	const float hPitchLead = hPitchErr - curHP * 0.07f * leadW;
+	const float worldPitchLead = worldPitchErr - curHP * 0.07f * leadW;
+
+	const float availG = (std::max)(1.08f, state.availablePositiveG);
+	const float reqVertG = (std::max)(0.30f, 0.96f * std::cos(thetaAc));
+	const float maxLevelBank = std::acos(std::clamp(reqVertG / availG, 0.13f, 0.88f));
+
+	float betaDes = 0.0f;
+	float bankError = 0.0f;
+	if (inSplitS_) {
+		bankElevIntegral_ *= std::exp(-6.0f * deltaTime);
+		if (lTrans > 0.06f) {
+			if (lUp < -0.5f * lTrans && std::fabs(lRight) < 0.12f * lTrans) {
+				bankError = splitSSign_ * kPi;
+			} else {
+				bankError = std::atan2(lRight, lUp);
+			}
+		} else {
+			bankError = 0.0f;
+		}
+		betaDes = WrapAngle(beta + bankError);
+	} else {
+		const float sustainedBankW = SmoothStep(0.45f, 0.90f, totalAngle) * elevW;
+		const float bIntIn = std::clamp(worldPitchErr, -0.15f, 0.15f);
+		const float bLeak = ((bankElevIntegral_ * bIntIn) < 0.0f) ? 6.0f : 0.8f;
+		bankElevIntegral_ *= std::exp(-bLeak * deltaTime);
+		if (sustainedBankW > 0.2f) {
+			bankElevIntegral_ = std::clamp(bankElevIntegral_ + bIntIn * sustainedBankW * deltaTime, -0.35f, 0.35f);
+		}
+
+		if (totalAngle > 1.35f) {
+			const float turnSign = (std::fabs(hRight) > 0.04f)
+				? ((hRight >= 0.0f) ? 1.0f : -1.0f)
+				: ((beta >= 0.0f) ? 1.0f : -1.0f);
+			const float downSlice = SmoothStep(0.05f, 0.35f, -worldPitchErr);
+			const float elevBias = std::clamp(worldPitchLead * 2.5f + bankElevIntegral_ * 2.2f, -0.55f, 0.65f);
+			const float desiredLiftUp = std::clamp(std::cos(maxLevelBank) + elevBias - downSlice * 0.45f, -0.35f, 0.94f);
+			const float rawBank = std::atan2(turnSign * std::sin(maxLevelBank), desiredLiftUp);
+			const float overClimbExtra = SmoothStep(0.015f, 0.14f, -worldPitchErr) * 0.40f;
+			const float maxAllowedBank = (std::min)(2.15f, maxLevelBank + overClimbExtra + (2.15f - maxLevelBank) * downSlice);
+			betaDes = std::clamp(rawBank, -maxAllowedBank, maxAllowedBank);
+		} else {
+			const float vEff = std::clamp(state.speed, 50.0f, 240.0f);
+			const float sustainedW = SmoothStep(0.55f, 1.05f, totalAngle) * elevW;
+			const float slipBankAssist = std::clamp(-state.sideslip * cosBeta * 0.55f, -0.18f, 0.18f) * (1.0f - sustainedW);
+			const float psiDemand = std::clamp(hYawLead * 4.4f + targetHorizYawRate * 1.15f + slipBankAssist * 2.5f, -1.8f, 1.8f);
+			const float latAccel = vEff * psiDemand;
+
+			const float usedPitchLead = hPitchLead * (1.0f - sustainedW) + (worldPitchLead + bankElevIntegral_ * 1.4f) * sustainedW;
+			const float usedPitchErr = hPitchErr * (1.0f - sustainedW) + worldPitchErr * sustainedW;
+			const float thetaDemand = std::clamp(usedPitchLead * 3.5f + targetHorizPitchRate, -1.4f, 1.4f);
+
+			const float horizMag = std::fabs(hYawLead) + std::fabs(targetHorizYawRate) * 0.25f;
+			const float sliceAllow = SmoothStep(0.05f, 0.16f, horizMag);
+			const float vertAccel = (thetaDemand < 0.0f)
+				? (kGravity * std::cos(thetaAc) * (1.0f - 0.90f * sliceAllow * SmoothStep(0.03f, 0.18f, -usedPitchErr)) + vEff * thetaDemand * sliceAllow)
+				: (kGravity * std::cos(thetaAc) + vEff * thetaDemand);
+
+			const float bankEngage = SmoothStep(0.012f, 0.070f, std::hypot(hYawLead + targetHorizYawRate * 0.25f, (std::max)(0.0f, -hPitchLead - 0.20f)) + std::fabs(state.sideslip) * 0.4f);
+			const float desiredBankRaw = std::atan2(latAccel, vertAccel) * bankEngage;
+			const float downSlice = SmoothStep(0.03f, 0.18f, -usedPitchErr) * SmoothStep(0.05f, 0.16f, horizMag);
+			const float overClimbExtra = SmoothStep(0.015f, 0.14f, -usedPitchErr) * 0.35f * sustainedW;
+			const float baseCap = 1.45f * (1.0f - sustainedW) + (maxLevelBank + overClimbExtra) * sustainedW;
+			const float maxAllowedBank = (std::min)(2.40f, baseCap + (2.40f - baseCap) * downSlice);
+			betaDes = std::clamp(desiredBankRaw, -maxAllowedBank, maxAllowedBank);
+		}
+		bankError = WrapAngle(betaDes - beta) * horizonWeight;
+	}
+
+	float rollLimit = maxRollRate;
+	const bool isRollingOut = (!inSplitS_) && (beta * bankError < 0.0f) && (std::fabs(betaDes) < std::fabs(beta));
+	if (isRollingOut && std::fabs(state.aoa) > 0.12f) {
+		const float aoaFactor = SmoothStep(0.12f, 0.35f, std::fabs(state.aoa));
+		rollLimit = maxRollRate * (1.0f - 0.60f * aoaFactor);
+	}
+	if ((!inSplitS_) && std::fabs(bankError) > 1.8f && totalAngle < 0.24f) {
+		rollLimit = (std::min)(rollLimit, maxRollRate * 0.65f);
+	}
+
+	// =========================================================================
+	// 5. 機体ローカル直接ピッチ制御（臨界減衰PD + 狭帯域I + G/AoAリミット）
+	// =========================================================================
+	float pitchScale = 1.0f;
+	if (pitchErr < -0.08f && std::fabs(bankError) > 1.05f) {
+		pitchScale = 1.0f - 0.95f * SmoothStep(1.05f, 1.75f, std::fabs(bankError));
+	}
+
+	const float pIntIn = std::clamp(pitchErr, -0.06f, 0.06f);
+	const float pLeak = ((cascadePitchIntegral_ * pIntIn) < 0.0f) ? 10.0f : 1.5f;
+	cascadePitchIntegral_ *= std::exp(-pLeak * deltaTime);
+	if (std::fabs(pitchErr) < 0.10f) {
+		cascadePitchIntegral_ = std::clamp(cascadePitchIntegral_ + pIntIn * deltaTime, -0.15f, 0.15f);
+	}
+
+	constexpr float kPitchBrakeTau = 0.052f;
+	float omegaUpCmd = (cascadePitchKp_ * (pitchErr - (omegaUp - targetOmegaUpFF) * kPitchBrakeTau) +
+		cascadePitchKi_ * cascadePitchIntegral_ +
+		targetOmegaUpFF) * pitchScale;
+
 	const float posGLim = (std::max)(2.0f, state.positiveGLimit);
 	const float negGLim = (std::max)(1.0f, std::fabs(state.negativeGLimit));
-	const float rawMaxPosTheta = (posGLim * 0.90f * kGravity) / vSafe + 0.45f;
-	const float maxPosThetaRate = (std::min)(maxPitchRate, (std::max)(0.55f, rawMaxPosTheta));
-	const float maxNegLimit = maxPitchRate * 0.75f;
-	const float rawMaxNegTheta = (negGLim * 0.85f * kGravity) / vSafe + 0.35f;
-	float maxNegThetaRate = (std::min)(maxNegLimit, (std::max)(0.45f, rawMaxNegTheta));
-	const float absDeltaPsi = std::fabs(deltaPsi);
-	const float downDominance = (!inSplitS_)
-		? SmoothStep(0.01f, 0.08f, -deltaTheta - absDeltaPsi * 0.45f)
-		: 0.0f;
-	const float inTurnZone = SmoothStep(0.06f, 0.16f, absDeltaPsi) * (1.0f - downDominance);
-	if (inSplitS_ && cosBeta < -0.3f) {
-		maxNegThetaRate = maxPosThetaRate;
-	}
-	float thetaRateDes = deltaTheta * cascadePitchKp_ + cascadePitchIntegral_ * cascadePitchKi_;
-	thetaRateDes = std::clamp(thetaRateDes, -maxNegThetaRate, maxPosThetaRate);
+	const float vSafe = (std::max)(45.0f, state.speed);
+	const float speedSafeNegRate = (negGLim * 0.78f * kGravity) / vSafe + 0.30f;
 
-	// 目標水平旋回角速度
-	const float maxTurnLimit = maxPitchRate * 0.90f;
-	const float rawMaxTurn = ((std::max)(1.5f, state.availablePositiveG) * kGravity) / vSafe + 0.45f;
-	const float maxTurnRate = (std::min)(maxTurnLimit, (std::max)(0.55f, rawMaxTurn));
-	const float uprightPushFactor = (!inSplitS_)
-		? SmoothStep(0.04f, 0.18f, -deltaTheta) * (1.0f - inTurnZone)
-		: 0.0f;
-	const float pushTurnScale = 1.0f - 0.85f * uprightPushFactor;
-	const float psiRateDes = std::clamp(deltaPsi * cascadeYawKp_, -maxTurnRate, maxTurnRate) * pushTurnScale;
-
-	// =========================================================================
-	// 4. 2領域協調バンク目標とロールアウト予見
-	// =========================================================================
-	const float maxLevelBank = std::acos(
-		std::clamp(0.95f / (std::max)(1.10f, state.availablePositiveG), 0.11f, 0.82f)
-	);
-	const float deltaPsiLead = deltaPsi - curYawRate * 0.14f;
-	const float turnBlend = SmoothStep(0.030f, 0.095f, std::fabs(deltaPsiLead));
-
-	const float fineBank = std::clamp(deltaPsiLead * 2.4f, -0.24f, 0.24f);
-	const float psiRateForBank = std::clamp(deltaPsiLead * 3.8f, -maxTurnRate, maxTurnRate);
-	const float levelUpAccel = (std::max)(
-		0.50f * kGravity,
-		kGravity * std::cos(thetaAc) + vEff * (std::max)(0.0f, thetaRateDes)
-	);
-	const float latAccel = vEff * psiRateForBank;
-	const float turnUpAccel = kGravity * std::cos(thetaAc) + vEff * thetaRateDes;
-	const float minTurnUpAccel = -0.25f * std::fabs(latAccel);
-	const float clampedTurnUpAccel = (std::max)(minTurnUpAccel, turnUpAccel);
-	const float turnSliceWeight = (!inSplitS_ && state.speed > 95.0f) ? inTurnZone : 0.0f;
-	const float desiredUpAccel = levelUpAccel * (1.0f - turnSliceWeight) + clampedTurnUpAccel * turnSliceWeight;
-	const float turnBank = std::atan2(latAccel, desiredUpAccel);
-
-	float betaDes = (fineBank * (1.0f - turnBlend) + turnBank * turnBlend) * pushTurnScale;
-	const float downBankExtra = turnSliceWeight * SmoothStep(0.01f, 0.25f, -deltaTheta);
-	const float baseMaxBank = maxLevelBank + (1.82f - maxLevelBank) * downBankExtra;
-	const float effectiveMaxBank = baseMaxBank * (1.0f - 0.85f * uprightPushFactor);
-	betaDes = std::clamp(betaDes, -effectiveMaxBank, effectiveMaxBank);
-
-	// Split-S ヒステリシス管理: 急降下開始で背面ロールに入り、目標へ十分近づくまで背面を維持
-	if (deltaTheta < -1.35f && horizonWeight > 0.2f) {
-		inSplitS_ = true;
-	} else if (deltaTheta > -0.45f || horizonWeight <= 0.1f) {
-		inSplitS_ = false;
-	}
-	if (inSplitS_) {
-		float invTarget = (beta >= 0.0f) ? kPi : -kPi;
-		if (std::fabs(deltaPsi) > 0.12f) {
-			invTarget = (deltaPsi >= 0.0f) ? kPi : -kPi;
-		}
-		betaDes = invTarget;
-		if (cosBeta > -0.4f) {
-			thetaRateDes *= std::clamp(-cosBeta * 1.5f, 0.10f, 1.0f);
-		}
-	}
-
-	// =========================================================================
-	// 5. バンクアンドプル主体の機体軸投影と協調専用ラダー指令
-	// =========================================================================
-	const float bankError = WrapAngle(betaDes - beta);
-	const float desiredYawSign = (deltaPsi >= 0.0f) ? 1.0f : -1.0f;
-	const float bankDirAlign = sinBeta * desiredYawSign;
-	const float rollAlignGate = SmoothStep(0.45f, 0.88f, std::cos(bankError));
-	const float yawBankSignGate = SmoothStep(0.0f, 0.22f, bankDirAlign);
-	const float turnPitchGate = rollAlignGate * yawBankSignGate;
-	float omegaUpCmd = thetaRateDes * cosBeta + psiRateDes * sinBeta * turnPitchGate;
-
-	// AoA リミッター接近時・G上限接近時の達成可能ピッチ角速度を算出
-	float allowedPosPitchRate = maxPitchRate;
-	float allowedNegPitchRate = maxPitchRate;
+	float allowedPos = maxPitchRate;
+	float allowedNeg = (std::min)(maxPitchRate * 0.80f, (std::max)(0.30f, speedSafeNegRate));
 	if (state.aoaLimiterEnabled && state.speed > 25.0f) {
 		const float maxAoA = (std::max)(0.12f, state.maxAllowedAoA);
-		const float softAoA = maxAoA * 0.82f;
+		const float softAoA = maxAoA * 0.84f;
 		const float span = (std::max)(0.02f, maxAoA - softAoA);
 		if (state.aoa > softAoA) {
 			const float t = std::clamp((state.aoa - softAoA) / span, 0.0f, 1.0f);
-			allowedPosPitchRate *= (1.0f - 0.65f * t);
+			allowedPos *= (1.0f - 0.65f * t);
 		} else if (state.aoa < -softAoA) {
 			const float t = std::clamp((-state.aoa - softAoA) / span, 0.0f, 1.0f);
-			allowedNegPitchRate *= (1.0f - 0.65f * t);
+			allowedNeg *= (1.0f - 0.65f * t);
 		}
 	}
 
-	const float posGSoft = posGLim * 0.78f;
-	const float posGHard = posGLim * 0.96f;
+	const float posGSoft = posGLim * 0.82f;
+	const float posGHard = posGLim * 0.97f;
 	if (state.currentG > posGSoft) {
 		const float t = std::clamp((state.currentG - posGSoft) / (std::max)(0.2f, posGHard - posGSoft), 0.0f, 1.0f);
-		allowedPosPitchRate *= (1.0f - t);
+		allowedPos *= (1.0f - t);
 	}
-	const float negGSoft = -negGLim * 0.75f;
-	const float negGHard = -negGLim * 0.95f;
+	const float negGSoft = -negGLim * 0.58f;
+	const float negGHard = -negGLim * 0.88f;
 	if (state.currentG < negGSoft) {
 		const float t = std::clamp((negGSoft - state.currentG) / (std::max)(0.2f, negGSoft - negGHard), 0.0f, 1.0f);
-		allowedNegPitchRate *= (1.0f - t);
+		allowedNeg *= (1.0f - t);
 	}
 
-	omegaUpCmd = std::clamp(omegaUpCmd, -allowedNegPitchRate, allowedPosPitchRate);
+	omegaUpCmd = std::clamp(omegaUpCmd, -allowedNeg, allowedPos);
 
-	// 旋回自体はロールとピッチで実行し、ラダーは協調旋回と微小角精密照準のみ担当
-	const float gravityCoordYawRate = (kGravity * std::cos(thetaAc) * sinBeta) / vSafe;
-	const float rollCoordYawRate = std::clamp(
+	// =========================================================================
+	// 6. 機体ローカル協調・低横滑りラダー制御（小角精密照準 + 大旋回・縦機動協調）
+	// =========================================================================
+	const float yIntIn = std::clamp(yawErr, -0.04f, 0.04f);
+	const float yLeak = ((cascadeYawIntegral_ * yIntIn) < 0.0f) ? 10.0f : 1.5f;
+	cascadeYawIntegral_ *= std::exp(-yLeak * deltaTime);
+	if (std::fabs(yawErr) < 0.09f && std::fabs(beta) < 0.65f && totalAngle < 0.25f && std::fabs(state.sideslip) < 0.075f) {
+		cascadeYawIntegral_ = std::clamp(cascadeYawIntegral_ + yIntIn * deltaTime, -0.18f, 0.18f);
+	}
+
+	constexpr float kYawBrakeTau = 0.055f;
+	const float rollCoord = std::clamp(
 		omegaRollRight * std::sin(std::clamp(state.aoa, -0.45f, 0.45f)),
-		-0.65f,
-		0.65f
+		-0.80f,
+		0.80f
 	);
-	const float fineAimYawGate =
-		(1.0f - SmoothStep(0.070f, 0.130f, absDeltaPsi)) *
-		(1.0f - SmoothStep(0.35f, 0.65f, std::fabs(beta))) *
-		(1.0f - SmoothStep(0.035f, 0.075f, std::fabs(state.sideslip)));
-	const float fineTrimYawRate = std::clamp(deltaPsi * 3.2f, -0.18f, 0.18f) * fineAimYawGate;
-	const float omegaRightCmd = std::clamp(
-		gravityCoordYawRate + rollCoordYawRate + fineTrimYawRate,
-		-maxYawRate * 0.78f,
-		maxYawRate * 0.78f
-	);
+	const float coordWeight = SmoothStep(0.03f, 0.14f, std::fabs(state.aoa)) * SmoothStep(0.04f, 0.14f, totalAngle);
 
-	// =========================================================================
-	// 6. 逆モデルフィードフォワード + 角速度ダンピング + 横滑りダンパ
-	// =========================================================================
-	const float omegaRollRightCmd = std::clamp(bankError * cascadeRollKp_, -maxRollRate, maxRollRate);
-	const float rollFF = -omegaRollRightCmd / (kModelRollRate * eff);
-	const float rollRateTrack = -(omegaRollRightCmd - omegaRollRight) * cascadeRollKd_;
-	outRoll = std::clamp(rollFF + rollRateTrack, -1.0f, 1.0f);
-
-	const float pitchFF = -omegaUpCmd / (kModelPitchRate * eff);
-	const float pitchRateTrack = -(omegaUpCmd - omegaUp) * cascadePitchKd_;
-	outPitch = std::clamp(pitchFF + pitchRateTrack, -1.0f, 1.0f);
-
-	const float yawFF = omegaRightCmd / (kModelYawRate * eff);
-	const float yawRateTrack = (omegaRightCmd - omegaRight) * cascadeYawKd_;
-	const float slipDeadband = 0.030f * fineAimYawGate;
-	float effectiveSlip = 0.0f;
-	if (state.sideslip > slipDeadband) {
-		effectiveSlip = state.sideslip - slipDeadband;
-	} else if (state.sideslip < -slipDeadband) {
-		effectiveSlip = state.sideslip + slipDeadband;
+	const float fineAimW = (1.0f - SmoothStep(0.16f, 0.38f, totalAngle)) * (inSplitS_ ? 0.0f : 1.0f);
+	float rawAimYaw = cascadeYawKp_ * (yawErr - (omegaRight - targetOmegaRightFF) * kYawBrakeTau) +
+		cascadeYawKi_ * cascadeYawIntegral_ +
+		targetOmegaRightFF;
+	if (rawAimYaw > 0.0f && state.sideslip < -0.070f) {
+		rawAimYaw *= (1.0f - 0.78f * SmoothStep(0.070f, 0.135f, -state.sideslip));
+	} else if (rawAimYaw < 0.0f && state.sideslip > 0.070f) {
+		rawAimYaw *= (1.0f - 0.78f * SmoothStep(0.070f, 0.135f, state.sideslip));
 	}
-	const float sideslipDamper = std::clamp(effectiveSlip * 2.8f, -0.55f, 0.55f);
-	outYaw = std::clamp(yawFF + yawRateTrack + sideslipDamper, -1.0f, 1.0f);
+	const float aimYawCmd = std::clamp(rawAimYaw, -maxYawRate * 0.75f, maxYawRate * 0.75f);
+
+	const float slipCenterYaw = std::clamp(state.sideslip * 3.0f, -maxYawRate * 0.75f, maxYawRate * 0.75f);
+	float topRudderAssist = 0.0f;
+	if ((!inSplitS_) && horizonWeight > 0.3f && std::fabs(sinBeta) > 0.25f && worldPitchErr > 0.025f) {
+		const float assistMag = (std::min)(0.25f, worldPitchErr * 1.8f) * std::fabs(sinBeta);
+		topRudderAssist = (sinBeta >= 0.0f) ? -assistMag : assistMag;
+	}
+	const float coordTurnYaw = slipCenterYaw + topRudderAssist;
+	const float omegaRightCmd = std::clamp(aimYawCmd * fineAimW + coordTurnYaw * (1.0f - fineAimW) + rollCoord * coordWeight, -maxYawRate, maxYawRate);
+
+	const float weathervaneCancel = -(state.sideslip * 2.0f * aeroScale) / (std::max)(1.0f, fmDamp);
+	const float cancelWeight = fineAimW *
+		(1.0f - SmoothStep(0.060f, 0.115f, std::fabs(state.sideslip))) *
+		SmoothStep(0.001f, 0.012f, std::fabs(yawErr) + std::fabs(cascadeYawIntegral_));
+
+	// =========================================================================
+	// 7. 逆モデルフィードフォワード + 角速度追従ダンピング
+	// =========================================================================
+	constexpr float kRollBrakeTau = 0.045f;
+	const float omegaRollRightCmd = std::clamp((bankError - omegaRollRight * kRollBrakeTau) * cascadeRollKp_, -rollLimit, rollLimit);
+	outRoll = std::clamp(-omegaRollRightCmd / (kModelRollRate * eff) - (omegaRollRightCmd - omegaRollRight) * cascadeRollKd_, -1.0f, 1.0f);
+	outPitch = std::clamp(-omegaUpCmd / (kModelPitchRate * eff) - (omegaUpCmd - omegaUp) * cascadePitchKd_, -1.0f, 1.0f);
+	outYaw = std::clamp((omegaRightCmd + weathervaneCancel * cancelWeight) / (kModelYawRate * eff) + (omegaRightCmd - omegaRight) * cascadeYawKd_, -1.0f, 1.0f);
 }
 
 void MouseAimController::RecordErrorTelemetry(float angleErrorRad)

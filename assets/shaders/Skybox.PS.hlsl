@@ -15,23 +15,16 @@ struct Material {
 
 ConstantBuffer<Material> gMaterial : register(b0);
 
-// Cubemapテクスチャではなく2Dテクスチャとして equirectangular サンプリングする
-Texture2D<float32_t4> gTexture : register(t0);
+// Cubemapテクスチャとしてサンプリング
+TextureCube<float32_t4> gTexture : register(t0);
 SamplerState gSampler : register(s0);
 
 PixelShaderOutput main(VertexShaderOutput input) {
     PixelShaderOutput output;
     
-    // 3次元方向ベクトルを正規化
+    // 3次元方向ベクトルを正規化してCubemapを直接サンプリング
     float3 dir = normalize(input.texcoord);
-    
-    // 方向ベクトルから球面座標を計算し、UV座標に変換
-    float u = atan2(dir.x, dir.z) / (2.0f * 3.14159265f) + 0.5f;
-    float v = 0.5f - asin(dir.y) / 3.14159265f;
-    
-    float2 uv = float2(u, v);
-    
-    float32_t4 textureColor = gTexture.Sample(gSampler, uv);
+    float32_t4 textureColor = gTexture.Sample(gSampler, dir);
     output.color = textureColor * gMaterial.color;
     
     return output;

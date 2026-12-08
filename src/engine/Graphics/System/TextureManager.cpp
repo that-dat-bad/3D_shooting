@@ -29,11 +29,57 @@ void TextureManager::Initialize(DirectXCommon* dxCommon, SrvManager* srvManager)
 
 	textureDatas_.reserve(SrvManager::kMaxSRVCount_);
 	metadataByIndex_.fill(nullptr);
+	CreateFallbackWhiteCubemap();
 }
 
 void TextureManager::Finalize() {
 	textureDatas_.clear();
+	metadataByIndex_.fill(nullptr);
+	fallbackCubemapSrvIndex_ = 0;
 	instance_.reset();
+}
+
+void TextureManager::CreateFallbackWhiteCubemap() {
+	const std::string key = "__fallback_white_cube__";
+	if (textureDatas_.contains(key)) {
+		fallbackCubemapSrvIndex_ = textureDatas_[key].srvIndex;
+		return;
+	}
+
+	assert(srvManager_->CanAllocate());
+
+	DirectX::ScratchImage cubeImage;
+	HRESULT hr = cubeImage.InitializeCube(DXGI_FORMAT_R8G8B8A8_UNORM, 1, 1, 1, 1);
+	assert(SUCCEEDED(hr));
+
+	for (size_t face = 0; face < 6; ++face) {
+		const DirectX::Image* img = cubeImage.GetImage(0, face, 0);
+		if (img && img->pixels) {
+			img->pixels[0] = 255;
+			img->pixels[1] = 255;
+			img->pixels[2] = 255;
+			img->pixels[3] = 255;
+		}
+	}
+
+	TextureData& textureData = textureDatas_[key];
+	textureData.filePath = key;
+	textureData.metadata = cubeImage.GetMetadata();
+	textureData.resource = dxCommon_->CreateTextureResource(dxCommon_->GetDevice(), textureData.metadata);
+	textureData.intermediateResource = dxCommon_->UploadTextureData(textureData.resource.Get(), cubeImage);
+	dxCommon_->FlushTextureUploads();
+
+	textureData.srvIndex = srvManager_->Allocate();
+	textureData.srvHandleCPU = srvManager_->GetCPUDescriptorHandle(textureData.srvIndex);
+	textureData.srvHandleGPU = srvManager_->GetGPUDescriptorHandle(textureData.srvIndex);
+	srvManager_->CreateSRVforTextureCube(
+		textureData.srvIndex,
+		textureData.resource.Get(),
+		textureData.metadata.format,
+		UINT(textureData.metadata.mipLevels)
+	);
+
+	fallbackCubemapSrvIndex_ = textureData.srvIndex;
 }
 
 void TextureManager::LoadTexture(const std::string& filePath) {
@@ -66,7 +112,10 @@ void TextureManager::LoadTexture(const std::string& filePath) {
 	if (DirectX::IsCompressed(metadata.format) || (metadata.width <= 1 && metadata.height <= 1)) {
 		mipImages = std::move(image);
 	} else {
-		hr = DirectX::GenerateMipMaps(image.GetImages(), image.GetImageCount(), metadata, DirectX::TEX_FILTER_SRGB, 0, mipImages);
+		DirectX::TEX_FILTER_FLAGS mipFilter = DirectX::IsSRGB(metadata.format)
+			? DirectX::TEX_FILTER_SRGB
+			: DirectX::TEX_FILTER_DEFAULT;
+		hr = DirectX::GenerateMipMaps(image.GetImages(), image.GetImageCount(), metadata, mipFilter, 0, mipImages);
 		assert(SUCCEEDED(hr));
 	}
 
@@ -205,6 +254,71 @@ void TextureManager::LoadTextureFromRawPixels(const std::string& textureName, ui
 		textureData.metadata.format,
 		1 // mipLevels = 1 for raw pixels
 	);
+}
+
+uint32_t TextureManager::CreateDynamicTexture(
+	const std::string& textureName,
+	uint32_t width,
+	uint32_t height,
+	DXGI_FORMAT format,
+	D3D12_RESOURCE_STATES initialState) {
+	if (textureDatas_.contains(textureName)) {
+		return textureDatas_[textureName].srvIndex;
+	}
+
+	assert(srvManager_->CanAllocate());
+
+	D3D12_RESOURCE_DESC resourceDesc{};
+	resourceDesc.Width = width;
+	resourceDesc.Height = height;
+	resourceDesc.MipLevels = 1;
+	resourceDesc.DepthOrArraySize = 1;
+	resourceDesc.Format = format;
+	resourceDesc.SampleDesc.Count = 1;
+	resourceDesc.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
+
+	D3D12_HEAP_PROPERTIES heapProperties{};
+	heapProperties.Type = D3D12_HEAP_TYPE_DEFAULT;
+
+	Microsoft::WRL::ComPtr<ID3D12Resource> resource;
+	HRESULT hr = dxCommon_->GetDevice()->CreateCommittedResource(
+		&heapProperties,
+		D3D12_HEAP_FLAG_NONE,
+		&resourceDesc,
+		initialState,
+		nullptr,
+		IID_PPV_ARGS(&resource)
+	);
+	assert(SUCCEEDED(hr));
+
+	TextureData& textureData = textureDatas_[textureName];
+	textureData.filePath = textureName;
+	textureData.metadata.width = width;
+	textureData.metadata.height = height;
+	textureData.metadata.depth = 1;
+	textureData.metadata.arraySize = 1;
+	textureData.metadata.mipLevels = 1;
+	textureData.metadata.format = format;
+	textureData.metadata.dimension = DirectX::TEX_DIMENSION_TEXTURE2D;
+	textureData.resource = std::move(resource);
+	textureData.intermediateResource.Reset();
+
+	textureData.srvIndex = srvManager_->Allocate();
+	textureData.srvHandleCPU = srvManager_->GetCPUDescriptorHandle(textureData.srvIndex);
+	textureData.srvHandleGPU = srvManager_->GetGPUDescriptorHandle(textureData.srvIndex);
+
+	srvManager_->CreateSRVforTexture2D(
+		textureData.srvIndex,
+		textureData.resource.Get(),
+		format,
+		1
+	);
+
+	if (textureData.srvIndex < metadataByIndex_.size()) {
+		metadataByIndex_[textureData.srvIndex] = &textureData.metadata;
+	}
+
+	return textureData.srvIndex;
 }
 
 D3D12_GPU_DESCRIPTOR_HANDLE TextureManager::GetSrvHandleGPU(uint32_t textureIndex) {

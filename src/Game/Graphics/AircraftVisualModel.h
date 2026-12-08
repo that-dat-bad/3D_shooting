@@ -60,7 +60,7 @@ public:
 	void SetBaseRotation(const Vector3& rotate) { baseRotation_ = rotate; }
 	Vector3 GetBaseRotation() const { return baseRotation_; }
 
-	// 更新
+	// 更新 (deltaTime <= 0.0f の場合は動翼アクチュエータ補間を進めず行列更新のみ行う)
 	void Update(const Matrix4x4& parentWorldMatrix, float deltaTime);
 
 	// 描画
@@ -93,6 +93,22 @@ public:
 	// コクピットキャノピーのマテリアル設定
 	void SetupCanopyMaterial();
 
+	// 動翼・フラップ・エアブレーキ・降着装置・キャノピー等のボーン制御状態
+	struct ControlSurfaceState {
+		float pitch = 0.0f;        // -1.0(機首下げ) ~ +1.0(機首上げ)
+		float roll = 0.0f;         // -1.0(左ロール) ~ +1.0(右ロール)
+		float yaw = 0.0f;          // -1.0(左ヨー)   ~ +1.0(右ヨー)
+		float flap = 0.0f;         // 0.0(収納) ~ 1.0(全開)
+		float airBrake = 0.0f;     // 0.0(収納) ~ 1.0(全開)
+		float gear = 0.0f;         // 0.0(収納) ~ 1.0(展開)
+		float canopy = 0.0f;       // 0.0(閉)   ~ 1.0(開)
+		float throttle = 0.0f;     // 0.0 ~ 2.0(WEP)
+		float wheelSpinRad = 0.0f; // 車輪回転角 (rad)
+		float mach = 0.0f;         // マッハ数（ショックコーン制御用）
+	};
+	void SetControlSurfaceState(const ControlSurfaceState& state) { targetControlState_ = state; }
+	const ControlSurfaceState& GetControlSurfaceState() const { return currentControlState_; }
+
 private:
 	struct PartNode {
 		std::unique_ptr<Object3d> object = nullptr;
@@ -108,4 +124,7 @@ private:
 	Vector3 baseRotation_ = { 0.0f, static_cast<float>(M_PI), 0.0f }; // デフォルトは前後逆補正
 	float propellerAngle_ = 0.0f;
 	float propellerRpm_ = 2000.0f; // デフォルトRPM
+	bool isGearExtendedRestPose_ = false;
+	ControlSurfaceState targetControlState_{};
+	ControlSurfaceState currentControlState_{};
 };

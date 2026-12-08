@@ -81,23 +81,38 @@ void StageScene::TriggerGameOver() {
 	// 初撃爆破エフェクト
 	EffectManager::GetInstance()->EmitDestroyEffect(flightModel_.GetPosition());
 
-	// ベイルアウト時：キャノピー吹き飛ばし＆射出座席の火花演出
+	// ベイルアウト時：キャノピー吹き飛ばし＆射出座席の火花演出 (GPUパーティクル)
 	if (isBailout_) {
-		ParticleParameters ejectParams;
-		Vector3 upDir = flightModel_.GetUpDirection();
-		ejectParams.minVelocity = Add(flightModel_.GetVelocity(), Multiply(15.0f, upDir));
-		ejectParams.maxVelocity = Add(flightModel_.GetVelocity(), Multiply(25.0f, upDir));
-		ejectParams.minColor = { 1.0f, 0.85f, 0.40f, 1.0f };
-		ejectParams.maxColor = { 1.0f, 0.95f, 0.70f, 1.0f };
-		ejectParams.minLifeTime = 0.8f;
-		ejectParams.maxLifeTime = 1.4f;
-		ejectParams.minScale = 0.2f;
-		ejectParams.maxScale = 0.6f;
-		ejectParams.endScale = 0.0f;
-		ejectParams.fadeOut = true;
-		ejectParams.isStretched = true;
-		ejectParams.stretchFactor = 0.08f;
-		ParticleManager::GetInstance()->Emit("ExplosionSpark", Add(flightModel_.GetPosition(), Multiply(1.5f, upDir)), ejectParams, 15);
+		if (GPUParticleManager* gpu = GPUParticleManager::GetInstance(); gpu && gpu->IsInitialized()) {
+			const Vector3 upDir = flightModel_.GetUpDirection();
+			const Vector3 baseVel = flightModel_.GetVelocity();
+			GpuParticleEmitDesc ejectDesc{};
+			ejectDesc.origin = Add(flightModel_.GetPosition(), Multiply(1.5f, upDir));
+			ejectDesc.randomPositionRange = 0.6f;
+			ejectDesc.minVelocity = Add(Add(baseVel, Multiply(15.0f, upDir)), { -3.5f, -2.0f, -3.5f });
+			ejectDesc.maxVelocity = Add(Add(baseVel, Multiply(25.0f, upDir)), {  3.5f,  4.0f,  3.5f });
+			ejectDesc.acceleration = { 0.0f, -14.0f, 0.0f };
+			ejectDesc.minColor = { 1.0f, 0.85f, 0.40f, 1.0f };
+			ejectDesc.maxColor = { 1.0f, 0.95f, 0.70f, 1.0f };
+			ejectDesc.minLifeTime = 0.7f;
+			ejectDesc.maxLifeTime = 1.3f;
+			ejectDesc.minScale = 0.20f;
+			ejectDesc.maxScale = 0.45f;
+			ejectDesc.endScale = 0.04f;
+			ejectDesc.scaleEasing = 0.75f;
+			ejectDesc.count = 28u;
+			ejectDesc.flags = GPUParticleFlags::kFadeOut | GPUParticleFlags::kAdditive |
+			                  GPUParticleFlags::kBlackbody | GPUParticleFlags::kStretched |
+			                  GPUParticleFlags::kWorldUnitsPerSec;
+			ejectDesc.shape = GPUParticleShape::SparkStreak;
+			ejectDesc.drag = 0.6f;
+			ejectDesc.stretchFactor = 0.07f;
+			ejectDesc.minTemperature = 0.85f;
+			ejectDesc.maxTemperature = 1.15f;
+			ejectDesc.coolingRate = 0.55f;
+			ejectDesc.emissiveIntensity = 2.0f;
+			gpu->EnqueueRichEmit(ejectDesc);
+		}
 	}
 
 	// カメラシェイクによる被弾・撃墜の強烈な物理的衝撃
@@ -259,6 +274,12 @@ void StageScene::PlayerCollisionBody::OnCollision(ICollisionBody3D* other) {
 
 void StageScene::CheckPartDestructionEvents() {
 	const auto& dm = flightModel_.GetDamageModel();
+	constexpr int kMaxDebrisPerFrame = 4;
+	int spawnedDebrisThisFrame = 0;
+	bool emittedDestroyEffectThisFrame = false;
+	const bool isFatalDestruction = isGameOver_ || flightModel_.GetAirframe().IsDestroyed();
+	GPUParticleManager* gpu = GPUParticleManager::GetInstance();
+	const bool gpuReady = (gpu && gpu->IsInitialized());
 
 	for (int i = 0; i < DamageModel::kPartCount; ++i) {
 		DamagePart part = static_cast<DamagePart>(i);
@@ -268,41 +289,74 @@ void StageScene::CheckPartDestructionEvents() {
 				// 1. ビジュアル側を非表示化
 				aircraftVisualModel_.SetPartVisible(part, false);
 
-				// 2. 切断破片を生成しワールドへ放出して物理運動
-				Matrix4x4 partWorldMatrix = aircraftVisualModel_.GetPartWorldMatrix(part);
-				Vector3 baseVelocity = flightModel_.GetVelocity();
-				Vector3 ejectForce = Multiply(6.0f, flightModel_.GetRightDirection());
-				if (part == DamagePart::Wing_L || part == DamagePart::Wing1_L || part == DamagePart::Wing2_L) {
-					ejectForce = Multiply(-6.0f, flightModel_.GetRightDirection());
+				// 2. 切断破片を生成しワールドへ放出して物理運動（1フレーム上限付き）
+				if (spawnedDebrisThisFrame < kMaxDebrisPerFrame) {
+					Matrix4x4 partWorldMatrix = aircraftVisualModel_.GetPartWorldMatrix(part);
+					Vector3 baseVelocity = flightModel_.GetVelocity();
+					Vector3 ejectForce = Multiply(6.0f, flightModel_.GetRightDirection());
+					if (part == DamagePart::Wing_L || part == DamagePart::Wing1_L || part == DamagePart::Wing2_L) {
+						ejectForce = Multiply(-6.0f, flightModel_.GetRightDirection());
+					}
+
+					Model* mainModel = ModelManager::GetInstance()->FindModel("Resources/models/m21.gltf");
+					if (!mainModel) {
+						mainModel = ModelManager::GetInstance()->FindModel("Resources/models/m21_wg.gltf");
+					}
+					static const std::unordered_map<DamagePart, std::string> kPartNodeNameMap = {
+						{ DamagePart::Fuse, "Fuse" },
+						{ DamagePart::Wing_L, "Wing_L" },
+						{ DamagePart::Wing1_L, "Wing1_L" },
+						{ DamagePart::Wing2_L, "Wing2_L" },
+						{ DamagePart::Wing_R, "Wing_R" },
+						{ DamagePart::Wing1_R, "Wing1_R" },
+						{ DamagePart::Wing2_R, "Wing2_R" },
+						{ DamagePart::Tail, "Tail" },
+					};
+
+					std::string nodeName = "";
+					auto itMap = kPartNodeNameMap.find(part);
+					if (itMap != kPartNodeNameMap.end()) {
+						nodeName = itMap->second;
+					}
+
+					DebrisManager::GetInstance()->SpawnDebris(mainModel, partWorldMatrix, baseVelocity, ejectForce, nodeName);
+					++spawnedDebrisThisFrame;
 				}
 
-				Model* mainModel = ModelManager::GetInstance()->FindModel("Resources/models/m21.gltf");
-				if (!mainModel) {
-					mainModel = ModelManager::GetInstance()->FindModel("Resources/models/m21_wg.gltf");
-				}
-				static const std::unordered_map<DamagePart, std::string> kPartNodeNameMap = {
-					{ DamagePart::Fuse, "Fuse" },
-					{ DamagePart::Wing_L, "Wing_L" },
-					{ DamagePart::Wing1_L, "Wing1_L" },
-					{ DamagePart::Wing2_L, "Wing2_L" },
-					{ DamagePart::Wing_R, "Wing_R" },
-					{ DamagePart::Wing1_R, "Wing1_R" },
-					{ DamagePart::Wing2_R, "Wing2_R" },
-					{ DamagePart::Tail, "Tail" },
-				};
-
-				std::string nodeName = "";
-				auto itMap = kPartNodeNameMap.find(part);
-				if (itMap != kPartNodeNameMap.end()) {
-					nodeName = itMap->second;
-				}
-
-				DebrisManager::GetInstance()->SpawnDebris(mainModel, partWorldMatrix, baseVelocity, ejectForce, nodeName);
-
-				// 3. 切断面からの破片発煙エフェクト
+				// 3. 切断面からの破片発煙・火花エフェクト（同フレームの多重フル爆発を抑止）
 				Vector3 partPos = aircraftVisualModel_.GetPartWorldPosition(part);
-				if (EffectManager::GetInstance()) {
-					EffectManager::GetInstance()->EmitDestroyEffect(partPos);
+				if (!isFatalDestruction && !emittedDestroyEffectThisFrame) {
+					if (EffectManager::GetInstance()) {
+						EffectManager::GetInstance()->EmitDestroyEffect(partPos);
+					}
+					emittedDestroyEffectThisFrame = true;
+				} else if (gpuReady) {
+					GpuParticleEmitDesc breakSparks{};
+					breakSparks.origin = partPos;
+					breakSparks.randomPositionRange = 0.6f;
+					breakSparks.minLifeTime = 0.25f;
+					breakSparks.maxLifeTime = 0.60f;
+					breakSparks.minScale = 0.14f;
+					breakSparks.maxScale = 0.30f;
+					breakSparks.endScale = 0.03f;
+					breakSparks.scaleEasing = 0.7f;
+					breakSparks.minColor = { 1.0f, 0.72f, 0.25f, 0.95f };
+					breakSparks.maxColor = { 1.0f, 0.95f, 0.55f, 1.00f };
+					breakSparks.acceleration = { 0.0f, -14.0f, 0.0f };
+					breakSparks.count = 16u;
+					breakSparks.flags = GPUParticleFlags::kFadeOut | GPUParticleFlags::kAdditive |
+					                    GPUParticleFlags::kBlackbody | GPUParticleFlags::kStretched |
+					                    GPUParticleFlags::kSphereEmit | GPUParticleFlags::kWorldUnitsPerSec;
+					breakSparks.shape = GPUParticleShape::SparkStreak;
+					breakSparks.radialSpeedMin = 8.0f;
+					breakSparks.radialSpeedMax = 24.0f;
+					breakSparks.drag = 0.7f;
+					breakSparks.stretchFactor = 0.06f;
+					breakSparks.minTemperature = 0.85f;
+					breakSparks.maxTemperature = 1.15f;
+					breakSparks.coolingRate = 0.6f;
+					breakSparks.emissiveIntensity = 1.9f;
+					gpu->EnqueueRichEmit(breakSparks);
 				}
 			}
 		}
@@ -381,11 +435,10 @@ void StageScene::UpdateEndSequence(float dt) {
 		Quaternion comb = qMul(qR, qMul(qY, qP));
 		flightModel_.SetOrientation(qMul(comb, flightModel_.GetOrientation()));
 
-		// 3. 機体からの激しい火炎・濃密黒煙・火花トレイルの連続放出
+		// 3. 機体からの激しい火炎・濃密黒煙・火花トレイルの連続放出 (GPUパーティクル)
 		gameOverBurnTimer_ += dt;
-		if (gameOverBurnTimer_ >= 0.020f) {
+		if (gameOverBurnTimer_ >= 0.033f) {
 			gameOverBurnTimer_ = 0.0f;
-			ParticleManager* pm = ParticleManager::GetInstance();
 			Vector3 planePos = flightModel_.GetPosition();
 			Vector3 planeFwd = flightModel_.GetForwardDirection();
 			Vector3 planeRight = flightModel_.GetRightDirection();
@@ -394,102 +447,127 @@ void StageScene::UpdateEndSequence(float dt) {
 			Vector3 firePos1 = Add(planePos, Multiply(-3.5f, planeFwd));
 			Vector3 firePos2 = Add(Add(planePos, Multiply(-1.2f, planeFwd)), Multiply(1.8f, planeRight));
 
-			// 機体後流への気流オフセット
-			Vector3 slipstream = Multiply(-0.06f, planeFwd);
+			if (GPUParticleManager* gpu = GPUParticleManager::GetInstance(); gpu && gpu->IsInitialized()) {
+				const Vector3 trailBaseVel = Add(Multiply(0.15f, gameOverVelocity_), Multiply(-6.0f, planeFwd));
 
-			// ========================================================
-			// A. 激しく燃え盛る火炎
-			// ========================================================
-			ParticleParameters fireParams;
-			fireParams.minVelocity = Add(slipstream, { -0.04f, -0.01f, -0.04f });
-			fireParams.maxVelocity = Add(slipstream, {  0.04f,  0.06f,  0.04f });
-			fireParams.minColor = { 1.0f, 0.40f, 0.06f, 0.95f };
-			fireParams.maxColor = { 1.0f, 0.95f, 0.35f, 1.0f }; // 高温発光コア
-			fireParams.minLifeTime = 0.40f;
-			fireParams.maxLifeTime = 0.75f;
-			fireParams.minScale = 4.5f;
-			fireParams.maxScale = 7.5f;
-			fireParams.endScale = 14.0f; // 炎が後方で大きく膨張しながら燃え盛る
-			fireParams.fadeOut = true;
-			fireParams.scaleEasing = 0.4f;
-			fireParams.minRotation = 0.0f;
-			fireParams.maxRotation = 6.283f;
-			fireParams.minRotationSpeed = -4.0f;
-			fireParams.maxRotationSpeed = 4.0f;
-			pm->Emit("ExplosionFire", firePos1, fireParams, 4);
-			pm->Emit("ExplosionFire", firePos2, fireParams, 3);
-			pm->Emit("ExplosionFire", planePos, fireParams, 2);
+				// A. 黒体放射火炎コア
+				GpuParticleEmitDesc fireDesc{};
+				fireDesc.randomPositionRange = 0.9f;
+				fireDesc.minVelocity = Add(trailBaseVel, { -2.5f, 0.5f, -2.5f });
+				fireDesc.maxVelocity = Add(trailBaseVel, {  2.5f, 4.0f,  2.5f });
+				fireDesc.acceleration = { 0.0f, 3.5f, 0.0f };
+				fireDesc.minLifeTime = 0.28f;
+				fireDesc.maxLifeTime = 0.52f;
+				fireDesc.minScale = 2.6f;
+				fireDesc.maxScale = 4.6f;
+				fireDesc.endScale = 8.5f;
+				fireDesc.scaleEasing = 0.45f;
+				fireDesc.minRotation = 0.0f;
+				fireDesc.maxRotation = 6.283185f;
+				fireDesc.minRotationSpeed = -2.0f;
+				fireDesc.maxRotationSpeed = 2.0f;
+				fireDesc.minColor = { 1.0f, 0.45f, 0.08f, 0.72f };
+				fireDesc.maxColor = { 1.0f, 0.92f, 0.35f, 0.92f };
+				fireDesc.flags = GPUParticleFlags::kFadeOut | GPUParticleFlags::kAdditive |
+				                 GPUParticleFlags::kBlackbody | GPUParticleFlags::kCurlNoise |
+				                 GPUParticleFlags::kSoftParticle | GPUParticleFlags::kWorldUnitsPerSec;
+				fireDesc.shape = GPUParticleShape::SmokeCloud;
+				fireDesc.drag = 2.2f;
+				fireDesc.curlStrength = 6.0f;
+				fireDesc.curlFrequency = 0.11f;
+				fireDesc.minTemperature = 0.85f;
+				fireDesc.maxTemperature = 1.15f;
+				fireDesc.coolingRate = 1.4f;
+				fireDesc.emissiveIntensity = 1.75f;
+				fireDesc.softDistance = 3.5f;
 
-			// ========================================================
-			// B. 内部着火煙
-			// ========================================================
-			ParticleParameters glowingSmoke;
-			glowingSmoke.minVelocity = { -0.035f, 0.02f, -0.035f };
-			glowingSmoke.maxVelocity = {  0.035f, 0.05f,  0.035f };
-			glowingSmoke.minColor = { 0.50f, 0.18f, 0.05f, 0.75f };
-			glowingSmoke.maxColor = { 0.75f, 0.30f, 0.08f, 0.90f };
-			glowingSmoke.minLifeTime = 0.6f;
-			glowingSmoke.maxLifeTime = 1.0f;
-			glowingSmoke.minScale = 5.0f;
-			glowingSmoke.maxScale = 8.0f;
-			glowingSmoke.endScale = 18.0f;
-			glowingSmoke.fadeOut = true;
-			glowingSmoke.scaleEasing = 0.45f;
-			glowingSmoke.minRotation = 0.0f;
-			glowingSmoke.maxRotation = 6.283f;
-			glowingSmoke.minRotationSpeed = -1.2f;
-			glowingSmoke.maxRotationSpeed = 1.2f;
-			pm->Emit("ExplosionSmoke", firePos1, glowingSmoke, 3);
-			pm->Emit("ExplosionSmoke", firePos2, glowingSmoke, 2);
+				fireDesc.origin = firePos1;
+				fireDesc.count = 4u;
+				gpu->EnqueueRichEmit(fireDesc);
 
-			// ========================================================
-			// C. 濃密黒煙トレイル
-			// ========================================================
-			ParticleParameters smokeParams;
-			smokeParams.minVelocity = { -0.03f, 0.02f, -0.03f };
-			smokeParams.maxVelocity = {  0.03f, 0.05f,  0.03f };
-			smokeParams.minColor = { 0.06f, 0.06f, 0.07f, 0.85f };
-			smokeParams.maxColor = { 0.14f, 0.14f, 0.16f, 0.95f };
-			smokeParams.minLifeTime = 1.8f;
-			smokeParams.maxLifeTime = 2.8f; // 航跡煙を生成
-			smokeParams.minScale = 4.5f;
-			smokeParams.maxScale = 7.5f;
-			smokeParams.endScale = 22.0f; // 後方で巨大な黒煙の帯に膨張
-			smokeParams.fadeOut = true;
-			smokeParams.scaleEasing = 0.40f;
-			smokeParams.minRotation = 0.0f;
-			smokeParams.maxRotation = 6.283f;
-			smokeParams.minRotationSpeed = -0.5f;
-			smokeParams.maxRotationSpeed = 0.5f;
-			pm->Emit("ExplosionSmoke", firePos1, smokeParams, 3);
-			pm->Emit("ExplosionSmoke", firePos2, smokeParams, 2);
+				fireDesc.origin = firePos2;
+				fireDesc.count = 3u;
+				gpu->EnqueueRichEmit(fireDesc);
 
-			// ========================================================
-			// D. 飛散する火の粉・燃焼スパーク
-			// ========================================================
-			ParticleParameters sparkParams;
-			Vector3 sparkBaseVel = Multiply(2.0f, slipstream);
-			sparkParams.minVelocity = Add(sparkBaseVel, { -0.12f, -0.06f, -0.12f });
-			sparkParams.maxVelocity = Add(sparkBaseVel, {  0.12f,  0.12f,  0.12f });
-			sparkParams.minColor = { 1.0f, 0.65f, 0.15f, 1.0f };
-			sparkParams.maxColor = { 1.0f, 0.95f, 0.40f, 1.0f };
-			sparkParams.minLifeTime = 0.35f;
-			sparkParams.maxLifeTime = 0.75f;
-			sparkParams.minScale = 0.15f;
-			sparkParams.maxScale = 0.45f;
-			sparkParams.endScale = 0.0f;
-			sparkParams.fadeOut = true;
-			sparkParams.isStretched = true;
-			sparkParams.stretchFactor = 0.08f;
-			pm->Emit("ExplosionSpark", firePos1, sparkParams, 5);
-			pm->Emit("ExplosionSpark", firePos2, sparkParams, 3);
+				// B. カールノイズ濃密黒煙トレイル
+				GpuParticleEmitDesc smokeDesc{};
+				smokeDesc.randomPositionRange = 1.2f;
+				smokeDesc.minVelocity = Add(trailBaseVel, { -2.2f, 1.0f, -2.2f });
+				smokeDesc.maxVelocity = Add(trailBaseVel, {  2.2f, 3.8f,  2.2f });
+				smokeDesc.acceleration = { 0.0f, 2.2f, 0.0f };
+				smokeDesc.minLifeTime = 1.35f;
+				smokeDesc.maxLifeTime = 2.25f;
+				smokeDesc.minScale = 3.2f;
+				smokeDesc.maxScale = 5.6f;
+				smokeDesc.endScale = 13.5f;
+				smokeDesc.scaleEasing = 0.45f;
+				smokeDesc.minRotation = 0.0f;
+				smokeDesc.maxRotation = 6.283185f;
+				smokeDesc.minRotationSpeed = -0.8f;
+				smokeDesc.maxRotationSpeed = 0.8f;
+				smokeDesc.minColor = { 0.06f, 0.06f, 0.07f, 0.55f };
+				smokeDesc.maxColor = { 0.16f, 0.14f, 0.14f, 0.78f };
+				smokeDesc.flags = GPUParticleFlags::kFadeOut | GPUParticleFlags::kCurlNoise |
+				                  GPUParticleFlags::kSoftParticle | GPUParticleFlags::kWorldUnitsPerSec;
+				smokeDesc.shape = GPUParticleShape::SmokeCloud;
+				smokeDesc.drag = 1.4f;
+				smokeDesc.curlStrength = 7.5f;
+				smokeDesc.curlFrequency = 0.08f;
+				smokeDesc.emissiveIntensity = 1.0f;
+				smokeDesc.softDistance = 4.5f;
+
+				smokeDesc.origin = firePos1;
+				smokeDesc.count = 4u;
+				gpu->EnqueueRichEmit(smokeDesc);
+
+				smokeDesc.origin = firePos2;
+				smokeDesc.count = 2u;
+				gpu->EnqueueRichEmit(smokeDesc);
+
+				// C. 飛散する火の粉・燃焼スパーク（地形バウンド対応）
+				const Vector3 sparkBaseVel = Add(Multiply(0.35f, gameOverVelocity_), Multiply(-14.0f, planeFwd));
+				GpuParticleEmitDesc sparkDesc{};
+				sparkDesc.randomPositionRange = 0.8f;
+				sparkDesc.minVelocity = Add(sparkBaseVel, { -8.0f, -4.0f, -8.0f });
+				sparkDesc.maxVelocity = Add(sparkBaseVel, {  8.0f, 10.0f,  8.0f });
+				sparkDesc.acceleration = { 0.0f, -18.0f, 0.0f };
+				sparkDesc.minLifeTime = 0.35f;
+				sparkDesc.maxLifeTime = 0.75f;
+				sparkDesc.minScale = 0.16f;
+				sparkDesc.maxScale = 0.36f;
+				sparkDesc.endScale = 0.04f;
+				sparkDesc.scaleEasing = 0.75f;
+				sparkDesc.minColor = { 1.0f, 0.68f, 0.18f, 0.95f };
+				sparkDesc.maxColor = { 1.0f, 0.96f, 0.48f, 1.00f };
+				sparkDesc.flags = GPUParticleFlags::kFadeOut | GPUParticleFlags::kAdditive |
+				                  GPUParticleFlags::kBlackbody | GPUParticleFlags::kStretched |
+				                  GPUParticleFlags::kFloorBounce | GPUParticleFlags::kWorldUnitsPerSec;
+				sparkDesc.shape = GPUParticleShape::SparkStreak;
+				sparkDesc.drag = 0.4f;
+				sparkDesc.stretchFactor = 0.065f;
+				sparkDesc.minTemperature = 0.82f;
+				sparkDesc.maxTemperature = 1.12f;
+				sparkDesc.coolingRate = 0.7f;
+				sparkDesc.floorY = crashFloorY;
+				sparkDesc.useCustomFloorY = true;
+				sparkDesc.restitution = 0.45f;
+				sparkDesc.emissiveIntensity = 1.9f;
+
+				sparkDesc.origin = firePos1;
+				sparkDesc.count = 6u;
+				gpu->EnqueueRichEmit(sparkDesc);
+
+				sparkDesc.origin = firePos2;
+				sparkDesc.count = 4u;
+				gpu->EnqueueRichEmit(sparkDesc);
+			}
 
 			// 炎の動的ライト
 			PointLight* pLight = Object3dCommon::GetInstance()->GetPointLightData();
 			if (pLight) {
 				pLight->position = firePos1;
 				pLight->color = { 1.0f, 0.55f, 0.12f, 1.0f };
-				pLight->intensity = 60.0f + 25.0f * std::sin(endSeqTimer_ * 30.0f);
+				pLight->intensity = 14.0f + 5.0f * std::sin(endSeqTimer_ * 30.0f);
 				pLight->radius = 120.0f;
 				pLight->decay = 2.0f;
 			}

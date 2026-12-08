@@ -157,6 +157,9 @@ private:
 	float throttle_ = 0.6f;
 	float wepDetentTimer_ = 0.0f;
 	bool holdWForWep_ = false;
+	float manualPitchSmoothed_ = 0.0f;
+	float manualRollSmoothed_ = 0.0f;
+	float manualYawSmoothed_ = 0.0f;
 
 	bool isFiringThisFrame_ = false;
 	MuzzleFlashState muzzleFlash_{};

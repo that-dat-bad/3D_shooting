@@ -30,7 +30,7 @@ PixelShaderOutput main(VertexShaderOutput input)
     float vignette = correct.x * correct.y * 16.0f;
     
     // ビネット暗転処理
-    float blackoutFactor = saturate(pow(vignette, intensity));
+    float blackoutFactor = saturate(pow(max(vignette, 0.0f), max(intensity, 0.0f)));
     output.color.rgb *= blackoutFactor;
 
     // カラーオーバーレイ処理

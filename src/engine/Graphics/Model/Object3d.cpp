@@ -94,6 +94,9 @@ void Object3d::Draw() {
 	// コマンドリストの取得
 	ID3D12GraphicsCommandList* commandList = object3dCommon_->GetDirectXCommon()->GetCommandList();
 
+	// グラフィックスPSO/ルートシグネチャ設定前にCSスキニングを完了させる
+	model_->DispatchSkinning(commandList);
+
 	commandList->SetGraphicsRootSignature(object3dCommon_->GetRootSignature());
 	commandList->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
 	if (customPipelineState_) {
@@ -123,15 +126,11 @@ void Object3d::Draw() {
 
 	// 環境マップテクスチャの設定
 	uint32_t useEnvTexIndex = (envTextureOverride_ != 0) ? envTextureOverride_ : object3dCommon_->GetDefaultEnvTextureIndex();
+	if (useEnvTexIndex == 0) {
+		useEnvTexIndex = TextureManager::GetInstance()->GetFallbackCubemapIndex();
+	}
 	if (useEnvTexIndex != 0) {
 		commandList->SetGraphicsRootDescriptorTable(8, TextureManager::GetInstance()->GetSrvHandleGPU(useEnvTexIndex));
-	}
-	else {
-		// 0だとバインドできずD3D12のエラーになる可能性があるため、ダミーテクスチャをバインド
-		uint32_t dummyIndex = TextureManager::GetInstance()->GetTextureIndexByFilePath("assets/textures/uvChecker.png");
-		if (dummyIndex != 0) {
-			commandList->SetGraphicsRootDescriptorTable(8, TextureManager::GetInstance()->GetSrvHandleGPU(dummyIndex));
-		}
 	}
 
 	if (!targetNodeNames_.empty()) {

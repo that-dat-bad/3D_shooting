@@ -1,23 +1,69 @@
 #include "FontManager.h"
 
-#define STBRP_STATIC
-#define STB_RECT_PACK_IMPLEMENTATION
-#include "../../../external/imgui/imstb_rectpack.h"
-
 #define STBTT_STATIC
 #define STB_TRUETYPE_IMPLEMENTATION
 #include "../../../external/imgui/imstb_truetype.h"
 
+#include "../System/DirectXCommon.h"
 #include "../System/TextureManager.h"
-#include <fstream>
-#include <cassert>
-#include <vector>
 #include <algorithm>
+#include <cassert>
+#include <cstring>
+#include <fstream>
 #include <string>
+#include <utility>
+#include <vector>
+
+namespace {
+constexpr uint32_t kDefaultAtlasSize = 2048;
+constexpr uint32_t kMaxShelfHeightWaste = 12;
+constexpr float kSizeBuckets[] = { 10.0f, 12.0f, 14.0f, 16.0f, 20.0f, 24.0f, 32.0f, 48.0f, 64.0f, 96.0f, 128.0f };
+
+size_t AlignUp(size_t value, size_t alignment) {
+    return (value + alignment - 1) & ~(alignment - 1);
+}
+
+char32_t DecodeUtf8Step(const std::string& text, size_t& i) {
+    unsigned char c = static_cast<unsigned char>(text[i]);
+    if (c <= 0x7F) {
+        i += 1;
+        return static_cast<char32_t>(c);
+    }
+    if ((c & 0xE0) == 0xC0) {
+        if (i + 1 >= text.length()) { i = text.length(); return 0; }
+        char32_t cp = ((c & 0x1F) << 6) | (static_cast<unsigned char>(text[i + 1]) & 0x3F);
+        i += 2;
+        return cp;
+    }
+    if ((c & 0xF0) == 0xE0) {
+        if (i + 2 >= text.length()) { i = text.length(); return 0; }
+        char32_t cp = ((c & 0x0F) << 12) | ((static_cast<unsigned char>(text[i + 1]) & 0x3F) << 6) | (static_cast<unsigned char>(text[i + 2]) & 0x3F);
+        i += 3;
+        return cp;
+    }
+    if ((c & 0xF8) == 0xF0) {
+        if (i + 3 >= text.length()) { i = text.length(); return 0; }
+        char32_t cp = ((c & 0x07) << 18) | ((static_cast<unsigned char>(text[i + 1]) & 0x3F) << 12) | ((static_cast<unsigned char>(text[i + 2]) & 0x3F) << 6) | (static_cast<unsigned char>(text[i + 3]) & 0x3F);
+        i += 4;
+        return cp;
+    }
+    i += 1;
+    return 0;
+}
+} // namespace
 
 FontManager* FontManager::GetInstance() {
     static FontManager instance;
     return &instance;
+}
+
+float FontManager::QuantizeFontSize(float requestedSize) {
+    for (float b : kSizeBuckets) {
+        if (requestedSize <= b + 0.01f) {
+            return b;
+        }
+    }
+    return 128.0f;
 }
 
 void FontManager::Initialize() {
@@ -26,24 +72,18 @@ void FontManager::Initialize() {
 void FontManager::Finalize() {
     WaitForAllPendingFonts();
     std::lock_guard<std::mutex> lock(fontsMutex_);
+    pendingUploads_.clear();
     fonts_.clear();
 }
 
 void FontManager::Update() {
-    // 完了した非同期タスクを取り出して GPU にテクスチャ転送
     if (pendingFontFutures_.empty()) { return; }
 
     for (auto it = pendingFontFutures_.begin(); it != pendingFontFutures_.end(); ) {
         if (it->wait_for(std::chrono::milliseconds(0)) == std::future_status::ready) {
             FontRasterResult res = it->get();
             if (res.success) {
-                TextureManager::GetInstance()->LoadTextureFromRawPixels(
-                    res.info.textureName, res.texWidth, res.texHeight, DXGI_FORMAT_R8G8B8A8_UNORM, res.rgbaBitmap.data()
-                );
-                res.info.textureIndex = TextureManager::GetInstance()->GetTextureIndexByFilePath(res.info.textureName);
-
-                std::lock_guard<std::mutex> lock(fontsMutex_);
-                fonts_[res.fontName] = res.info;
+                CommitFontResult(std::move(res));
             }
             it = pendingFontFutures_.erase(it);
         } else {
@@ -52,9 +92,62 @@ void FontManager::Update() {
     }
 }
 
+void FontManager::RasterizeSingleGlyph(
+    const stbtt_fontinfo& fontInfo,
+    int glyphIndex,
+    float bucketSize,
+    GlyphInfo& outGlyph,
+    std::vector<uint32_t>& outPaddedRgba,
+    uint32_t& outPaddedW,
+    uint32_t& outPaddedH) {
+
+    const float scale = stbtt_ScaleForPixelHeight(&fontInfo, bucketSize);
+
+    int advance = 0;
+    int lsb = 0;
+    stbtt_GetGlyphHMetrics(&fontInfo, glyphIndex, &advance, &lsb);
+
+    int ix0 = 0, iy0 = 0, ix1 = 0, iy1 = 0;
+    stbtt_GetGlyphBitmapBox(&fontInfo, glyphIndex, scale, scale, &ix0, &iy0, &ix1, &iy1);
+
+    outGlyph.xadvance = scale * static_cast<float>(advance);
+    outGlyph.xoff = static_cast<float>(ix0);
+    outGlyph.yoff = static_cast<float>(iy0);
+    outGlyph.isMissing = false;
+
+    const int w = ix1 - ix0;
+    const int h = iy1 - iy0;
+    if (w <= 0 || h <= 0) {
+        outGlyph.hasBitmap = false;
+        outPaddedW = 0;
+        outPaddedH = 0;
+        outPaddedRgba.clear();
+        return;
+    }
+
+    std::vector<unsigned char> alphaBuf(static_cast<size_t>(w) * static_cast<size_t>(h), 0);
+    stbtt_MakeGlyphBitmap(&fontInfo, alphaBuf.data(), w, h, w, scale, scale, glyphIndex);
+
+    // 周囲1pxの透明白 (0x00FFFFFF) パディングを付与してバイリニア補間時の黒縁・隣接文字にじみを防ぐ
+    outPaddedW = static_cast<uint32_t>(w + 2);
+    outPaddedH = static_cast<uint32_t>(h + 2);
+    outPaddedRgba.assign(static_cast<size_t>(outPaddedW) * static_cast<size_t>(outPaddedH), 0x00FFFFFFu);
+
+    for (int y = 0; y < h; ++y) {
+        const unsigned char* srcRow = &alphaBuf[static_cast<size_t>(y) * static_cast<size_t>(w)];
+        uint32_t* dstRow = &outPaddedRgba[static_cast<size_t>(y + 1) * static_cast<size_t>(outPaddedW) + 1];
+        for (int x = 0; x < w; ++x) {
+            dstRow[x] = (static_cast<uint32_t>(srcRow[x]) << 24) | 0x00FFFFFFu;
+        }
+    }
+
+    outGlyph.hasBitmap = true;
+}
+
 FontRasterResult FontManager::RasterizeFontInternal(const std::string& fontName, const std::string& filePath, float pixelHeight) {
     FontRasterResult result;
     result.fontName = fontName;
+    result.filePath = filePath;
     result.pixelHeight = pixelHeight;
     result.success = false;
 
@@ -67,145 +160,228 @@ FontRasterResult FontManager::RasterizeFontInternal(const std::string& fontName,
         return result;
     }
     file.seekg(0, std::ios::beg);
-    std::vector<unsigned char> ttfBuffer(size);
-    if (!file.read((char*)ttfBuffer.data(), size)) {
+    result.ttfBuffer.resize(static_cast<size_t>(size));
+    if (!file.read(reinterpret_cast<char*>(result.ttfBuffer.data()), size)) {
+        result.ttfBuffer.clear();
         return result;
     }
 
-    // このゲームで実際に使用されている全漢字の事前登録リスト
-    static const std::u32string kUsedGameKanji =
-        U"一七万三上下不与両並中丸主久乗九乱了予事二互五井亡交人今仕他付代令以仮仰件任伏会伴伸似位低体何余作使例供依価便係保信修俯"
-        U"個倍倒候値偏停側偶備傷傾働像僚億優元充先光克入全八公六共具典内円再冒写冷処出分切列初判別利到制刷刺刻則削前剛剣副剰割力功"
-        U"加助効動務勝勢化北区十千半南単印危即厚原厳去参友双反収取受口句可台右号司各合同名向含吸吹告周味呼命和哀品問善喪器噴四回囲"
-        U"図固土圧在地均垂型埃埋域基堂報場塔塗填境増墜壁壊声変夕外多夜大天太央失奇奥奨女始委姿威子字存学孫宇安完宙定宜実宣害容寂寄"
-        U"密寸対寿専射将導小少尾屈届屋展属層履山崩嵐川巡左巨差巻市布帯帰帳常幅幕干平年幾広床序底度座庫廃延建式引弦弧弱張強弾当形影"
-        U"役往径待後徐従得御復微徹心必応念思急性恐悪情想愁意感態慣慮成戒戦戻所手打扱承抑投抗折抜択抵押抽担招拠拡括持指挙挫振捉捗掌"
-        U"排掛探接控推揃描提揚換握揺損搭携摘摩撃撤操擦擬支改攻放故敗散数整敵敷文斉料斜斬断新方施旋既日旦旧早昇明昏易星映昼時普景暖"
-        U"暗暮曲更書替最月有期木未末本材束条来東板析枚果枠枯染柔柱査栄核根格案梁棄森検楕業極概構様標権横樽橋機次止正武歪歴死殊残殲"
-        U"段毎毒比気水氷求汎汚決沈沢油沿況法波注洗活派流浮海消淡深渇済減渡温測湾満源準溜溝滅滑滞漂漆漏演漢潰激濃瀬火灯災炎点烈無焦"
-        U"然焼煙煤照熱燃爆片版物特状独狭猛猶率王珠現球理璧環生産用由甲男画界留略番異疑症痕発登白百的盛監盤目直相盾省真着瞬瞰矢知矩"
-        U"短砂砲破確示神票禁秒称移程種稼積穏穴空突立竜章端第等策箇算管箱節範築簡粉粋粒精系約紅紋納純級素索細終組経結統絶継続維綺緊"
-        U"総緑線編緩練縁縦縮繊繋繰置美群義翼考耐肌背胴能脅脈脚脱腹膜膨臨自致航般舵良色芒花若英茶荒荷莢落蒸蓄蔵蔽薄薬虚行術街衛衝表"
-        U"衰被装裏裕補複西要覆見規視覚覧親観角解触言計記訪設許診証評詰該詳認誘語誤説読課調識警譲護象負費質赤走起超足距跡路跳身車軌"
-        U"軍転軸軽較載輝輪辺込辿迎近返迫追退送逆透途這通速造連進遅遊運過道達遠適遮遷選避還部郭都配重野量金鉄銀銃銅鋭鋼錐録鍮鎖鏡長"
-        U"閃閉開間関閾闘防降限除陸険陽隅階随隔隙際障隠隣集離難雲雷電震青静非面音響頂項順須領頭頻題類風飛食飾首駄駆骨骸高魔鮮鶏麗黄"
-        U"黒"
-        U"隊援哨聴傍妨暗号艦母偵輸官佐尉曹兵督旗貴奴俺僕私君彼彼女誰何処"
-        U"答了解承知拒否要請救難帰投離陸着陸旋回急昇潜捕捉尾追撃迎撃援護制圧突破"
-        U"佐藤鈴木高橋田中伊藤渡辺山本中村小林加藤吉田山田佐々木山口松本井上木村林斎藤清水"
-        U"太郎健翔蓮颯大輝誠勇剛仁義礼智忠信零壱弐参肆伍陸漆捌玖拾"
-        U"侵勤叩国奪好峡暴治混狙皮秘網者聞肉試谷轄邦慣熟誘導帰還離脱損傷折損破損機関双単訓練模擬掃射偵察生存指令教礎遭遇編集同期拠点制空権補給船団施設車両砲台目標到達如習蛇襲遂";
-
-    // 必要な全コードポイントを1つの配列に集約
-    std::vector<int> codepoints;
-    codepoints.reserve(2048);
-
-    // 1. ASCII
-    for (int c = 32; c <= 126; ++c) codepoints.push_back(c);
-
-    // 2. ひらがな
-    for (int c = 0x3040; c <= 0x309F; ++c) codepoints.push_back(c);
-
-    // 3. カタカナ
-    for (int c = 0x30A0; c <= 0x30FF; ++c) codepoints.push_back(c);
-
-    // 4. CJK記号・句読点
-    for (int c = 0x3000; c <= 0x303F; ++c) codepoints.push_back(c);
-
-    // 5. 全角記号・英数
-    for (int c = 0xFF01; c <= 0xFF5E; ++c) codepoints.push_back(c);
-
-    // 6. 一般的な追加特殊記号
-    static constexpr int kCyrillicStartCodepoint = 0x0410;
-    static constexpr int kCyrillicEndCodepoint = 0x044F;
-    for (int c = kCyrillicStartCodepoint; c <= kCyrillicEndCodepoint; ++c) {
-        codepoints.push_back(c);
+    stbtt_fontinfo fontInfo{};
+    int fontOffset = stbtt_GetFontOffsetForIndex(result.ttfBuffer.data(), 0);
+    if (fontOffset < 0 || !stbtt_InitFont(&fontInfo, result.ttfBuffer.data(), fontOffset)) {
+        result.ttfBuffer.clear();
+        return result;
     }
 
-    static const char32_t kCommonSymbols[] = {
-        U'°', U'±', U'×', U'÷', U'…', U'※', U'★', U'☆',
-        U'■', U'□', U'▲', U'△', U'▼', U'▽', U'◆', U'◇',
-        U'○', U'●', U'◎', U'→', U'←', U'↑', U'↓',
-        U'―', U'—', U'–'
+    int ascent = 0, descent = 0, lineGap = 0;
+    stbtt_GetFontVMetrics(&fontInfo, &ascent, &descent, &lineGap);
+    float vScale = stbtt_ScaleForPixelHeight(&fontInfo, pixelHeight);
+    result.ascent = static_cast<float>(ascent) * vScale;
+    result.descent = static_cast<float>(descent) * vScale;
+    result.lineGap = static_cast<float>(lineGap) * vScale;
+
+    // 起動時に多用される基礎文字のみ軽量プリベイク（漢字・特殊記号は描画時オンデマンド生成）
+    std::vector<float> asciiBuckets = { 12.0f, 16.0f, QuantizeFontSize(pixelHeight) };
+    std::sort(asciiBuckets.begin(), asciiBuckets.end());
+    asciiBuckets.erase(std::unique(asciiBuckets.begin(), asciiBuckets.end()), asciiBuckets.end());
+
+    result.prebakedGlyphs.reserve(95 * asciiBuckets.size() + 256);
+
+    for (float bucket : asciiBuckets) {
+        const uint16_t bucketKey = static_cast<uint16_t>(bucket);
+        for (int cp = 32; cp <= 126; ++cp) {
+            int glyphIndex = stbtt_FindGlyphIndex(&fontInfo, cp);
+            if (glyphIndex == 0) { continue; }
+            PrebakedGlyph item{};
+            item.codepoint = static_cast<char32_t>(cp);
+            item.bucketSize = bucketKey;
+            RasterizeSingleGlyph(fontInfo, glyphIndex, bucket, item.glyph, item.paddedRgba, item.paddedWidth, item.paddedHeight);
+            result.prebakedGlyphs.push_back(std::move(item));
+        }
+    }
+
+    auto prebakeRange = [&](int startCp, int endCp, float bucket) {
+        const uint16_t bucketKey = static_cast<uint16_t>(bucket);
+        for (int cp = startCp; cp <= endCp; ++cp) {
+            int glyphIndex = stbtt_FindGlyphIndex(&fontInfo, cp);
+            if (glyphIndex == 0) { continue; }
+            PrebakedGlyph item{};
+            item.codepoint = static_cast<char32_t>(cp);
+            item.bucketSize = bucketKey;
+            RasterizeSingleGlyph(fontInfo, glyphIndex, bucket, item.glyph, item.paddedRgba, item.paddedWidth, item.paddedHeight);
+            result.prebakedGlyphs.push_back(std::move(item));
+        }
     };
-    for (char32_t c : kCommonSymbols) {
-        codepoints.push_back(static_cast<int>(c));
-    }
 
-    // 7. このゲームで使われている全漢字
-    for (char32_t c : kUsedGameKanji) {
-        if (c > 0 && c <= 0x10FFFF) {
-            codepoints.push_back(static_cast<int>(c));
-        }
-    }
-
-    std::sort(codepoints.begin(), codepoints.end());
-    codepoints.erase(std::unique(codepoints.begin(), codepoints.end()), codepoints.end());
-
-    // 高解像度パッキング
-    int texDim = 4096;
-    stbtt_pack_context spc;
-    std::vector<unsigned char> tempBitmap;
-    std::vector<stbtt_packedchar> packedChars(codepoints.size());
-
-    for (int attempt = 0; attempt < 2; ++attempt) {
-        tempBitmap.assign(texDim * texDim, 0);
-        if (!stbtt_PackBegin(&spc, tempBitmap.data(), texDim, texDim, 0, 1, nullptr)) {
-            return result;
-        }
-        stbtt_PackSetOversampling(&spc, 1, 1);
-
-        stbtt_pack_range range{};
-        range.font_size = pixelHeight;
-        range.first_unicode_codepoint_in_range = 0;
-        range.array_of_unicode_codepoints = codepoints.data();
-        range.num_chars = static_cast<int>(codepoints.size());
-        range.chardata_for_range = packedChars.data();
-
-        int ret = stbtt_PackFontRanges(&spc, ttfBuffer.data(), 0, &range, 1);
-        stbtt_PackEnd(&spc);
-
-        if (ret == 1) {
-            break;
-        }
-        // 万が一文字サイズが巨大で収まらなかった場合は 8192 に拡張してリトライ
-        texDim = 8192;
-    }
-
-    result.texWidth = texDim;
-    result.texHeight = texDim;
-    result.info.size = pixelHeight;
-    result.info.textureName = fontName + "_Tex";
-    result.info.textureIndex = 0;
-
-    // フォントの垂直メトリクス取得
-    stbtt_fontinfo fontInfo;
-    int fontOffset = stbtt_GetFontOffsetForIndex(ttfBuffer.data(), 0);
-    if (fontOffset >= 0 && stbtt_InitFont(&fontInfo, ttfBuffer.data(), fontOffset)) {
-        int ascent = 0, descent = 0, lineGap = 0;
-        stbtt_GetFontVMetrics(&fontInfo, &ascent, &descent, &lineGap);
-        float vScale = stbtt_ScaleForPixelHeight(&fontInfo, pixelHeight);
-        result.info.ascent = static_cast<float>(ascent) * vScale;
-        result.info.descent = static_cast<float>(descent) * vScale;
-        result.info.lineGap = static_cast<float>(lineGap) * vScale;
-    } else {
-        result.info.ascent = pixelHeight * 0.8f;
-        result.info.descent = -pixelHeight * 0.2f;
-        result.info.lineGap = 0.0f;
-    }
-
-    for (size_t i = 0; i < codepoints.size(); ++i) {
-        result.info.glyphs[codepoints[i]] = packedChars[i];
-    }
-
-    result.rgbaBitmap.resize(result.texWidth * result.texHeight);
-    for (int i = 0; i < result.texWidth * result.texHeight; ++i) {
-        uint8_t alpha = tempBitmap[i];
-        result.rgbaBitmap[i] = (alpha << 24) | (255 << 16) | (255 << 8) | 255;
-    }
+    // 日本語フォントのみひらがな・カタカナ・句読点を16pxでプリベイク（非対応フォントでは即スキップ）
+    prebakeRange(0x3000, 0x303F, 16.0f);
+    prebakeRange(0x3040, 0x309F, 16.0f);
+    prebakeRange(0x30A0, 0x30FF, 16.0f);
 
     result.success = true;
     return result;
+}
+
+bool FontManager::AllocateNewAtlasPage(CharacterInfo& font, uint32_t minWidth, uint32_t minHeight) {
+    const uint32_t pageW = (std::max)(kDefaultAtlasSize, minWidth);
+    const uint32_t pageH = (std::max)(kDefaultAtlasSize, minHeight);
+
+    AtlasPage page;
+    page.width = pageW;
+    page.height = pageH;
+    page.textureName = font.fontName + "_Atlas_" + std::to_string(font.pages.size());
+    page.currentState = D3D12_RESOURCE_STATE_COPY_DEST;
+    page.textureIndex = TextureManager::GetInstance()->CreateDynamicTexture(
+        page.textureName,
+        pageW,
+        pageH,
+        DXGI_FORMAT_R8G8B8A8_UNORM,
+        D3D12_RESOURCE_STATE_COPY_DEST
+    );
+    page.resource = TextureManager::GetInstance()->GetResource(page.textureName);
+
+    font.pages.push_back(std::move(page));
+    return true;
+}
+
+bool FontManager::TryAllocateSlot(AtlasPage& page, uint32_t allocW, uint32_t allocH, uint32_t& outX, uint32_t& outY) {
+    if (allocW > page.width || allocH > page.height) {
+        return false;
+    }
+
+    int bestShelfIdx = -1;
+    uint32_t bestWaste = UINT32_MAX;
+
+    for (size_t i = 0; i < page.shelves.size(); ++i) {
+        const AtlasShelf& shelf = page.shelves[i];
+        if (shelf.height >= allocH && (shelf.height - allocH) <= kMaxShelfHeightWaste) {
+            if (shelf.cursorX + allocW <= page.width) {
+                uint32_t waste = shelf.height - allocH;
+                if (waste < bestWaste) {
+                    bestWaste = waste;
+                    bestShelfIdx = static_cast<int>(i);
+                    if (waste == 0) { break; }
+                }
+            }
+        }
+    }
+
+    if (bestShelfIdx >= 0) {
+        AtlasShelf& shelf = page.shelves[static_cast<size_t>(bestShelfIdx)];
+        outX = shelf.cursorX;
+        outY = shelf.y;
+        shelf.cursorX += allocW;
+        return true;
+    }
+
+    if (page.nextShelfY + allocH <= page.height) {
+        AtlasShelf newShelf{};
+        newShelf.y = page.nextShelfY;
+        newShelf.height = allocH;
+        newShelf.cursorX = allocW;
+        outX = 0;
+        outY = newShelf.y;
+        page.nextShelfY += allocH;
+        page.shelves.push_back(newShelf);
+        return true;
+    }
+
+    return false;
+}
+
+const GlyphInfo* FontManager::PackAndQueueGlyph(
+    CharacterInfo& font,
+    char32_t codepoint,
+    uint16_t bucketKey,
+    GlyphInfo glyph,
+    std::vector<uint32_t>&& paddedRgba,
+    uint32_t paddedW,
+    uint32_t paddedH) {
+
+    const GlyphKey key{ codepoint, bucketKey };
+    if (!glyph.hasBitmap) {
+        auto [it, _] = font.glyphs.insert_or_assign(key, glyph);
+        return &it->second;
+    }
+
+    uint32_t slotX = 0;
+    uint32_t slotY = 0;
+    size_t targetPageIndex = 0;
+    bool allocated = false;
+
+    for (size_t i = 0; i < font.pages.size(); ++i) {
+        if (TryAllocateSlot(font.pages[i], paddedW, paddedH, slotX, slotY)) {
+            targetPageIndex = i;
+            allocated = true;
+            break;
+        }
+    }
+
+    if (!allocated) {
+        AllocateNewAtlasPage(font, paddedW, paddedH);
+        targetPageIndex = font.pages.size() - 1;
+        bool ok = TryAllocateSlot(font.pages[targetPageIndex], paddedW, paddedH, slotX, slotY);
+        assert(ok && "Failed to allocate glyph slot on fresh atlas page");
+        if (!ok) {
+            glyph.hasBitmap = false;
+            glyph.isMissing = true;
+            auto [it, _] = font.glyphs.insert_or_assign(key, glyph);
+            return &it->second;
+        }
+    }
+
+    // UV座標は1pxパディングを除いた実グリフ矩形を指す
+    glyph.textureIndex = font.pages[targetPageIndex].textureIndex;
+    glyph.x0 = static_cast<uint16_t>(slotX + 1);
+    glyph.y0 = static_cast<uint16_t>(slotY + 1);
+    glyph.x1 = static_cast<uint16_t>(slotX + paddedW - 1);
+    glyph.y1 = static_cast<uint16_t>(slotY + paddedH - 1);
+
+    PendingGlyphUpload upload{};
+    upload.font = &font;
+    upload.pageIndex = targetPageIndex;
+    upload.dstX = slotX;
+    upload.dstY = slotY;
+    upload.width = paddedW;
+    upload.height = paddedH;
+    upload.rgbaPixels = std::move(paddedRgba);
+    pendingUploads_.push_back(std::move(upload));
+
+    auto [it, _] = font.glyphs.insert_or_assign(key, glyph);
+    return &it->second;
+}
+
+void FontManager::CommitFontResult(FontRasterResult&& res) {
+    auto info = std::make_unique<CharacterInfo>();
+    info->fontName = std::move(res.fontName);
+    info->filePath = std::move(res.filePath);
+    info->size = res.pixelHeight;
+    info->ascent = res.ascent;
+    info->descent = res.descent;
+    info->lineGap = res.lineGap;
+    info->ttfBuffer = std::move(res.ttfBuffer);
+
+    int fontOffset = stbtt_GetFontOffsetForIndex(info->ttfBuffer.data(), 0);
+    if (fontOffset >= 0 && stbtt_InitFont(&info->fontInfo, info->ttfBuffer.data(), fontOffset)) {
+        info->fontInfoValid = true;
+    }
+
+    AllocateNewAtlasPage(*info);
+
+    for (auto& item : res.prebakedGlyphs) {
+        PackAndQueueGlyph(
+            *info,
+            item.codepoint,
+            item.bucketSize,
+            item.glyph,
+            std::move(item.paddedRgba),
+            item.paddedWidth,
+            item.paddedHeight
+        );
+    }
+
+    std::lock_guard<std::mutex> lock(fontsMutex_);
+    fonts_[info->fontName] = std::move(info);
 }
 
 void FontManager::LoadFont(const std::string& fontName, const std::string& filePath, float pixelHeight) {
@@ -216,13 +392,7 @@ void FontManager::LoadFont(const std::string& fontName, const std::string& fileP
 
     FontRasterResult res = RasterizeFontInternal(fontName, filePath, pixelHeight);
     if (res.success) {
-        TextureManager::GetInstance()->LoadTextureFromRawPixels(
-            res.info.textureName, res.texWidth, res.texHeight, DXGI_FORMAT_R8G8B8A8_UNORM, res.rgbaBitmap.data()
-        );
-        res.info.textureIndex = TextureManager::GetInstance()->GetTextureIndexByFilePath(res.info.textureName);
-
-        std::lock_guard<std::mutex> lock(fontsMutex_);
-        fonts_[fontName] = res.info;
+        CommitFontResult(std::move(res));
     }
 }
 
@@ -232,7 +402,6 @@ void FontManager::LoadFontAsync(const std::string& fontName, const std::string& 
         if (fonts_.contains(fontName)) { return; }
     }
 
-    // バックグラウンドスレッドで非同期にラスタライズを実行
     pendingFontFutures_.push_back(
         std::async(std::launch::async, &FontManager::RasterizeFontInternal, fontName, filePath, pixelHeight)
     );
@@ -242,28 +411,20 @@ void FontManager::LoadFontsParallel(const std::vector<FontLoadRequest>& requests
     std::vector<std::future<FontRasterResult>> futures;
     futures.reserve(requests.size());
 
-    // CPU全コアを使って一斉に非同期ラスタライズ開始
     for (const auto& req : requests) {
         {
             std::lock_guard<std::mutex> lock(fontsMutex_);
-            if (fonts_.contains(req.fontName)) continue;
+            if (fonts_.contains(req.fontName)) { continue; }
         }
         futures.push_back(
             std::async(std::launch::async, &FontManager::RasterizeFontInternal, req.fontName, req.filePath, req.pixelHeight)
         );
     }
 
-    // 全タスクの完了を待機し、メインスレッドで一括GPUテクスチャ化
     for (auto& fut : futures) {
         FontRasterResult res = fut.get();
         if (res.success) {
-            TextureManager::GetInstance()->LoadTextureFromRawPixels(
-                res.info.textureName, res.texWidth, res.texHeight, DXGI_FORMAT_R8G8B8A8_UNORM, res.rgbaBitmap.data()
-            );
-            res.info.textureIndex = TextureManager::GetInstance()->GetTextureIndexByFilePath(res.info.textureName);
-
-            std::lock_guard<std::mutex> lock(fontsMutex_);
-            fonts_[res.fontName] = res.info;
+            CommitFontResult(std::move(res));
         }
     }
 }
@@ -278,30 +439,244 @@ void FontManager::WaitForAllPendingFonts() {
         if (fut.valid()) {
             FontRasterResult res = fut.get();
             if (res.success) {
-                TextureManager::GetInstance()->LoadTextureFromRawPixels(
-                    res.info.textureName, res.texWidth, res.texHeight, DXGI_FORMAT_R8G8B8A8_UNORM, res.rgbaBitmap.data()
-                );
-                res.info.textureIndex = TextureManager::GetInstance()->GetTextureIndexByFilePath(res.info.textureName);
-
-                std::lock_guard<std::mutex> lock(fontsMutex_);
-                fonts_[res.fontName] = res.info;
+                CommitFontResult(std::move(res));
             }
         }
     }
     pendingFontFutures_.clear();
 }
 
+CharacterInfo* FontManager::GetFont(const std::string& fontName) {
+    std::lock_guard<std::mutex> lock(fontsMutex_);
+    auto it = fonts_.find(fontName);
+    if (it != fonts_.end()) {
+        return it->second.get();
+    }
+    if (!fonts_.empty()) {
+        return fonts_.begin()->second.get();
+    }
+    return nullptr;
+}
+
 const CharacterInfo* FontManager::GetCharacterInfo(const std::string& fontName) const {
     std::lock_guard<std::mutex> lock(fontsMutex_);
     auto it = fonts_.find(fontName);
     if (it != fonts_.end()) {
-        return &it->second;
+        return it->second.get();
     }
-    // ロード未完了時の安全なフォールバック
     if (!fonts_.empty()) {
-        return &fonts_.begin()->second;
+        return fonts_.begin()->second.get();
     }
     return nullptr;
+}
+
+const GlyphInfo* FontManager::GetOrCreateGlyph(CharacterInfo* font, char32_t codepoint, float bucketSize) {
+    if (!font) { return nullptr; }
+
+    const float quantized = QuantizeFontSize(bucketSize);
+    const uint16_t bucketKey = static_cast<uint16_t>(quantized);
+    const GlyphKey key{ codepoint, bucketKey };
+
+    auto existing = font->glyphs.find(key);
+    if (existing != font->glyphs.end()) {
+        return &existing->second;
+    }
+
+    // 制御文字は描画不要かつ再検索不要としてキャッシュ
+    if (codepoint < 0x20) {
+        GlyphInfo ctrl{};
+        ctrl.isMissing = true;
+        auto [it, _] = font->glyphs.insert_or_assign(key, ctrl);
+        return &it->second;
+    }
+
+    int glyphIndex = font->fontInfoValid ? stbtt_FindGlyphIndex(&font->fontInfo, static_cast<int>(codepoint)) : 0;
+    const stbtt_fontinfo* sourceFontInfo = &font->fontInfo;
+
+    // 指定フォントに未収録の文字（例: Consolas に日本語が混在した場合など）は他のロード済み日本語フォントへ自動フォールバック
+    if (glyphIndex == 0) {
+        static const char* kFallbackOrder[] = { "HackGen", "TitleJp", "Roboto", "HackGenRegular", "HackGenConsole" };
+        for (const char* fallbackName : kFallbackOrder) {
+            auto fbIt = fonts_.find(fallbackName);
+            if (fbIt != fonts_.end() && fbIt->second.get() != font && fbIt->second->fontInfoValid) {
+                int candidate = stbtt_FindGlyphIndex(&fbIt->second->fontInfo, static_cast<int>(codepoint));
+                if (candidate != 0) {
+                    glyphIndex = candidate;
+                    sourceFontInfo = &fbIt->second->fontInfo;
+                    break;
+                }
+            }
+        }
+        if (glyphIndex == 0) {
+            for (const auto& [_, other] : fonts_) {
+                if (other.get() != font && other->fontInfoValid) {
+                    int candidate = stbtt_FindGlyphIndex(&other->fontInfo, static_cast<int>(codepoint));
+                    if (candidate != 0) {
+                        glyphIndex = candidate;
+                        sourceFontInfo = &other->fontInfo;
+                        break;
+                    }
+                }
+            }
+        }
+    }
+
+    if (glyphIndex == 0) {
+        GlyphInfo missing{};
+        missing.isMissing = true;
+        auto [it, _] = font->glyphs.insert_or_assign(key, missing);
+        return &it->second;
+    }
+
+    GlyphInfo newGlyph{};
+    std::vector<uint32_t> paddedRgba;
+    uint32_t paddedW = 0;
+    uint32_t paddedH = 0;
+    RasterizeSingleGlyph(*sourceFontInfo, glyphIndex, quantized, newGlyph, paddedRgba, paddedW, paddedH);
+
+    return PackAndQueueGlyph(*font, codepoint, bucketKey, newGlyph, std::move(paddedRgba), paddedW, paddedH);
+}
+
+void FontManager::FlushGlyphUploads(DirectXCommon* dxCommon) {
+    if (!dxCommon || pendingUploads_.empty()) {
+        return;
+    }
+
+    ID3D12GraphicsCommandList* commandList = dxCommon->GetCommandList();
+    if (!commandList) {
+        return;
+    }
+
+    struct UploadPlacement {
+        size_t offset = 0;
+        UINT rowPitch = 0;
+    };
+
+    std::vector<UploadPlacement> placements(pendingUploads_.size());
+    size_t totalUploadBytes = 0;
+
+    for (size_t i = 0; i < pendingUploads_.size(); ++i) {
+        const PendingGlyphUpload& up = pendingUploads_[i];
+        const UINT rowPitch = static_cast<UINT>(AlignUp(static_cast<size_t>(up.width) * sizeof(uint32_t), D3D12_TEXTURE_DATA_PITCH_ALIGNMENT));
+        const size_t offset = AlignUp(totalUploadBytes, D3D12_TEXTURE_DATA_PLACEMENT_ALIGNMENT);
+        placements[i].offset = offset;
+        placements[i].rowPitch = rowPitch;
+        totalUploadBytes = offset + static_cast<size_t>(rowPitch) * static_cast<size_t>(up.height);
+    }
+
+    if (totalUploadBytes == 0) {
+        pendingUploads_.clear();
+        return;
+    }
+
+    Microsoft::WRL::ComPtr<ID3D12Resource> uploadBuffer = dxCommon->CreateBufferResource(totalUploadBytes);
+    uint8_t* mappedPtr = nullptr;
+    HRESULT hr = uploadBuffer->Map(0, nullptr, reinterpret_cast<void**>(&mappedPtr));
+    assert(SUCCEEDED(hr));
+    if (FAILED(hr) || !mappedPtr) {
+        return;
+    }
+
+    for (size_t i = 0; i < pendingUploads_.size(); ++i) {
+        const PendingGlyphUpload& up = pendingUploads_[i];
+        const UploadPlacement& pl = placements[i];
+        const size_t srcRowBytes = static_cast<size_t>(up.width) * sizeof(uint32_t);
+        for (uint32_t y = 0; y < up.height; ++y) {
+            std::memcpy(
+                mappedPtr + pl.offset + static_cast<size_t>(y) * pl.rowPitch,
+                &up.rgbaPixels[static_cast<size_t>(y) * up.width],
+                srcRowBytes
+            );
+        }
+    }
+    uploadBuffer->Unmap(0, nullptr);
+
+    // 影響する全アトラスページを重複なしで収集
+    std::vector<std::pair<CharacterInfo*, size_t>> touchedPages;
+    touchedPages.reserve(8);
+    for (const PendingGlyphUpload& up : pendingUploads_) {
+        std::pair<CharacterInfo*, size_t> key{ up.font, up.pageIndex };
+        if (std::find(touchedPages.begin(), touchedPages.end(), key) == touchedPages.end()) {
+            touchedPages.push_back(key);
+        }
+    }
+
+    std::vector<D3D12_RESOURCE_BARRIER> preBarriers;
+    preBarriers.reserve(touchedPages.size());
+    for (const auto& [font, pageIdx] : touchedPages) {
+        AtlasPage& page = font->pages[pageIdx];
+        if (page.currentState != D3D12_RESOURCE_STATE_COPY_DEST) {
+            D3D12_RESOURCE_BARRIER barrier{};
+            barrier.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+            barrier.Transition.pResource = page.resource.Get();
+            barrier.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
+            barrier.Transition.StateBefore = page.currentState;
+            barrier.Transition.StateAfter = D3D12_RESOURCE_STATE_COPY_DEST;
+            preBarriers.push_back(barrier);
+            page.currentState = D3D12_RESOURCE_STATE_COPY_DEST;
+        }
+    }
+    if (!preBarriers.empty()) {
+        commandList->ResourceBarrier(static_cast<UINT>(preBarriers.size()), preBarriers.data());
+    }
+
+    for (size_t i = 0; i < pendingUploads_.size(); ++i) {
+        const PendingGlyphUpload& up = pendingUploads_[i];
+        const UploadPlacement& pl = placements[i];
+        AtlasPage& page = up.font->pages[up.pageIndex];
+
+        D3D12_TEXTURE_COPY_LOCATION dst{};
+        dst.pResource = page.resource.Get();
+        dst.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
+        dst.SubresourceIndex = 0;
+
+        D3D12_TEXTURE_COPY_LOCATION src{};
+        src.pResource = uploadBuffer.Get();
+        src.Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
+        src.PlacedFootprint.Offset = pl.offset;
+        src.PlacedFootprint.Footprint.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+        src.PlacedFootprint.Footprint.Width = up.width;
+        src.PlacedFootprint.Footprint.Height = up.height;
+        src.PlacedFootprint.Footprint.Depth = 1;
+        src.PlacedFootprint.Footprint.RowPitch = pl.rowPitch;
+
+        commandList->CopyTextureRegion(&dst, up.dstX, up.dstY, 0, &src, nullptr);
+    }
+
+    std::vector<D3D12_RESOURCE_BARRIER> postBarriers;
+    postBarriers.reserve(touchedPages.size());
+    for (const auto& [font, pageIdx] : touchedPages) {
+        AtlasPage& page = font->pages[pageIdx];
+        if (page.currentState != D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE) {
+            D3D12_RESOURCE_BARRIER barrier{};
+            barrier.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+            barrier.Transition.pResource = page.resource.Get();
+            barrier.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
+            barrier.Transition.StateBefore = page.currentState;
+            barrier.Transition.StateAfter = D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;
+            postBarriers.push_back(barrier);
+            page.currentState = D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;
+        }
+    }
+    if (!postBarriers.empty()) {
+        commandList->ResourceBarrier(static_cast<UINT>(postBarriers.size()), postBarriers.data());
+    }
+
+    dxCommon->DeferReleaseForCurrentFrame(std::move(uploadBuffer));
+    pendingUploads_.clear();
+}
+
+void FontManager::PrewarmText(const std::string& fontName, const std::string& utf8Text, float fontSize) {
+    CharacterInfo* font = GetFont(fontName);
+    if (!font || fontSize <= 0.0f) { return; }
+
+    const float bucket = QuantizeFontSize(fontSize);
+    for (size_t i = 0; i < utf8Text.length(); ) {
+        char32_t cp = DecodeUtf8Step(utf8Text, i);
+        if (cp != 0) {
+            GetOrCreateGlyph(font, cp, bucket);
+        }
+    }
 }
 
 std::vector<std::string> FontManager::GetFontNames() const {

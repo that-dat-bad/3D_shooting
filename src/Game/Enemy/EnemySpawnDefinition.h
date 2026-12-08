@@ -29,6 +29,7 @@ struct EnemySpawnData {
 	AIType aiType = AIType::ChaseAttack;
 	std::string waypointPathName = "";
 	std::string behaviorTreeJson = "";
+	std::string faction = "";
 };
 
 // 地上敵の配置データ
@@ -58,6 +59,9 @@ inline void to_json(nlohmann::json& j, const EnemySpawnData& e) {
 	};
 	if (!e.colliderModelPath.empty()) {
 		j["colliderModelPath"] = e.colliderModelPath;
+	}
+	if (!e.faction.empty()) {
+		j["faction"] = e.faction;
 	}
 
 	if (!e.behaviorTreeJson.empty()) {
@@ -95,6 +99,7 @@ inline void from_json(const nlohmann::json& j, EnemySpawnData& e) {
 		e.aiType = AIType::ChaseAttack;
 	}
 	if (j.contains("waypointPathName")) j.at("waypointPathName").get_to(e.waypointPathName);
+	if (j.contains("faction")) j.at("faction").get_to(e.faction);
 
 	if (j.contains("behaviorTree") && !j.at("behaviorTree").is_null()) {
 		try {

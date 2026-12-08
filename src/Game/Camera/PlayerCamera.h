@@ -52,10 +52,8 @@ private:
     bool freeViewActive_ = false;
     float freeViewYaw_ = 0.0f;
     float freeViewPitch_ = 0.0f;
-    float freeViewYawVelocity_ = 0.0f;
-    float freeViewPitchVelocity_ = 0.0f;
-    float freeViewDistance_ = 30.0f;
-    MyMath::Vector3 freeViewLookOffset_ = { 0.0f, 0.0f, 0.0f };
+    float freeViewTargetYaw_ = 0.0f;
+    float freeViewTargetPitch_ = 0.0f;
 
     float cachedCameraYaw_ = 0.0f;
     float cachedCameraPitch_ = 0.0f;

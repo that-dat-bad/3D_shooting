@@ -88,6 +88,7 @@ public:
 	IDxcCompiler3* GetDxcCompiler() { return dxcCompiler_.Get(); }
 	IDxcIncludeHandler* GetIncludeHandler() { return includeHandler_.Get(); }
 	DXGI_FORMAT GetRTVFormat() { return rtvFormat_; }
+	DXGI_FORMAT GetSceneRTVFormat() const { return sceneRtvFormat_; }
 	UINT64 GetFenceValue() { return fenceValue_; }
 	HANDLE GetFenceEvent() { return fenceEvent_; }
 	ID3D12Fence* GetFence() { return fence_.Get(); }
@@ -121,6 +122,9 @@ public:
 	Microsoft::WRL::ComPtr<ID3D12Resource> CreateRenderTextureResource(ID3D12Device* device, uint32_t width, uint32_t height, DXGI_FORMAT format, const Vector4& clearColor);
 	// バッチアップロード: 溜めたテクスチャ転送コマンドを一括実行し、GPU完了を1回だけ待つ
 	void FlushTextureUploads();
+
+	// 現在のフレームのGPU完了後に安全に解放される一時リソースを登録する
+	void DeferReleaseForCurrentFrame(Microsoft::WRL::ComPtr<ID3D12Resource> resource);
 
 	Microsoft::WRL::ComPtr<ID3D12DescriptorHeap> CreateDescriptorHeap(D3D12_DESCRIPTOR_HEAP_TYPE heapType, UINT numDescriptors, bool shaderVisible);
 	~DirectXCommon() = default;
@@ -170,6 +174,7 @@ private:
 	uint32_t depthSrvIndex_ = 0; // 深度バッファのSRVインデックス
 
 	DXGI_FORMAT rtvFormat_;
+	DXGI_FORMAT sceneRtvFormat_ = DXGI_FORMAT_R16G16B16A16_FLOAT;
 
 	HANDLE fenceEvent_ = nullptr;
 	UINT64 fenceValue_ = 0;
@@ -191,6 +196,9 @@ private:
 	Microsoft::WRL::ComPtr<ID3D12GraphicsCommandList> uploadCommandList_;
 	bool uploadRecording_ = false; // アップロードコマンドを記録中かどうか
 	std::vector<Microsoft::WRL::ComPtr<ID3D12Resource>> pendingIntermediateResources_; // 転送完了まで保持
+
+	// フレームごとの一時リソース遅延解放リスト（GPU完了後に解放）
+	std::array<std::vector<Microsoft::WRL::ComPtr<ID3D12Resource>>, kSwapChainBufferCount_> frameDeferredResources_;
 
 	//デバイスの初期化
 	void CreateDevice();

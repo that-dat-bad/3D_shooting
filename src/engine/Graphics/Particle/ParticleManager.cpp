@@ -74,33 +74,36 @@ void ParticleManager::Update() {
 	// 全てのパーティクルグループについて処理
 	for (auto& [name, group] : particleGroups_) {
 
-		// グループ内のパーティクルリストを走査
+		// グループ内のパーティクル配列を走査
 		group.instanceCount = 0; // 描画カウントリセット
 
-		for (auto it = group.particles.begin(); it != group.particles.end();) {
+		size_t idx = 0;
+		while (idx < group.particles.size()) {
+			Particle& p = group.particles[idx];
 
-			// 寿命チェック
-			if (it->currentTime >= it->lifeTime) {
-				it = group.particles.erase(it);
+			// 寿命チェック（swap-and-pop で O(1) 削除）
+			if (p.currentTime >= p.lifeTime) {
+				p = group.particles.back();
+				group.particles.pop_back();
 				continue;
 			}
 
 			// フィールドの影響計算
 			Vector3 fieldAcceleration = { 0.0f, 0.0f, 0.0f };
 			for (const auto& [fieldName, field] : accelerationFields_) {
-				if (it->transform.translate.x >= field.area.min.x && it->transform.translate.x <= field.area.max.x &&
-					it->transform.translate.y >= field.area.min.y && it->transform.translate.y <= field.area.max.y &&
-					it->transform.translate.z >= field.area.min.z && it->transform.translate.z <= field.area.max.z) {
+				if (p.transform.translate.x >= field.area.min.x && p.transform.translate.x <= field.area.max.x &&
+					p.transform.translate.y >= field.area.min.y && p.transform.translate.y <= field.area.max.y &&
+					p.transform.translate.z >= field.area.min.z && p.transform.translate.z <= field.area.max.z) {
 					fieldAcceleration = Add(fieldAcceleration, field.acceleration);
 				}
 			}
 
 			// 移動処理
-			Vector3 effectiveAccel = Add(it->acceleration, fieldAcceleration);
-			if (it->maxRiseHeight > ParticleHeightCapDefaults::kNoHeightLimit) {
-				const float currentRise = it->transform.translate.y - it->spawnY;
+			Vector3 effectiveAccel = Add(p.acceleration, fieldAcceleration);
+			if (p.maxRiseHeight > ParticleHeightCapDefaults::kNoHeightLimit) {
+				const float currentRise = p.transform.translate.y - p.spawnY;
 				const float heightRatio = std::clamp(
-					currentRise / it->maxRiseHeight,
+					currentRise / p.maxRiseHeight,
 					ParticleHeightCapDefaults::kNoHeightLimit,
 					ParticleHeightCapDefaults::kUnitRatio);
 				if (effectiveAccel.y > ParticleHeightCapDefaults::kNoHeightLimit) {
@@ -108,80 +111,80 @@ void ParticleManager::Update() {
 				}
 			}
 
-			it->velocity = Add(it->velocity, effectiveAccel);
+			p.velocity = Add(p.velocity, effectiveAccel);
 
-			if (it->maxRiseHeight > ParticleHeightCapDefaults::kNoHeightLimit) {
-				const float currentRise = it->transform.translate.y - it->spawnY;
+			if (p.maxRiseHeight > ParticleHeightCapDefaults::kNoHeightLimit) {
+				const float currentRise = p.transform.translate.y - p.spawnY;
 				const float heightRatio = std::clamp(
-					currentRise / it->maxRiseHeight,
+					currentRise / p.maxRiseHeight,
 					ParticleHeightCapDefaults::kNoHeightLimit,
 					ParticleHeightCapDefaults::kUnitRatio);
 				if (heightRatio > ParticleHeightCapDefaults::kSoftBrakeStartRatio &&
-					it->velocity.y > ParticleHeightCapDefaults::kNoHeightLimit) {
+					p.velocity.y > ParticleHeightCapDefaults::kNoHeightLimit) {
 					const float brakeT = std::clamp(
 						(heightRatio - ParticleHeightCapDefaults::kSoftBrakeStartRatio) /
 						ParticleHeightCapDefaults::kSoftBrakeSpanRatio,
 						ParticleHeightCapDefaults::kNoHeightLimit,
 						ParticleHeightCapDefaults::kUnitRatio);
-					it->velocity.y *= (ParticleHeightCapDefaults::kUnitRatio - brakeT);
+					p.velocity.y *= (ParticleHeightCapDefaults::kUnitRatio - brakeT);
 				}
 			}
 
-			it->transform.translate = Add(it->transform.translate, it->velocity);
+			p.transform.translate = Add(p.transform.translate, p.velocity);
 
-			if (it->maxRiseHeight > ParticleHeightCapDefaults::kNoHeightLimit) {
-				const float ceilingY = it->spawnY + it->maxRiseHeight;
-				if (it->transform.translate.y > ceilingY) {
-					it->transform.translate.y = ceilingY;
-					if (it->velocity.y > ParticleHeightCapDefaults::kNoHeightLimit) {
-						it->velocity.y = ParticleHeightCapDefaults::kNoHeightLimit;
+			if (p.maxRiseHeight > ParticleHeightCapDefaults::kNoHeightLimit) {
+				const float ceilingY = p.spawnY + p.maxRiseHeight;
+				if (p.transform.translate.y > ceilingY) {
+					p.transform.translate.y = ceilingY;
+					if (p.velocity.y > ParticleHeightCapDefaults::kNoHeightLimit) {
+						p.velocity.y = ParticleHeightCapDefaults::kNoHeightLimit;
 					}
 				}
 			}
 
 			// 経過時間を加算
-			it->currentTime += 1.0f / 60.0f; // 60FPS想定
+			p.currentTime += 1.0f / 60.0f; // 60FPS想定
 
 			// 回転の更新
-			it->transform.rotate = Add(it->transform.rotate, Multiply(1.0f / 60.0f, it->angularVelocity));
+			p.transform.rotate = Add(p.transform.rotate, Multiply(1.0f / 60.0f, p.angularVelocity));
 
 			// ============================
 			// ライフタイムベースのアニメーション
 			// ============================
-			float t = it->currentTime / it->lifeTime; // 0.0 ~ 1.0
+			float t = p.currentTime / p.lifeTime; // 0.0 ~ 1.0
 			if (t > 1.0f) { t = 1.0f; }
 
 			// スケール補間
-			float easedT = std::pow(t, it->scaleEasing);
-			float currentScale = it->startScale + (it->endScale - it->startScale) * easedT;
-			it->transform.scale = { currentScale, currentScale, currentScale };
+			float easedT = std::pow(t, p.scaleEasing);
+			float currentScale = p.startScale + (p.endScale - p.startScale) * easedT;
+			p.transform.scale = { currentScale, currentScale, currentScale };
 
 			// アルファフェードアウト
-			it->color.w = it->startAlpha * (1.0f - t);
+			p.color.w = p.startAlpha * (1.0f - t);
 
 			// インスタンス数が最大を超えたらそれ以上処理しない
 			if (group.instanceCount < kMaxInstanceCount_) {
 
 				// ワールド行列の計算
-				Matrix4x4 scaleMatrix = MakeScaleMatrix(it->transform.scale);
-				Matrix4x4 translateMatrix = MakeTranslateMatrix(it->transform.translate);
+				Matrix4x4 scaleMatrix = MakeScaleMatrix(p.transform.scale);
+				Matrix4x4 translateMatrix = MakeTranslateMatrix(p.transform.translate);
 				
 				Matrix4x4 finalBillboard = billboardMatrix;
 				
-				if (it->isStretched) {
-					Vector3 camToParticle = Subtract(it->transform.translate, camera->GetTranslate());
+				if (p.isStretched) {
+					Vector3 camToParticle = Subtract(p.transform.translate, camera->GetTranslate());
 					if (Length(camToParticle) > 0.001f) {
 						camToParticle = Normalize(camToParticle);
 						
 						// ストレッチ方向の基準と強度を決定
 						Vector3 stretchVec = { 0.0f, 0.0f, 0.0f };
 						float stretchAmount = 0.0f;
-						if (Length(it->stretchDir) > 0.001f) {
-							stretchVec = it->stretchDir;
-							stretchAmount = Length(it->stretchDir);
+						if (Length(p.stretchDir) > 0.001f) {
+							stretchVec = p.stretchDir;
+							stretchAmount = Length(p.stretchDir);
 						} else {
-							stretchVec = it->velocity;
-							stretchAmount = Length(it->velocity);
+							stretchVec = p.velocity;
+							stretchAmount = Length(p.velocity);
 						}
 
 						if (stretchAmount > 0.001f) {
@@ -204,25 +207,25 @@ void ParticleManager::Update() {
 								finalBillboard.m[2][1] = -camToParticle.y;
 								finalBillboard.m[2][2] = -camToParticle.z;
 								
-								scaleMatrix.m[1][1] *= (1.0f + stretchAmount * it->stretchFactor);
+								scaleMatrix.m[1][1] *= (1.0f + stretchAmount * p.stretchFactor);
 							}
 						}
 					}
 				}
 
-				Matrix4x4 rotateZMatrix = MakeRotateZMatrix(it->transform.rotate.z);
+				Matrix4x4 rotateZMatrix = MakeRotateZMatrix(p.transform.rotate.z);
 				Matrix4x4 worldMatrix = Multiply(scaleMatrix, Multiply(rotateZMatrix, Multiply(finalBillboard, translateMatrix)));
 
 				Matrix4x4 wvp = Multiply(worldMatrix, viewProjectionMatrix);
 
 				// インスタンシングデータへの書き込み
 				group.instancingDataPtr[group.instanceCount].WVP = wvp;
-				group.instancingDataPtr[group.instanceCount].color = it->color;
+				group.instancingDataPtr[group.instanceCount].color = p.color;
 
 				group.instanceCount++;
 			}
 
-			++it;
+			++idx;
 		}
 	}
 }
@@ -371,6 +374,7 @@ void ParticleManager::CreateParticleGroup(const std::string& name, const std::st
 		sizeof(ParticleInstancingData)
 	);
 
+	group.particles.reserve(kMaxInstanceCount_);
 	group.instanceCount = 0;
 }
 
@@ -384,6 +388,12 @@ void ParticleManager::Emit(const std::string& name, const Vector3& position, con
 	assert(particleGroups_.contains(name));
 
 	ParticleGroup& group = particleGroups_[name];
+
+	if (group.particles.size() >= kMaxInstanceCount_ || count == 0u) {
+		return;
+	}
+	const uint32_t remaining = kMaxInstanceCount_ - static_cast<uint32_t>(group.particles.size());
+	const uint32_t emitCount = (std::min)(count, remaining);
 
 	std::uniform_real_distribution<float> distVelX((std::min)(params.minVelocity.x, params.maxVelocity.x), (std::max)(params.minVelocity.x, params.maxVelocity.x));
 	std::uniform_real_distribution<float> distVelY((std::min)(params.minVelocity.y, params.maxVelocity.y), (std::max)(params.minVelocity.y, params.maxVelocity.y));
@@ -402,7 +412,11 @@ void ParticleManager::Emit(const std::string& name, const Vector3& position, con
 	// 位置のランダム分布
 	std::uniform_real_distribution<float> distPos(-params.randomPositionRange, params.randomPositionRange);
 
-	for (uint32_t i = 0; i < count; ++i) {
+	// 回転のランダム分布
+	std::uniform_real_distribution<float> distRot((std::min)(params.minRotation, params.maxRotation), (std::max)(params.minRotation, params.maxRotation));
+	std::uniform_real_distribution<float> distRotSpeed((std::min)(params.minRotationSpeed, params.maxRotationSpeed), (std::max)(params.minRotationSpeed, params.maxRotationSpeed));
+
+	for (uint32_t i = 0; i < emitCount; ++i) {
 		Particle particle{};
 		particle.transform.scale = { 1.0f, 1.0f, 1.0f };
 		particle.transform.rotate = { 0.0f, 0.0f, 0.0f };
@@ -417,8 +431,6 @@ void ParticleManager::Emit(const std::string& name, const Vector3& position, con
 		particle.velocity = { distVelX(randomEngine_), distVelY(randomEngine_), distVelZ(randomEngine_) };
 
 		// 回転設定
-		std::uniform_real_distribution<float> distRot((std::min)(params.minRotation, params.maxRotation), (std::max)(params.minRotation, params.maxRotation));
-		std::uniform_real_distribution<float> distRotSpeed((std::min)(params.minRotationSpeed, params.maxRotationSpeed), (std::max)(params.minRotationSpeed, params.maxRotationSpeed));
 		particle.transform.rotate.z = distRot(randomEngine_);
 		particle.angularVelocity.z = distRotSpeed(randomEngine_);
 
@@ -590,7 +602,7 @@ void ParticleManager::CreateGraphicsPipeline() {
 	graphicsPipelineStateDesc.DSVFormat = DXGI_FORMAT_D24_UNORM_S8_UINT;
 	graphicsPipelineStateDesc.PrimitiveTopologyType = D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE;
 	graphicsPipelineStateDesc.NumRenderTargets = 1;
-	graphicsPipelineStateDesc.RTVFormats[0] = DXGI_FORMAT_R8G8B8A8_UNORM_SRGB;
+	graphicsPipelineStateDesc.RTVFormats[0] = dxCommon_->GetSceneRTVFormat();
 	graphicsPipelineStateDesc.SampleDesc.Count = 1;
 	graphicsPipelineStateDesc.SampleMask = D3D12_DEFAULT_SAMPLE_MASK;
 

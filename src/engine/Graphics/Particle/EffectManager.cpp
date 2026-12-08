@@ -875,6 +875,8 @@ void EffectManager::Initialize() {
 	EnsureCoreParticleGroupsCreated();
 	effects_.clear();
 	StopAllHandles();
+	recentDestroyRecords_.clear();
+	elapsedTime_ = 0.0f;
 	gpuUpdatePaused_ = false;
 
 	if (!isInitialized_) {
@@ -884,6 +886,14 @@ void EffectManager::Initialize() {
 }
 
 void EffectManager::Update(float dt) {
+	elapsedTime_ += (std::max)(0.0f, dt);
+	recentDestroyRecords_.erase(
+		std::remove_if(recentDestroyRecords_.begin(), recentDestroyRecords_.end(),
+			[this](const RecentDestroyRecord& rec) {
+				return (elapsedTime_ - rec.time) > 0.25f;
+			}),
+		recentDestroyRecords_.end());
+
 	if (GPUParticleManager* gpu = GPUParticleManager::GetInstance(); gpu && gpu->IsInitialized()) {
 		gpu->SetDeltaTime(dt);
 	}
@@ -938,6 +948,8 @@ void EffectManager::Finalize() {
 	effects_.clear();
 	namedHandles_.clear();
 	handles_.clear();
+	recentDestroyRecords_.clear();
+	elapsedTime_ = 0.0f;
 	instance_.reset();
 }
 
@@ -1070,10 +1082,27 @@ void EffectManager::EmitHitPlaneEffect(const Vector3& position) {
 }
 
 void EffectManager::EmitDestroyEffect(const Vector3& position) {
-	AddEffect(std::make_unique<ExplosionParticleEffect>(position));
-	AudioManager::GetInstance()->NotifyExplosion();
-	if (destroyEffectHook_) {
+	constexpr float kDestroyThrottleTime = 0.15f;
+	constexpr float kDestroyThrottleRadiusSq = 18.0f * 18.0f;
+	for (const auto& rec : recentDestroyRecords_) {
+		if ((elapsedTime_ - rec.time) < kDestroyThrottleTime) {
+			const float dx = position.x - rec.position.x;
+			const float dy = position.y - rec.position.y;
+			const float dz = position.z - rec.position.z;
+			if ((dx * dx + dy * dy + dz * dz) < kDestroyThrottleRadiusSq) {
+				return;
+			}
+		}
+	}
+	recentDestroyRecords_.push_back({ position, elapsedTime_ });
+
+	GPUParticleManager* gpu = GPUParticleManager::GetInstance();
+	if (destroyEffectHook_ && gpu && gpu->IsInitialized()) {
 		destroyEffectHook_(position);
+		AudioManager::GetInstance()->NotifyExplosion();
+	} else {
+		AddEffect(std::make_unique<ExplosionParticleEffect>(position));
+		AudioManager::GetInstance()->NotifyExplosion();
 	}
 }
 

@@ -22,6 +22,21 @@ struct TrajectorySample {
 	float timeSec = 0.0f;
 };
 
+enum class TacticalFaction {
+	Player,   // 自機
+	Ally,     // 味方機
+	Enemy,    // 敵機
+	Unknown   // 不明機
+};
+
+struct UnitTrajectory {
+	TacticalFaction faction = TacticalFaction::Enemy;
+	std::string callsign;
+	std::vector<TrajectorySample> samples;
+	bool isDestroyed = false;
+	float destroyedTimeSec = -1.0f;
+};
+
 // ゲームのクリア結果データ。シーン間でstatic共有する。
 struct GameResult {
 	int enemiesDestroyed = 0;		// 撃破した敵の数
@@ -35,7 +50,8 @@ struct GameResult {
 	GameOverReason gameOverReason = GameOverReason::Destroyed; // 失敗要因
 	TitleEntryReason titleEntryReason = TitleEntryReason::InitialBoot; // タイトル画面への突入理由
 	std::vector<TrajectorySample> flightTrajectory; // ステージ中のプレイヤー飛行軌跡
-	std::string terrainPath = "Resources/terrains/demo2/chunks_info.json"; // 使用中の地形パス
+	std::vector<UnitTrajectory> unitTrajectories;   // ステージ中の敵機・味方機・不明機の飛行軌跡
+	std::string terrainPath = "Resources/terrains/demo2/chunks.terrain"; // 使用中の地形パス
 
 	// 結果をリセットする
 	void Reset() {
@@ -50,6 +66,7 @@ struct GameResult {
 		gameOverReason = GameOverReason::Destroyed;
 		titleEntryReason = TitleEntryReason::InitialBoot;
 		flightTrajectory.clear();
+		unitTrajectories.clear();
 	}
 
 	// シーン間の受け渡し用グローバルインスタンス

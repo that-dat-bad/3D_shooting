@@ -6,6 +6,7 @@
 #include "../../engine/Graphics/UI/UIElement.h"
 #include "../../engine/Graphics/UI/UIText.h"
 #include "../../engine/Graphics/UI/UIButton.h"
+#include "../System/GameResult.h"
 
 namespace HalcyonClearDefaults {
 	inline constexpr int kDefaultMainWinId = 0;
@@ -134,18 +135,57 @@ private:
     // クリア背景 3D等高線マップ & プレイヤー軌跡
     Camera tacticalCam_;
     Vector3 trajCenter_ = { 0.0f, 0.0f, 0.0f };
-    float trajOrbitDist_ = 2800.0f;
+    Vector3 curPlayerPos_ = { 0.0f, 0.0f, 0.0f };
+    Vector3 curPlayerForward_ = { 0.0f, 0.0f, 1.0f };
+    Vector3 curPlayerUp_ = { 0.0f, 1.0f, 0.0f };
+    size_t curPlayerSegIdx_ = 0;
+    bool hasActivePlayerSample_ = false;
+    float trajOrbitDist_ = 1850.0f;
+    float camPitch_ = 0.56f;
+    float camYawSpeed_ = 0.08f;
+    float trajStartTimeSec_ = 0.0f;
     float trajDurationSec_ = 0.0f;
+    float replayTimer_ = 0.0f;
+    float curReplayTime_ = 0.0f;
+    float replayPlayDuration_ = 1.0f;
+    bool loopReplay_ = false;
+    bool showEnemies_ = true;
+    bool showAllies_ = true;
+    bool showUnknowns_ = true;
+    bool usePreviewTrajectories_ = false;
+    std::vector<TrajectorySample> previewPlayerTraj_;
+    std::vector<UnitTrajectory> previewUnitTrajs_;
     float savedTerrainDrawDistance_ = 10000.0f;
     bool hasSavedTerrainDrawDistance_ = false;
+
+    static bool SampleTrajectoryAtTime(
+        const std::vector<TrajectorySample>& samples,
+        float timeSec,
+        Vector3& outPos,
+        Vector3& outForward,
+        Vector3& outUp,
+        size_t& outActiveSegIdx);
+    static Vector4 GetFactionColor(TacticalFaction faction);
+    const std::vector<TrajectorySample>& GetActivePlayerTrajectory() const;
+    const std::vector<UnitTrajectory>& GetActiveUnitTrajectories() const;
+    void UpdateReplayState(float dt);
     void UpdateTacticalCamera();
+    void BuildPreviewTrajectories();
     void DrawTacticalAircraftMarker(
         class PrimitiveModel* prim,
         const Vector3& pos,
         const Vector3& forward,
         const Vector3& up,
         float groundY,
+        const Vector4& color,
+        TacticalFaction faction,
+        float scale = 1.0f);
+    void DrawTacticalDestroyedMarker(
+        class PrimitiveModel* prim,
+        const Vector3& pos,
+        float groundY,
         const Vector4& color);
+    void DrawTacticalLegendUI();
 
     // 演出UI描画ヘルパー
     void DrawRewindEffectUI();

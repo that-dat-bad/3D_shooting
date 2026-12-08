@@ -322,6 +322,13 @@ private:
 	std::function<void(const Vector3&)> destroyEffectHook_;
 	std::function<void(const Vector3&)> hitEffectHook_;
 
+	struct RecentDestroyRecord {
+		Vector3 position{};
+		float time = 0.0f;
+	};
+	std::vector<RecentDestroyRecord> recentDestroyRecords_;
+	float elapsedTime_ = 0.0f;
+
 #ifdef USE_IMGUI
 	int selectedPresetIndex_ = 0;
 	int selectedLayerIndex_ = 0;

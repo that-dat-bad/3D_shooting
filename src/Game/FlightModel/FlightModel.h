@@ -95,6 +95,9 @@ public:
 	bool  IsStalling() const { return isStalling_; }
 	float GetFlapPosition() const { return airframe_.GetFlapPosition(); }
 	float GetAirBrakePosition() const { return airframe_.GetAirBrakePosition(); }
+	float GetPitchInput() const { return inputPitch_; }
+	float GetRollInput() const { return inputRoll_; }
+	float GetYawInput() const { return inputYaw_; }
 	float GetBlackoutFactor() const { return blackoutFactor_; }   // 0.0～1.0
 	float GetRedoutFactor() const { return redoutFactor_; }       // 0.0～1.0
 

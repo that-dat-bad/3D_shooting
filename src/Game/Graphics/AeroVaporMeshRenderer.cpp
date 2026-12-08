@@ -383,7 +383,7 @@ void AeroVaporMeshRenderer::CreatePipeline() {
 	psoDesc.DepthStencilState.DepthFunc = D3D12_COMPARISON_FUNC_LESS_EQUAL;
 	psoDesc.DSVFormat = DXGI_FORMAT_D24_UNORM_S8_UINT;
 	psoDesc.NumRenderTargets = 1;
-	psoDesc.RTVFormats[0] = dxCommon_->GetRTVFormat();
+	psoDesc.RTVFormats[0] = dxCommon_->GetSceneRTVFormat();
 	psoDesc.PrimitiveTopologyType = D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE;
 	psoDesc.SampleDesc.Count = 1;
 	psoDesc.SampleMask = D3D12_DEFAULT_SAMPLE_MASK;

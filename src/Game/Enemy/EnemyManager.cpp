@@ -1,5 +1,6 @@
 #include "EnemyManager.h"
 #include <algorithm>
+#include <cctype>
 #include "../Environment/TerrainChunkManager.h"
 #include "../../engine/Graphics/Camera/CameraManager.h"
 
@@ -62,6 +63,18 @@ void EnemyManager::SpawnAirEnemies(const std::vector<EnemySpawnData>& spawnList)
 		);
 		if (const WaypointPath* path = FindWaypointPathByName(data.waypointPathName)) {
 			enemy->SetWaypointPath(*path);
+		}
+		if (!data.faction.empty()) {
+			std::string fLower = data.faction;
+			std::transform(fLower.begin(), fLower.end(), fLower.begin(),
+				[](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+			if (fLower == "ally") {
+				enemy->SetTacticalFaction(TacticalFaction::Ally);
+			} else if (fLower == "unknown") {
+				enemy->SetTacticalFaction(TacticalFaction::Unknown);
+			} else if (fLower == "enemy" || fLower == "hostile") {
+				enemy->SetTacticalFaction(TacticalFaction::Enemy);
+			}
 		}
 		enemies_.push_back(std::move(enemy));
 	}
@@ -201,6 +214,20 @@ void EnemyManager::Draw(Camera* camera) {
 	for (auto& groundEnemy : groundEnemies_) {
 		if (groundEnemy) {
 			groundEnemy->Draw(targetCam);
+		}
+	}
+}
+
+void EnemyManager::DrawEffects(Camera* camera) {
+	Camera* targetCam = camera ? camera : CameraManager::GetInstance()->GetActiveCamera();
+	for (auto& enemy : enemies_) {
+		if (enemy && enemy->IsRenderActive()) {
+			enemy->DrawEffects(targetCam);
+		}
+	}
+	for (auto& groundEnemy : groundEnemies_) {
+		if (groundEnemy) {
+			groundEnemy->DrawEffects(targetCam);
 		}
 	}
 }

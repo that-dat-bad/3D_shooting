@@ -4,6 +4,7 @@
 #include <string>
 #include <vector>
 #include <map>
+#include <unordered_map>
 #include "../base/Math/MyMath.h"
 #include "../../Physics/Collider.h"
 
@@ -29,10 +30,19 @@ public:
 	// </summary>
 	void Draw();
 
-	// <summary>
+	// CSスキニング実行（グラフィックス描画前にObject3d::Drawから呼ぶ）
+	void DispatchSkinning(ID3D12GraphicsCommandList* commandList);
+
 	// 特定のノードのみを描画するコマンド発行
-	// </summary>
 	void DrawNode(const std::string& nodeName);
+
+	// スケルトン・プロシージャルボーン制御API
+	bool HasBones() const { return !modelData_.bones.empty(); }
+	bool HasBone(const std::string& boneName) const { return modelData_.boneIndexMap.contains(boneName); }
+	void SetBoneLocalRotation(const std::string& boneName, const Quaternion& deltaRot);
+	void SetBoneLocalTransform(const std::string& boneName, const Vector3& deltaTranslate, const Quaternion& deltaRot, const Vector3& deltaScale = { 1.0f, 1.0f, 1.0f });
+	void ClearBoneOverrides();
+	void UpdateBoneMatrices();
 
 	// <summary>
 	// デバッグ用: スケルトンの描画
@@ -211,14 +221,33 @@ private:
 	std::vector<Material*> materialDatas_;
 
 
+	static constexpr uint32_t kMaxBoneSlotsPerFrame = 32;
+	static constexpr size_t kBoneCbStride = (sizeof(BoneMatrix) + 0xffu) & ~static_cast<size_t>(0xffu);
+
+	struct BoneLocalOverride {
+		Vector3 translate = { 0.0f, 0.0f, 0.0f };
+		Quaternion rotate = { 0.0f, 0.0f, 0.0f, 1.0f };
+		Vector3 scale = { 1.0f, 1.0f, 1.0f };
+	};
+
 	Microsoft::WRL::ComPtr<ID3D12Resource> boneResource_;
 	BoneMatrix* boneData_ = nullptr;
+	uint8_t* boneResourceMapped_ = nullptr;
+	uint32_t lastBoneFrameIndex_ = 0xFFFFFFFFu;
+	uint32_t currentBoneSlotInFrame_ = 0;
+	D3D12_GPU_VIRTUAL_ADDRESS activeBoneGpuAddress_ = 0;
+	D3D12_RESOURCE_STATES skinnedVertexState_ = D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
+	bool skinningDirty_ = true;
+	std::unordered_map<std::string, BoneLocalOverride> boneOverrides_;
 
 	// 現在再生中のアニメーションデータ
 	Animation* playingAnimation_ = nullptr;
 	// 現在の再生時間（秒）
 	float animationTime_ = 0.0f;
+	BoneMatrix* AcquireBoneMatrixSlot(D3D12_GPU_VIRTUAL_ADDRESS* outGpuAddress = nullptr);
+	void UpdateBoneHierarchyRecursive(const Node& node, const Matrix4x4& parentMatrix, BoneMatrix* targetBoneMatrix);
 	void UpdateNodeAnimation(const Node& node, const Matrix4x4& parentMatrix);
+	void UpdateNodeAnimation(const Node& node, const Matrix4x4& parentMatrix, BoneMatrix* targetBoneMatrix);
 	void DebugDrawNodeSkeleton(const Node& node, const Matrix4x4& parentMatrix, const Matrix4x4& objectWorldMatrix, Camera* camera, const Vector4& color);
 	void DrawNodeRecursive(const Node& node, const std::string& targetName, bool isTargetFound);
 };

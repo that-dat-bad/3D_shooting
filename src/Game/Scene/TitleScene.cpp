@@ -200,7 +200,7 @@ void TitleScene::Initialize() {
 
 		tm->LoadTexture("assets/textures/qwantani_dusk_2_puresky_2k.dds");
 		const uint32_t duskSky = tm->GetTextureIndexByFilePath("assets/textures/qwantani_dusk_2_puresky_2k.dds");
-		const uint32_t whiteSky = tm->GetTextureIndexByFilePath("assets/textures/white1x1.png");
+		const uint32_t whiteSky = tm->GetFallbackCubemapIndex();
 
 		InitializeLocations3D(titleCamera, duskSky, whiteSky);
 	}

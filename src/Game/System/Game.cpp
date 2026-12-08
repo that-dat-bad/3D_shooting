@@ -129,6 +129,17 @@ void Game::Update() {
 		camera->SetRotate(rotate);
 		camera->SetTranslate(translate);
 	}
+	ImGui::Separator();
+	if (PostEffect* postEffect = PostEffect::GetInstance()) {
+		bool toneMap = postEffect->IsToneMappingEnabled();
+		if (ImGui::Checkbox("Tone Mapping (ACES)", &toneMap)) {
+			postEffect->SetToneMappingEnabled(toneMap);
+		}
+		float exposure = postEffect->GetExposure();
+		if (ImGui::SliderFloat("Exposure", &exposure, 0.10f, 3.00f, "%.2f")) {
+			postEffect->SetExposure(exposure);
+		}
+	}
 	ImGui::End();
 #endif // USE_IMGUI
 

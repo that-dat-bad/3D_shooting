@@ -555,7 +555,7 @@ void GroundEnemy::Draw(Camera* camera) {
 void GroundEnemy::DrawWatchtower(Camera* camera) {
 	if (towerObject_) {
 		Object3dCommon::GetInstance()->SetupCommonState();
-		Object3dCommon::GetInstance()->SetLightType(1);
+		Object3dCommon::GetInstance()->SetLightType(1 | 2);
 		towerObject_->SetCamera(camera);
 		towerObject_->SetScale({ 2.8f, 2.8f, 2.8f });
 		towerObject_->SetMaterialColor(0, { 0.40f, 0.44f, 0.50f, 1.0f });
@@ -564,6 +564,12 @@ void GroundEnemy::DrawWatchtower(Camera* camera) {
 		towerObject_->SetRotate({ 0.0f, watchtowerYaw_, 0.0f });
 		towerObject_->Update();
 		towerObject_->Draw();
+	}
+}
+
+void GroundEnemy::DrawEffects(Camera* camera) {
+	if (!camera || !isAlive_ || aiType_ != GroundAIType::Watchtower) {
+		return;
 	}
 
 	PrimitiveModel* prim = PrimitiveModel::GetInstance();
@@ -618,9 +624,6 @@ void GroundEnemy::DrawWatchtower(Camera* camera) {
 				camera);
 		}
 	}
-
-	Object3dCommon::GetInstance()->SetupCommonState();
-	Object3dCommon::GetInstance()->SetLightType(1);
 }
 
 void GroundEnemy::DrawTurret(Camera* camera) {

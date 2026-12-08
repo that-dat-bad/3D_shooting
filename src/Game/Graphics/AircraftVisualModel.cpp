@@ -1,8 +1,24 @@
 #include "AircraftVisualModel.h"
 #include "../../engine/Graphics/Model/Object3dCommon.h"
 #include "../../engine/Graphics/Model/ModelManager.h"
+#include <algorithm>
+#include <cmath>
 #include <numbers>
 #include <unordered_set>
+
+namespace {
+	constexpr float kDegToRad = 3.14159265358979323846f / 180.0f;
+
+	inline float SmoothStep01(float t) {
+		t = std::clamp(t, 0.0f, 1.0f);
+		return t * t * (3.0f - 2.0f * t);
+	}
+
+	inline Quaternion MakeBoneRotY(float angleRad) {
+		const float half = 0.5f * angleRad;
+		return { 0.0f, std::sin(half), 0.0f, std::cos(half) };
+	}
+}
 
 void AircraftVisualModel::Initialize(Object3dCommon* object3dCommon, Camera* camera) {
 	object3dCommon_ = object3dCommon;
@@ -80,6 +96,7 @@ static void CollectSubtreeNodesExcept(const Model::Node& node,
 }
 
 void AircraftVisualModel::SetupFromSingleModel(const std::string& modelFilePath) {
+	isGearExtendedRestPose_ = (modelFilePath.find("_wg") != std::string::npos);
 	Model* model = ModelManager::GetInstance()->FindModel(modelFilePath);
 	if (!model) {
 		ModelManager::GetInstance()->LoadModel(modelFilePath);
@@ -159,6 +176,9 @@ void AircraftVisualModel::ResetAllPartsVisible() {
 
 void AircraftVisualModel::Clear() {
 	partNodes_.clear();
+	isGearExtendedRestPose_ = false;
+	targetControlState_ = {};
+	currentControlState_ = {};
 }
 
 bool AircraftVisualModel::HasPart(DamagePart part) const {
@@ -167,8 +187,31 @@ bool AircraftVisualModel::HasPart(DamagePart part) const {
 }
 
 void AircraftVisualModel::Update(const Matrix4x4& parentWorldMatrix, float deltaTime) {
+	// 動翼入力のアクチュエータ追従スムージング (deltaTime <= 0.0f のWVP再同期呼び出しではスナップさせない)
+	if (deltaTime > 0.0f) {
+		auto AdvanceSurface = [deltaTime](float current, float target, float maxRate, float response) {
+			const float clampedTarget = std::clamp(target, -1.0f, 1.0f);
+			const float diff = clampedTarget - current;
+			const float expStep = diff * (1.0f - std::exp(-response * deltaTime));
+			const float maxStep = maxRate * deltaTime;
+			return current + std::clamp(expStep, -maxStep, maxStep);
+		};
+		constexpr float kSurfaceMaxRate = 5.5f;   // 最大作動速度 (units/sec)
+		constexpr float kSurfaceResponse = 12.0f; // 目標付近の滑らかな減衰
+		currentControlState_.pitch = AdvanceSurface(currentControlState_.pitch, targetControlState_.pitch, kSurfaceMaxRate, kSurfaceResponse);
+		currentControlState_.roll  = AdvanceSurface(currentControlState_.roll,  targetControlState_.roll,  kSurfaceMaxRate, kSurfaceResponse);
+		currentControlState_.yaw   = AdvanceSurface(currentControlState_.yaw,   targetControlState_.yaw,   kSurfaceMaxRate, kSurfaceResponse);
+	}
+	currentControlState_.flap = std::clamp(targetControlState_.flap, 0.0f, 1.0f);
+	currentControlState_.airBrake = std::clamp(targetControlState_.airBrake, 0.0f, 1.0f);
+	currentControlState_.gear = std::clamp(targetControlState_.gear, 0.0f, 1.0f);
+	currentControlState_.canopy = std::clamp(targetControlState_.canopy, 0.0f, 1.0f);
+	currentControlState_.throttle = std::clamp(targetControlState_.throttle, 0.0f, 2.0f);
+	currentControlState_.wheelSpinRad = targetControlState_.wheelSpinRad;
+	currentControlState_.mach = (std::max)(0.0f, targetControlState_.mach);
+
 	// プロペラ回転角の更新
-	if (propellerRpm_ > 0.001f) {
+	if (deltaTime > 0.0f && propellerRpm_ > 0.001f) {
 		float revPerSec = propellerRpm_ / 60.0f;
 		propellerAngle_ += revPerSec * 2.0f * std::numbers::pi_v<float> * deltaTime;
 		if (propellerAngle_ > 2.0f * std::numbers::pi_v<float>) {
@@ -198,6 +241,79 @@ void AircraftVisualModel::Update(const Matrix4x4& parentWorldMatrix, float delta
 }
 
 void AircraftVisualModel::Draw() {
+	Model* primaryModel = nullptr;
+	for (const auto& [part, node] : partNodes_) {
+		if (node.object && node.object->GetModel()) {
+			primaryModel = node.object->GetModel();
+			break;
+		}
+	}
+
+	if (primaryModel && primaryModel->HasBones()) {
+		primaryModel->ClearBoneOverrides();
+
+		// 1. フラップ・エルロン・スタビレーター・ラダー・エアブレーキ
+		primaryModel->SetBoneLocalRotation("Bone_Flap_L", MakeBoneRotY(42.0f * kDegToRad * currentControlState_.flap));
+		primaryModel->SetBoneLocalRotation("Bone_Flap_R", MakeBoneRotY(42.0f * kDegToRad * currentControlState_.flap));
+
+		primaryModel->SetBoneLocalRotation("Bone_Aileron_L", MakeBoneRotY(22.0f * kDegToRad * currentControlState_.roll));
+		primaryModel->SetBoneLocalRotation("Bone_Aileron_R", MakeBoneRotY(-22.0f * kDegToRad * currentControlState_.roll));
+
+		primaryModel->SetBoneLocalRotation("Bone_Elevator_L", MakeBoneRotY(20.0f * kDegToRad * currentControlState_.pitch));
+		primaryModel->SetBoneLocalRotation("Bone_Elevator_R", MakeBoneRotY(20.0f * kDegToRad * currentControlState_.pitch));
+
+		primaryModel->SetBoneLocalRotation("Bone_Rudder", MakeBoneRotY(24.0f * kDegToRad * currentControlState_.yaw));
+
+		const float brakeAng = 38.0f * kDegToRad * currentControlState_.airBrake;
+		primaryModel->SetBoneLocalRotation("Bone_Airbrake_FL", MakeBoneRotY(brakeAng));
+		primaryModel->SetBoneLocalRotation("Bone_Airbrake_FR", MakeBoneRotY(brakeAng));
+		primaryModel->SetBoneLocalRotation("Bone_Airbrake_Rear", MakeBoneRotY(brakeAng));
+
+		// 2. キャノピー開閉・ショックコーン（マッハ連動）・可変排気ノズルペタル
+		primaryModel->SetBoneLocalRotation("Bone_Canopy", MakeBoneRotY(72.0f * kDegToRad * currentControlState_.canopy));
+
+		const float coneT = std::clamp((currentControlState_.mach - 0.8f) / 0.8f, 0.0f, 1.0f);
+		primaryModel->SetBoneLocalTransform("Bone_ShockCone", { 0.0f, 0.18f * coneT, 0.0f }, { 0.0f, 0.0f, 0.0f, 1.0f });
+
+		const float thT = std::clamp(currentControlState_.throttle * 0.5f, 0.0f, 1.0f);
+		const float nozzleAng = (6.0f + (-14.0f - 6.0f) * thT) * kDegToRad;
+		for (int k = 0; k < 8; ++k) {
+			primaryModel->SetBoneLocalRotation("Bone_Nozzle_Petal_" + std::to_string(k), MakeBoneRotY(nozzleAng));
+		}
+
+		// 3. ランディングギア（格納休止姿勢のモデルのみ展開アニメーションを適用）
+		if (!isGearExtendedRestPose_) {
+			const float g = currentControlState_.gear;
+			const float doorT = SmoothStep01(g / 0.35f);
+			const float legT = SmoothStep01((g - 0.20f) / 0.80f);
+
+			primaryModel->SetBoneLocalRotation("Bone_NoseGear_Strut", MakeBoneRotY(-94.0f * kDegToRad * legT));
+			primaryModel->SetBoneLocalTransform("Bone_NoseGear_Oleo", { 0.0f, 0.42f * legT, 0.0f }, { 0.0f, 0.0f, 0.0f, 1.0f });
+			primaryModel->SetBoneLocalRotation("Bone_NoseGear_Door_L", MakeBoneRotY(88.0f * kDegToRad * doorT));
+			primaryModel->SetBoneLocalRotation("Bone_NoseGear_Door_R", MakeBoneRotY(88.0f * kDegToRad * doorT));
+
+			primaryModel->SetBoneLocalRotation("Bone_MainGear_L_Strut", MakeBoneRotY(88.0f * kDegToRad * legT));
+			primaryModel->SetBoneLocalTransform("Bone_MainGear_L_Oleo", { 0.0f, 0.40f * legT, 0.0f }, { 0.0f, 0.0f, 0.0f, 1.0f });
+			primaryModel->SetBoneLocalRotation("Bone_MainGear_L_WheelFork", MakeBoneRotY(-88.0f * kDegToRad * legT));
+			primaryModel->SetBoneLocalRotation("Bone_MainGear_L_Door_Inner", MakeBoneRotY(-88.0f * kDegToRad * doorT));
+			primaryModel->SetBoneLocalRotation("Bone_MainGear_L_Door_Outer", MakeBoneRotY(89.0f * kDegToRad * doorT));
+
+			primaryModel->SetBoneLocalRotation("Bone_MainGear_R_Strut", MakeBoneRotY(88.0f * kDegToRad * legT));
+			primaryModel->SetBoneLocalTransform("Bone_MainGear_R_Oleo", { 0.0f, 0.40f * legT, 0.0f }, { 0.0f, 0.0f, 0.0f, 1.0f });
+			primaryModel->SetBoneLocalRotation("Bone_MainGear_R_WheelFork", MakeBoneRotY(-88.0f * kDegToRad * legT));
+			primaryModel->SetBoneLocalRotation("Bone_MainGear_R_Door_Inner", MakeBoneRotY(-88.0f * kDegToRad * doorT));
+			primaryModel->SetBoneLocalRotation("Bone_MainGear_R_Door_Outer", MakeBoneRotY(89.0f * kDegToRad * doorT));
+		}
+
+		// 4. 車輪回転
+		const Quaternion wheelRot = MakeBoneRotY(currentControlState_.wheelSpinRad);
+		primaryModel->SetBoneLocalRotation("Bone_NoseGear_Wheel", wheelRot);
+		primaryModel->SetBoneLocalRotation("Bone_MainGear_L_Wheel", wheelRot);
+		primaryModel->SetBoneLocalRotation("Bone_MainGear_R_Wheel", wheelRot);
+
+		primaryModel->UpdateBoneMatrices();
+	}
+
 	for (auto& [part, node] : partNodes_) {
 		if (node.object && node.isVisible) {
 			node.object->Draw();

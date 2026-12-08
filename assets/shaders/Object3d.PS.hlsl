@@ -131,7 +131,7 @@ PixelShaderOutput main(PixelInput input)
 
             if (gLightingSettings.specularModel > 0)
             {
-                 if (dirNdotL > 0.0f || gLightingSettings.shadingModel == 1) 
+                 if (dirNdotL > 0.0f) 
                  {
                      float specularPow = 0.0f;
                      if (gLightingSettings.specularModel == 1) // Phong
@@ -146,7 +146,8 @@ PixelShaderOutput main(PixelInput input)
                          float NDotH = dot(N, halfVector);
                          specularPow = pow(saturate(NDotH), gMaterial.shininess);
                      }
-                      dirSpecular = gDirectionalLight.color.rgb * gDirectionalLight.intensity * specularPow * specColor;
+                     float specMask = smoothstep(0.0f, 0.08f, dirNdotL);
+                     dirSpecular = gDirectionalLight.color.rgb * gDirectionalLight.intensity * specularPow * specColor * specMask;
                  }
             }
             totalDiffuse += dirDiffuse;
@@ -154,7 +155,7 @@ PixelShaderOutput main(PixelInput input)
         }
 
         // --- Point Light Calculation ---
-        if (gLightingSettings.lightType & 2)
+        if ((gLightingSettings.lightType & 2) && gPointLight.intensity > 0.0001f)
         {
             float32_t3 pointLightL = normalize(gPointLight.position - input.worldPosition);
             float pointLightDistance = length(gPointLight.position - input.worldPosition);
@@ -176,7 +177,7 @@ PixelShaderOutput main(PixelInput input)
 
             if (gLightingSettings.specularModel > 0)
             {
-                 if (pointNdotL > 0.0f || gLightingSettings.shadingModel == 1) 
+                 if (pointNdotL > 0.0f) 
                  {
                      float specularPow = 0.0f;
                      if (gLightingSettings.specularModel == 1) // Phong
@@ -192,7 +193,8 @@ PixelShaderOutput main(PixelInput input)
                          float NDotH = dot(N, halfVector);
                          specularPow = pow(saturate(NDotH), gMaterial.shininess);
                      }
-                      pointSpecular = gPointLight.color.rgb * gPointLight.intensity * pointLightFactor * specularPow * specColor;
+                     float specMask = smoothstep(0.0f, 0.08f, pointNdotL);
+                     pointSpecular = gPointLight.color.rgb * gPointLight.intensity * pointLightFactor * specularPow * specColor * specMask;
                  }
             }
             totalDiffuse += pointDiffuse;
@@ -238,7 +240,7 @@ PixelShaderOutput main(PixelInput input)
      
                  if (gLightingSettings.specularModel > 0)
                  {
-                      if (NdotL > 0.0f || gLightingSettings.shadingModel == 1) 
+                      if (NdotL > 0.0f) 
                       {
                           float specularPow = 0.0f;
                           if (gLightingSettings.specularModel == 1) // Phong
@@ -254,7 +256,8 @@ PixelShaderOutput main(PixelInput input)
                               float NDotH = dot(N, halfVector);
                               specularPow = pow(saturate(NDotH), gMaterial.shininess);
                           }
-                           spotSpecular = gSpotLight.color.rgb * totalData * specularPow * specColor;
+                          float specMask = smoothstep(0.0f, 0.08f, NdotL);
+                          spotSpecular = gSpotLight.color.rgb * totalData * specularPow * specColor * specMask;
                       }
                  }
                  totalDiffuse += spotDiffuse;
@@ -269,8 +272,8 @@ PixelShaderOutput main(PixelInput input)
             float32_t3 reflectVector = reflect(-toEye, N); // 視線からサーフェスへのベクトルの反射
             float32_t3 baseEnv = gEnvTexture.Sample(gSampler, reflectVector).rgb;
             
-            // 高輝度空テクスチャの白飛び・まぶしさを抑制
-            baseEnv = min(baseEnv, 1.2f);
+            // HDR 空間で環境反射のハイライト階調を保持しつつ異常値を抑制
+            baseEnv = min(baseEnv, 4.0f);
             
             // 環境反射光もベースカラーで染める
             float32_t3 envTint = lerp(float32_t3(1.0f, 1.0f, 1.0f), texColor.rgb, 0.7f);

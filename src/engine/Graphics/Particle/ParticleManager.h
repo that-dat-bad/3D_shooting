@@ -3,7 +3,6 @@
 #include <wrl/client.h>
 #include <string>
 #include <vector>
-#include <list>
 #include <unordered_map>
 #include <random>
 
@@ -105,7 +104,7 @@ struct ParticleGroup {
 	uint32_t textureSrvIndex;
 
 	// パーティクルのリスト
-	std::list<Particle> particles;
+	std::vector<Particle> particles;
 
 	// インスタンシングデータ用
 	uint32_t instancingSrvIndex;
