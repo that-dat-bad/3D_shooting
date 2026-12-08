@@ -370,5 +370,4 @@ assets/shaders/compiled/
 /benchmark_log.txt
 docs/
 skills-lock.json
-/Resources/terrains/demo/chunks.terrain
-/Resources/terrains/demo2/chunks.terrain
+
