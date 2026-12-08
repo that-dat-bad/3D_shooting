@@ -53,6 +53,33 @@ bool AircraftConfig::LoadFromCfg(const std::string& filepath) {
 	airframe_.airBrakeDragBonus = cfg.GetFloat("Airframe", "airBrakeDragBonus", 0.15f);
 	airframe_.airBrakeDeploySpeed = cfg.GetFloat("Airframe", "airBrakeDeploySpeed", 3.0f);
 
+	airframe_.gearDragBonus = cfg.GetFloat("Airframe", "gearDragBonus", 0.06f);
+	airframe_.gearMaxSpeed = cfg.GetFloat("Airframe", "gearMaxSpeed", 145.0f);
+	airframe_.gearDeploySpeed = cfg.GetFloat("Airframe", "gearDeploySpeed", 0.45f);
+	airframe_.gearHeight = cfg.GetFloat("Airframe", "gearHeight", 1.94f);
+	airframe_.gearMaxTravel = cfg.GetFloat("Airframe", "gearMaxTravel", 0.28f);
+	airframe_.noseGearContactPos = {
+		cfg.GetFloat("Airframe", "noseGearX", 0.0f),
+		cfg.GetFloat("Airframe", "noseGearY", -2.021f),
+		cfg.GetFloat("Airframe", "noseGearZ", 4.620f)
+	};
+	airframe_.noseWheelRadius = cfg.GetFloat("Airframe", "noseWheelRadius", 0.241f);
+	airframe_.mainGearContactPos = {
+		cfg.GetFloat("Airframe", "mainGearX", 1.660f),
+		cfg.GetFloat("Airframe", "mainGearY", -2.022f),
+		cfg.GetFloat("Airframe", "mainGearZ", -0.820f)
+	};
+	airframe_.mainWheelRadius = cfg.GetFloat("Airframe", "mainWheelRadius", 0.342f);
+	airframe_.inertiaPitch = cfg.GetFloat("Airframe", "inertiaPitch", 75000.0f);
+	airframe_.inertiaRoll = cfg.GetFloat("Airframe", "inertiaRoll", 16000.0f);
+	airframe_.inertiaYaw = cfg.GetFloat("Airframe", "inertiaYaw", 85000.0f);
+
+	airframe_.hasDragChute = (cfg.GetInt("Airframe", "hasDragChute", 1) != 0);
+	airframe_.dragChuteArea = cfg.GetFloat("Airframe", "dragChuteArea", 16.0f);
+	airframe_.dragChuteCd = cfg.GetFloat("Airframe", "dragChuteCd", 1.25f);
+	airframe_.dragChuteMaxSpeed = cfg.GetFloat("Airframe", "dragChuteMaxSpeed", 105.0f);
+	airframe_.dragChuteAutoCutSpeed = cfg.GetFloat("Airframe", "dragChuteAutoCutSpeed", 14.0f);
+
 	// [Engine]
 	engine_.mass = cfg.GetFloat("Engine", "mass", 500.0f);
 	engine_.baseThrust = cfg.GetFloat("Engine", "baseThrust", 80000.0f);
@@ -137,6 +164,29 @@ bool AircraftConfig::SaveToCfg(const std::string& filepath) const {
 	file << "airBrakeDragBonus = " << airframe_.airBrakeDragBonus << "        # エアブレーキCd増加量\n";
 	file << "airBrakeDeploySpeed = " << airframe_.airBrakeDeploySpeed << "      # エアブレーキ展開速度 (1/s)\n\n";
 
+	file << "# --- 降着装置・慣性・ドラッグシュート特性 ---\n";
+	file << "gearDragBonus = " << airframe_.gearDragBonus << "\n";
+	file << "gearMaxSpeed = " << airframe_.gearMaxSpeed << "\n";
+	file << "gearDeploySpeed = " << airframe_.gearDeploySpeed << "\n";
+	file << "gearHeight = " << airframe_.gearHeight << "\n";
+	file << "gearMaxTravel = " << airframe_.gearMaxTravel << "\n";
+	file << "noseGearX = " << airframe_.noseGearContactPos.x << "\n";
+	file << "noseGearY = " << airframe_.noseGearContactPos.y << "\n";
+	file << "noseGearZ = " << airframe_.noseGearContactPos.z << "\n";
+	file << "noseWheelRadius = " << airframe_.noseWheelRadius << "\n";
+	file << "mainGearX = " << airframe_.mainGearContactPos.x << "\n";
+	file << "mainGearY = " << airframe_.mainGearContactPos.y << "\n";
+	file << "mainGearZ = " << airframe_.mainGearContactPos.z << "\n";
+	file << "mainWheelRadius = " << airframe_.mainWheelRadius << "\n";
+	file << "inertiaPitch = " << airframe_.inertiaPitch << "\n";
+	file << "inertiaRoll = " << airframe_.inertiaRoll << "\n";
+	file << "inertiaYaw = " << airframe_.inertiaYaw << "\n";
+	file << "hasDragChute = " << (airframe_.hasDragChute ? 1 : 0) << "\n";
+	file << "dragChuteArea = " << airframe_.dragChuteArea << "\n";
+	file << "dragChuteCd = " << airframe_.dragChuteCd << "\n";
+	file << "dragChuteMaxSpeed = " << airframe_.dragChuteMaxSpeed << "\n";
+	file << "dragChuteAutoCutSpeed = " << airframe_.dragChuteAutoCutSpeed << "\n\n";
+
 	file << "[Engine]\n";
 	file << "mass = " << engine_.mass << "                     # エンジン重量 (kg)\n";
 	file << "baseThrust = " << engine_.baseThrust << "             # 定格推力 (N)\n";
@@ -197,6 +247,23 @@ void AircraftConfig::CreateDefault(const std::string& filepath) {
 	airframe_.flapDeploySpeed = 2.0f;
 	airframe_.airBrakeDragBonus = 0.15f;
 	airframe_.airBrakeDeploySpeed = 3.0f;
+	airframe_.gearDragBonus = 0.06f;
+	airframe_.gearMaxSpeed = 145.0f;
+	airframe_.gearDeploySpeed = 0.45f;
+	airframe_.gearHeight = 1.94f;
+	airframe_.gearMaxTravel = 0.28f;
+	airframe_.noseGearContactPos = { 0.0f, -2.021f, 4.620f };
+	airframe_.noseWheelRadius = 0.241f;
+	airframe_.mainGearContactPos = { 1.660f, -2.022f, -0.820f };
+	airframe_.mainWheelRadius = 0.342f;
+	airframe_.inertiaPitch = 75000.0f;
+	airframe_.inertiaRoll = 16000.0f;
+	airframe_.inertiaYaw = 85000.0f;
+	airframe_.hasDragChute = true;
+	airframe_.dragChuteArea = 16.0f;
+	airframe_.dragChuteCd = 1.25f;
+	airframe_.dragChuteMaxSpeed = 105.0f;
+	airframe_.dragChuteAutoCutSpeed = 14.0f;
 
 	engine_.mass = 500.0f;
 	engine_.baseThrust = 80000.0f;

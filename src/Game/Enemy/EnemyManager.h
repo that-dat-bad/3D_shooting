@@ -76,9 +76,18 @@ public:
 	std::vector<std::unique_ptr<GroundEnemy>>& GetGroundEnemies() { return groundEnemies_; }
 
 private:
+	struct AirRespawnSlot {
+		EnemySpawnData spawnData{};
+		Enemy* activeInstance = nullptr;
+		float timerSec = 0.0f;
+		bool waitingRespawn = false;
+	};
+
+	Enemy* SpawnSingleAirEnemy(const EnemySpawnData& data);
 	void GroundWatchtowersToTerrain();
 
 	std::vector<std::unique_ptr<Enemy>> enemies_;
+	std::vector<AirRespawnSlot> airRespawnSlots_;
 	std::vector<std::unique_ptr<GroundEnemy>> groundEnemies_;
 	std::vector<WaypointPath> waypointPaths_;
 	AirframeData cachedAirframe_{};

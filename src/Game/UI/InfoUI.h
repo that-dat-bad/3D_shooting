@@ -69,8 +69,12 @@ struct FlightInfoUIData {
 	float gearPosition = 0.0f;       // ギア展開率
 	bool gearOverspeed = false;      // ギア速度超過フラグ
 	bool gearDamaged = false;        // ギア破損フラグ
+	bool gearLegBroken[3] = { false, false, false }; // 各脚破損 [Nose, MainL, MainR]
 	bool isOnGround = false;         // 接地中フラグ
+	bool isBellyOnGround = false;    // 胴体接地フラグ
 	bool isWheelBrakeActive = false; // ホイールブレーキ作動フラグ
+	int  dragChuteState = 0;         // ドラッグシュート状態 (0:Stowed, 1:Deploying, 2:Deployed, 3:Jettisoned)
+	float verticalSpeedMps = 0.0f;   // 昇降速度 (m/s)
 	bool aoaLimiterEnabled = true;   // AoAリミッター有効フラグ
 	bool aoaLimiterActive = false;   // AoAリミッター作動中フラグ
 };
@@ -146,4 +150,8 @@ private:
 	// 10. 迎角リミッター
 	UIText labelAoALimiter_;
 	UIText valAoALimiter_;
+
+	// 11. ドラッグシュート
+	UIText labelDragChute_;
+	UIText valDragChute_;
 };

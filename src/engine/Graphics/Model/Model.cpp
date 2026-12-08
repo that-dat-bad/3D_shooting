@@ -214,6 +214,38 @@ void Model::InitializeFromModelData(ModelCommon* modelCommon, ModelData modelDat
 
 }
 
+void Model::UpdateVertices(const std::vector<VertexData>& newVertices) {
+	if (!modelCommon_ || newVertices.empty()) {
+		return;
+	}
+	DirectXCommon* dxCommon = modelCommon_->GetDirectXCommon();
+	if (!dxCommon) {
+		return;
+	}
+
+	modelData_.vertices = newVertices;
+	const size_t byteSize = sizeof(VertexData) * modelData_.vertices.size();
+	Microsoft::WRL::ComPtr<ID3D12Resource> newVB = dxCommon->CreateBufferResource(byteSize);
+	if (!newVB) {
+		return;
+	}
+
+	VertexData* mapped = nullptr;
+	if (SUCCEEDED(newVB->Map(0, nullptr, reinterpret_cast<void**>(&mapped))) && mapped) {
+		std::memcpy(mapped, modelData_.vertices.data(), byteSize);
+		newVB->Unmap(0, nullptr);
+	}
+
+	if (vertexBuffer_) {
+		dxCommon->DeferReleaseForCurrentFrame(std::move(vertexBuffer_));
+	}
+	vertexBuffer_ = std::move(newVB);
+	vertexData_ = nullptr;
+	vertexBufferView_.BufferLocation = vertexBuffer_->GetGPUVirtualAddress();
+	vertexBufferView_.SizeInBytes = static_cast<UINT>(byteSize);
+	vertexBufferView_.StrideInBytes = sizeof(VertexData);
+}
+
 namespace {
 	void BindMaterialAndDrawMesh(
 		const Model::MeshInfo& mesh,
@@ -1225,7 +1257,243 @@ void Model::UpdateBoneMatrices() {
 	skinningDirty_ = true;
 }
 
-void Model::UpdateBoneHierarchyRecursive(const Node& node, const Matrix4x4& parentMatrix, BoneMatrix* targetBoneMatrix) {
+void Model::ComputeCurrentBoneMatrices(BoneMatrix* outBoneMatrix) const {
+	if (!outBoneMatrix) {
+		return;
+	}
+	for (int i = 0; i < 100; ++i) {
+		outBoneMatrix->matrices[i] = Identity4x4();
+	}
+	if (!modelData_.bones.empty()) {
+		UpdateBoneHierarchyRecursive(modelData_.rootNode, Identity4x4(), outBoneMatrix);
+	}
+}
+
+namespace {
+	int32_t GetDominantBoneIndex(const Model::VertexData& v) {
+		int best = 0;
+		float bestW = v.weight.x;
+		if (v.weight.y > bestW) { bestW = v.weight.y; best = 1; }
+		if (v.weight.z > bestW) { bestW = v.weight.z; best = 2; }
+		if (v.weight.w > bestW) { best = 3; }
+		return v.indices[best];
+	}
+
+	Matrix4x4 BlendBoneMatrices(const Model::BoneMatrix& bones, const Model::VertexData& v) {
+		const float weights[4] = { v.weight.x, v.weight.y, v.weight.z, v.weight.w };
+		Matrix4x4 result{};
+		for (int k = 0; k < 4; ++k) {
+			const float w = weights[k];
+			if (w == 0.0f) {
+				continue;
+			}
+			const int32_t idx = std::clamp(v.indices[k], 0, 99);
+			const Matrix4x4& m = bones.matrices[idx];
+			for (int r = 0; r < 4; ++r) {
+				for (int c = 0; c < 4; ++c) {
+					result.m[r][c] += m.m[r][c] * w;
+				}
+			}
+		}
+		return result;
+	}
+}
+
+std::unique_ptr<Model> Model::CreateDetachedSubModel(
+	const std::vector<std::string>& targetNodeNames,
+	const std::unordered_set<std::string>& includeBoneNames,
+	const std::unordered_set<std::string>& excludeBoneNames,
+	Vector3* outLocalPivot,
+	Vector3* outHalfExtents) const {
+	if (!modelCommon_ || modelData_.vertices.empty() || modelData_.indices.empty()) {
+		return nullptr;
+	}
+
+	std::unordered_set<int32_t> includeBoneIndices;
+	for (const auto& name : includeBoneNames) {
+		auto it = modelData_.boneIndexMap.find(name);
+		if (it != modelData_.boneIndexMap.end()) {
+			includeBoneIndices.insert(static_cast<int32_t>(it->second));
+		}
+	}
+	if (!includeBoneNames.empty() && includeBoneIndices.empty()) {
+		return nullptr;
+	}
+
+	std::unordered_set<int32_t> excludeBoneIndices;
+	for (const auto& name : excludeBoneNames) {
+		auto it = modelData_.boneIndexMap.find(name);
+		if (it != modelData_.boneIndexMap.end()) {
+			excludeBoneIndices.insert(static_cast<int32_t>(it->second));
+		}
+	}
+
+	const bool hasBones = !modelData_.bones.empty();
+	BoneMatrix cpuBones{};
+	if (hasBones) {
+		ComputeCurrentBoneMatrices(&cpuBones);
+	}
+
+	std::unordered_set<std::string> targetNodeSet(targetNodeNames.begin(), targetNodeNames.end());
+
+	ModelData subModelData;
+	subModelData.materials = modelData_.materials;
+	subModelData.rootNode.name = "DetachedPart";
+
+	std::unordered_map<uint32_t, uint32_t> oldToNewVertex;
+	std::map<uint32_t, std::vector<uint32_t>> indicesByMaterial;
+
+	auto mapVertex = [&](uint32_t oldIdx) -> uint32_t {
+		auto it = oldToNewVertex.find(oldIdx);
+		if (it != oldToNewVertex.end()) {
+			return it->second;
+		}
+		VertexData outV = modelData_.vertices[oldIdx];
+		if (hasBones) {
+			const Matrix4x4 skinned = BlendBoneMatrices(cpuBones, outV);
+			const Vector3 p = TransformV3({ outV.position.x, outV.position.y, outV.position.z }, skinned);
+			Vector3 n = TransformNormal(outV.normal, skinned);
+			const float nLen = std::sqrt(n.x * n.x + n.y * n.y + n.z * n.z);
+			if (nLen > 1e-6f) {
+				n.x /= nLen;
+				n.y /= nLen;
+				n.z /= nLen;
+			}
+			outV.position = { p.x, p.y, p.z, 1.0f };
+			outV.normal = n;
+		}
+		outV.weight = { 1.0f, 0.0f, 0.0f, 0.0f };
+		outV.indices[0] = 0;
+		outV.indices[1] = 0;
+		outV.indices[2] = 0;
+		outV.indices[3] = 0;
+
+		const uint32_t newIdx = static_cast<uint32_t>(subModelData.vertices.size());
+		subModelData.vertices.push_back(outV);
+		oldToNewVertex[oldIdx] = newIdx;
+		return newIdx;
+	};
+
+	std::function<void(const Node&)> collectNode = [&](const Node& node) {
+		if (targetNodeSet.empty() || targetNodeSet.contains(node.name)) {
+			for (const auto& mesh : node.meshes) {
+				for (uint32_t i = 0; i + 2 < mesh.indexCount; i += 3) {
+					const size_t base = static_cast<size_t>(mesh.indexOffset) + i;
+					if (base + 2 >= modelData_.indices.size()) {
+						break;
+					}
+					const uint32_t i0 = modelData_.indices[base];
+					const uint32_t i1 = modelData_.indices[base + 1];
+					const uint32_t i2 = modelData_.indices[base + 2];
+					if (i0 >= modelData_.vertices.size() || i1 >= modelData_.vertices.size() || i2 >= modelData_.vertices.size()) {
+						continue;
+					}
+
+					if (hasBones && (!includeBoneIndices.empty() || !excludeBoneIndices.empty())) {
+						const int32_t b0 = GetDominantBoneIndex(modelData_.vertices[i0]);
+						const int32_t b1 = GetDominantBoneIndex(modelData_.vertices[i1]);
+						const int32_t b2 = GetDominantBoneIndex(modelData_.vertices[i2]);
+
+						if (!includeBoneIndices.empty()) {
+							const bool anyIncluded = includeBoneIndices.contains(b0) ||
+								includeBoneIndices.contains(b1) ||
+								includeBoneIndices.contains(b2);
+							if (!anyIncluded) {
+								continue;
+							}
+						}
+						if (!excludeBoneIndices.empty()) {
+							const bool anyExcluded = excludeBoneIndices.contains(b0) ||
+								excludeBoneIndices.contains(b1) ||
+								excludeBoneIndices.contains(b2);
+							if (anyExcluded) {
+								continue;
+							}
+						}
+					}
+
+					auto& matIndices = indicesByMaterial[mesh.materialIndex];
+					matIndices.push_back(mapVertex(i0));
+					matIndices.push_back(mapVertex(i1));
+					matIndices.push_back(mapVertex(i2));
+				}
+			}
+		}
+		for (const auto& child : node.children) {
+			collectNode(child);
+		}
+	};
+
+	collectNode(modelData_.rootNode);
+
+	if (subModelData.vertices.empty()) {
+		return nullptr;
+	}
+
+	Vector3 minP = { subModelData.vertices[0].position.x, subModelData.vertices[0].position.y, subModelData.vertices[0].position.z };
+	Vector3 maxP = minP;
+	for (const auto& v : subModelData.vertices) {
+		minP.x = (std::min)(minP.x, v.position.x);
+		minP.y = (std::min)(minP.y, v.position.y);
+		minP.z = (std::min)(minP.z, v.position.z);
+		maxP.x = (std::max)(maxP.x, v.position.x);
+		maxP.y = (std::max)(maxP.y, v.position.y);
+		maxP.z = (std::max)(maxP.z, v.position.z);
+	}
+
+	const Vector3 localPivot = {
+		(minP.x + maxP.x) * 0.5f,
+		(minP.y + maxP.y) * 0.5f,
+		(minP.z + maxP.z) * 0.5f
+	};
+	const Vector3 halfExtents = {
+		(maxP.x - minP.x) * 0.5f,
+		(maxP.y - minP.y) * 0.5f,
+		(maxP.z - minP.z) * 0.5f
+	};
+
+	for (auto& v : subModelData.vertices) {
+		v.position.x -= localPivot.x;
+		v.position.y -= localPivot.y;
+		v.position.z -= localPivot.z;
+	}
+
+	for (const auto& [matIdx, tris] : indicesByMaterial) {
+		if (tris.empty()) {
+			continue;
+		}
+		MeshInfo info{};
+		info.indexOffset = static_cast<uint32_t>(subModelData.indices.size());
+		info.indexCount = static_cast<uint32_t>(tris.size());
+		info.materialIndex = matIdx;
+		subModelData.indices.insert(subModelData.indices.end(), tris.begin(), tris.end());
+		subModelData.rootNode.meshes.push_back(info);
+	}
+
+	if (subModelData.indices.empty()) {
+		return nullptr;
+	}
+
+	auto subModel = std::make_unique<Model>();
+	subModel->InitializeFromModelData(modelCommon_, std::move(subModelData));
+
+	const size_t copyCount = (std::min)(materialDatas_.size(), subModel->materialDatas_.size());
+	for (size_t m = 0; m < copyCount; ++m) {
+		if (materialDatas_[m] && subModel->materialDatas_[m]) {
+			*subModel->materialDatas_[m] = *materialDatas_[m];
+		}
+	}
+
+	if (outLocalPivot) {
+		*outLocalPivot = localPivot;
+	}
+	if (outHalfExtents) {
+		*outHalfExtents = halfExtents;
+	}
+	return subModel;
+}
+
+void Model::UpdateBoneHierarchyRecursive(const Node& node, const Matrix4x4& parentMatrix, BoneMatrix* targetBoneMatrix) const {
 	Matrix4x4 localMatrix = node.localMatrix;
 	auto it = boneOverrides_.find(node.name);
 	if (it != boneOverrides_.end()) {

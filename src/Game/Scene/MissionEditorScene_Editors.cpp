@@ -315,10 +315,12 @@ void MissionEditorScene::DrawObjectiveEditor() {
 
 		const char* objectiveTypeNames[] = {
 			"DestroyAll", "DestroyCount", "DestroyTarget",
-			"ReachArea", "Survive", "EscortProtect"
+			"ReachArea", "Survive", "EscortProtect",
+			"AimLookDuration", "ThrottleHoldDuration", "PerformAction",
+			"LandAtAirfield"
 		};
 		static int newObjType = 0;
-		ImGui::Combo("New Objective Type", &newObjType, objectiveTypeNames, 6);
+		ImGui::Combo("New Objective Type", &newObjType, objectiveTypeNames, IM_ARRAYSIZE(objectiveTypeNames));
 		ImGui::SameLine();
 		if (ImGui::Button("Add Objective")) {
 			MissionObjective newObj;
@@ -362,7 +364,7 @@ void MissionEditorScene::DrawObjectiveEditor() {
 			if (ImGui::InputText("Description##Obj", objDescBuf, sizeof(objDescBuf))) obj.description = objDescBuf;
 
 			int typeInt = static_cast<int>(obj.type);
-			if (ImGui::Combo("Type##Obj", &typeInt, objectiveTypeNames, 6)) obj.type = static_cast<ObjectiveType>(typeInt);
+			if (ImGui::Combo("Type##Obj", &typeInt, objectiveTypeNames, IM_ARRAYSIZE(objectiveTypeNames))) obj.type = static_cast<ObjectiveType>(typeInt);
 
 			const char* statusNames[] = { "Inactive", "Active", "Completed", "Failed" };
 			int statusInt = static_cast<int>(obj.status);
@@ -376,8 +378,9 @@ void MissionEditorScene::DrawObjectiveEditor() {
 			case ObjectiveType::DestroyCount: ImGui::SliderInt("Required Kills", &obj.requiredKills, 1, 50); break;
 			case ObjectiveType::DestroyTarget: ImGui::InputInt("Target Enemy Index", &obj.targetIndex); break;
 			case ObjectiveType::ReachArea:
+			case ObjectiveType::LandAtAirfield:
 				ImGui::DragFloat3("Area Center##Obj", &obj.areaCenter.x, 1.0f);
-				ImGui::SliderFloat("Area Radius##Obj", &obj.areaRadius, 10.0f, 2000.0f);
+				ImGui::SliderFloat("Area Radius##Obj", &obj.areaRadius, 10.0f, 3000.0f);
 				if (ImGui::Button("Set Area to Origin##Obj")) obj.areaCenter = {0.0f, 0.0f, 0.0f};
 				break;
 			case ObjectiveType::Survive: ImGui::SliderFloat("Survive Duration (sec)", &obj.duration, 10.0f, 1800.0f); break;
@@ -385,6 +388,14 @@ void MissionEditorScene::DrawObjectiveEditor() {
 				ImGui::InputInt("Escort Target Index", &obj.targetIndex);
 				ImGui::SliderFloat("Min HP Threshold", &obj.minHP, 0.0f, 100.0f);
 				break;
+			case ObjectiveType::PerformAction: {
+				static char actionTypeBuf[64];
+				strcpy_s(actionTypeBuf, sizeof(actionTypeBuf), obj.actionType.c_str());
+				if (ImGui::InputText("Action Type##Obj", actionTypeBuf, sizeof(actionTypeBuf))) obj.actionType = actionTypeBuf;
+				ImGui::SliderInt("Required Count##Obj", &obj.requiredCount, 1, 100);
+				ImGui::SliderFloat("Duration (sec)##Obj", &obj.duration, 0.5f, 30.0f);
+				break;
+			}
 			default: break;
 			}
 

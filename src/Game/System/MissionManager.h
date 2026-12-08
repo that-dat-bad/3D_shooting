@@ -6,6 +6,7 @@
 #include "../../engine/base/Math/MyMath.h"
 #include "../Enemy/EnemyManager.h"
 #include "../Enemy/EnemySpawnDefinition.h"
+#include "../Environment/AirfieldDefinition.h"
 #include "../../engine/io/json.hpp"
 #include "MissionObjective.h"
 #include "MissionTrigger.h"
@@ -78,6 +79,7 @@ struct MissionData {
 	float playerHP = MissionSchemaDefaults::kDefaultPlayerHp;
 	MyMath::Vector3 playerPosition = MissionSchemaDefaults::kDefaultPlayerStartPos;
 	float playerYawDeg = MissionSchemaDefaults::kDefaultPlayerYawDeg; // 初期方位角
+	bool playerStartOnGround = false;                                 // 滑走路地上スタートフラグ
 	std::vector<EnemySpawnData> enemies;
 	std::vector<GroundEnemySpawnData> groundEnemies;
 
@@ -89,8 +91,14 @@ struct MissionData {
 	// --- Phase 2: ウェイポイント ---
 	std::vector<WaypointPath> waypointPaths;
 
+	// --- 飛行場定義 ---
+	std::vector<AirfieldDefinition> airfields;
+
 	// --- 弾薬補給・クリア演出・デブリーフ設定 ---
 	int minAmmoReserve = 0;
+	bool autoReplenishMissiles = false;
+	bool autoReplenishCountermeasures = false;
+	bool showControlGuide = false;
 	bool fadeOutOnClear = false;
 	bool isTutorialDebrief = false;
 	bool isClearAutoDemo = false;
@@ -108,13 +116,18 @@ inline void to_json(nlohmann::json& j, const MissionData& m) {
 		{"playerHP", m.playerHP},
 		{"playerPosition", m.playerPosition},
 		{"playerYawDeg", m.playerYawDeg},
+		{"playerStartOnGround", m.playerStartOnGround},
 		{"enemies", m.enemies},
 		{"groundEnemies", m.groundEnemies},
 		{"timeLimit", m.timeLimit},
 		{"objectives", m.objectives},
 		{"triggers", m.triggers},
 		{"waypointPaths", m.waypointPaths},
+		{"airfields", m.airfields},
 		{"minAmmoReserve", m.minAmmoReserve},
+		{"autoReplenishMissiles", m.autoReplenishMissiles},
+		{"autoReplenishCountermeasures", m.autoReplenishCountermeasures},
+		{"showControlGuide", m.showControlGuide},
 		{"fadeOutOnClear", m.fadeOutOnClear},
 		{"isTutorialDebrief", m.isTutorialDebrief},
 		{"isClearAutoDemo", m.isClearAutoDemo},
@@ -132,13 +145,18 @@ inline void from_json(const nlohmann::json& j, MissionData& m) {
 	if (j.contains("playerHP")) j.at("playerHP").get_to(m.playerHP);
 	if (j.contains("playerPosition")) j.at("playerPosition").get_to(m.playerPosition);
 	if (j.contains("playerYawDeg")) j.at("playerYawDeg").get_to(m.playerYawDeg);
+	if (j.contains("playerStartOnGround")) j.at("playerStartOnGround").get_to(m.playerStartOnGround);
 	if (j.contains("enemies")) j.at("enemies").get_to(m.enemies);
 	if (j.contains("groundEnemies")) j.at("groundEnemies").get_to(m.groundEnemies);
 	if (j.contains("timeLimit")) j.at("timeLimit").get_to(m.timeLimit);
 	if (j.contains("objectives")) j.at("objectives").get_to(m.objectives);
 	if (j.contains("triggers")) j.at("triggers").get_to(m.triggers);
 	if (j.contains("waypointPaths")) j.at("waypointPaths").get_to(m.waypointPaths);
+	if (j.contains("airfields")) j.at("airfields").get_to(m.airfields);
 	if (j.contains("minAmmoReserve")) j.at("minAmmoReserve").get_to(m.minAmmoReserve);
+	if (j.contains("autoReplenishMissiles")) j.at("autoReplenishMissiles").get_to(m.autoReplenishMissiles);
+	if (j.contains("autoReplenishCountermeasures")) j.at("autoReplenishCountermeasures").get_to(m.autoReplenishCountermeasures);
+	if (j.contains("showControlGuide")) j.at("showControlGuide").get_to(m.showControlGuide);
 	if (j.contains("fadeOutOnClear")) j.at("fadeOutOnClear").get_to(m.fadeOutOnClear);
 	if (j.contains("isTutorialDebrief")) j.at("isTutorialDebrief").get_to(m.isTutorialDebrief);
 	if (j.contains("isClearAutoDemo")) j.at("isClearAutoDemo").get_to(m.isClearAutoDemo);
@@ -213,7 +231,8 @@ public:
 		float deltaTime = 0.0f,
 		float playerThrottle = 0.0f,
 		bool aimMovedThisFrame = false,
-		bool radioActive = false
+		bool radioActive = false,
+		const PlayerActionTelemetry* actionTelemetry = nullptr
 	);
 
 	// 全トリガーの条件をチェックし、該当するアクションを実行する
@@ -242,7 +261,16 @@ public:
 		bool& outShowProgress,
 		float& outProgressRatio
 	) const;
-	void EvaluateAltitudeAlerts(float currentAgl, float currentY, bool& outPullUp, bool& outHighAlt) const;
+	void EvaluateAltitudeAlerts(
+		float currentAgl,
+		float currentY,
+		bool& outPullUp,
+		bool& outHighAlt,
+		bool isOnGround = false,
+		bool isGearExtended = false,
+		float verticalSpeedMps = 0.0f
+	) const;
+	std::string GetActivePerformActionType() const;
 
 	// 全主目標が達成されたかを返す
 	bool AreAllPrimaryObjectivesCompleted() const;

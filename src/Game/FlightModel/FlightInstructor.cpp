@@ -5,25 +5,25 @@
 void FlightInstructor::ApplyCorrection(
 	float rawPitch, float rawRoll, float rawYaw,
 	const MyMath::Quaternion& orientation,
-	float& outPitch, float& outRoll, float& outYaw
+	float& outPitch, float& outRoll, float& outYaw,
+	bool isOnGround
 ) const
 {
-	// 無効時やプレイヤー入力がある場合はそのまま返す
+	// 無効時・地上滑走時・プレイヤー入力がある場合はそのまま返す
 	outPitch = rawPitch;
 	outRoll = rawRoll;
 	outYaw = rawYaw;
 
-	if (!enabled_) { return; }
+	if (!enabled_ || isOnGround) { return; }
 
-	// ロール補正
+	// ロール補正 (機体Rightベクトルの世界Y成分で方位不変にバンクを検出)
 	if (std::fabs(rawRoll) < 0.01f) {
-		// 機体のUp方向とワールドUpの関係からロール角を推定
+		MyMath::Vector3 right = GetRightFromOrientation(orientation);
 		MyMath::Vector3 up = GetUpFromOrientation(orientation);
-
-		// ワールド上方向との差分からロール角を計算
-		float rollError = up.x; // -1 ～ +1 の範囲
-
-		// 補正入力を生成
+		float rollError = -right.y;
+		if (up.y < -0.15f) {
+			rollError = (right.y >= 0.0f) ? -1.0f : 1.0f;
+		}
 		outRoll = rollError * correctionStrength_;
 		outRoll = std::clamp(outRoll, -1.0f, 1.0f);
 	}
@@ -31,15 +31,20 @@ void FlightInstructor::ApplyCorrection(
 	// ピッチ補正
 	if (std::fabs(rawPitch) < 0.01f) {
 		MyMath::Vector3 forward = GetForwardFromOrientation(orientation);
-
 		float pitchError = forward.y;
-
-		// 補正: 機首が上がっているなら下げる方向に入力
 		outPitch = pitchError * correctionStrength_;
 		outPitch = std::clamp(outPitch, -1.0f, 1.0f);
 	}
+}
 
-	// ヨーは補正しない
+MyMath::Vector3 FlightInstructor::GetRightFromOrientation(const MyMath::Quaternion& q) const
+{
+	float x = q.x, y = q.y, z = q.z, w = q.w;
+	return {
+		1.0f - 2.0f * (y * y + z * z),
+		2.0f * (x * y + w * z),
+		2.0f * (x * z - w * y)
+	};
 }
 
 

@@ -74,6 +74,11 @@ public:
 		float controlEfficiency = 1.0f;
 		bool aoaLimiterEnabled = true;
 		float maxAllowedAoA = 0.35f;
+		bool isOnGround = false;
+		bool isBellyOnGround = false;
+		bool isGearExtended = false;
+		float agl = 100.0f;
+		float weightOnWheelsRatio = 0.0f;
 	};
 
 	MouseAimController() = default;
@@ -160,7 +165,9 @@ private:
 	bool enabled_ = true;
 
 	// マウス感度
-	float sensitivity_ = 0.05f; // reduced mouse sensitivity
+	float sensitivity_ = 0.022f;
+	float smoothedYawDelta_ = 0.0f;
+	float smoothedPitchDelta_ = 0.0f;
 
 	// ワールド水平基準の方位角・仰角
 	float targetYaw_ = 0.0f;

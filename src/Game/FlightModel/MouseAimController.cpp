@@ -112,28 +112,37 @@ void MouseAimController::Initialize()
 void MouseAimController::UpdateTargetDirection(long deltaX, long deltaY, const MyMath::Vector3& camRight, const MyMath::Vector3& camUp, float fovScale)
 {
 	if (!enabled_) { return; }
-	if (deltaX == 0 && deltaY == 0) { return; }
 
 	const float safeFovScale = std::clamp(fovScale, 0.20f, 2.0f);
-	float yawDelta = static_cast<float>(deltaX) * sensitivity_ * kAngleScale * safeFovScale;
-	float pitchDelta = static_cast<float>(deltaY) * sensitivity_ * kAngleScale * safeFovScale;
+	float rawYawDelta = static_cast<float>(deltaX) * sensitivity_ * kAngleScale * safeFovScale;
+	float rawPitchDelta = static_cast<float>(deltaY) * sensitivity_ * kAngleScale * safeFovScale;
 
-	// 1フレーム内の極端なOSスパイク入力に対する安全ガード
-	constexpr float kMaxStepAngle = 0.85f;
-	float stepAngle = std::sqrt(yawDelta * yawDelta + pitchDelta * pitchDelta);
+	// 1フレーム内の急激なマウスフリック・OSスパイク入力に対する角度上限ガード
+	constexpr float kMaxStepAngle = 0.11f;
+	float stepAngle = std::sqrt(rawYawDelta * rawYawDelta + rawPitchDelta * rawPitchDelta);
 	if (stepAngle > kMaxStepAngle) {
 		float scale = kMaxStepAngle / stepAngle;
-		yawDelta *= scale;
-		pitchDelta *= scale;
+		rawYawDelta *= scale;
+		rawPitchDelta *= scale;
+	}
+
+	// 急激な「ぐわん」とした跳ねを抑える軽量ローパス補間
+	constexpr float kInputSmooth = 0.55f;
+	smoothedYawDelta_ += (rawYawDelta - smoothedYawDelta_) * kInputSmooth;
+	smoothedPitchDelta_ += (rawPitchDelta - smoothedPitchDelta_) * kInputSmooth;
+	if (std::fabs(smoothedYawDelta_) < 1e-6f && std::fabs(smoothedPitchDelta_) < 1e-6f) {
+		smoothedYawDelta_ = 0.0f;
+		smoothedPitchDelta_ = 0.0f;
+		return;
 	}
 
 	// 1. ピッチ回転
 	MyMath::Vector3 rAxis = SafeNormalize(camRight, { 1.0f, 0.0f, 0.0f });
-	MyMath::Vector3 dirAfterPitch = RotateVectorAxisAngle(targetDirection_, rAxis, pitchDelta);
+	MyMath::Vector3 dirAfterPitch = RotateVectorAxisAngle(targetDirection_, rAxis, smoothedPitchDelta_);
 
 	// 2. ヨー回転（カメラUp軸基準で高仰角・旋回中も入力方向を一致させる）
 	MyMath::Vector3 uAxis = SafeNormalize(camUp, { 0.0f, 1.0f, 0.0f });
-	MyMath::Vector3 dirAfterYaw = RotateVectorAxisAngle(dirAfterPitch, uAxis, yawDelta);
+	MyMath::Vector3 dirAfterYaw = RotateVectorAxisAngle(dirAfterPitch, uAxis, smoothedYawDelta_);
 
 	targetDirection_ = SafeNormalize(dirAfterYaw, targetDirection_);
 }
@@ -167,6 +176,8 @@ void MouseAimController::ResetToDirection(const MyMath::Vector3& forward)
 	hasPrevTargetDirection_ = true;
 	prevTargetDirection_ = targetDirection_;
 	filteredTargetAngVel_ = { 0.0f, 0.0f, 0.0f };
+	smoothedYawDelta_ = 0.0f;
+	smoothedPitchDelta_ = 0.0f;
 }
 
 
@@ -182,6 +193,8 @@ void MouseAimController::ResetControlState()
 	splitSSign_ = 1.0f;
 	hasPrevTargetDirection_ = false;
 	filteredTargetAngVel_ = { 0.0f, 0.0f, 0.0f };
+	smoothedYawDelta_ = 0.0f;
+	smoothedPitchDelta_ = 0.0f;
 }
 
 
@@ -316,7 +329,7 @@ void MouseAimController::CalculateSteeringInput(
 		const float ang = std::atan2(s, d);
 		MyMath::Vector3 rawW = { 0.0f, 0.0f, 0.0f };
 		if (s > 1e-6f && ang < 0.25f) {
-			const float rate = (std::min)(ang / deltaTime, 1.5f);
+			const float rate = (std::min)(ang / deltaTime, 0.85f);
 			const float invS = 1.0f / s;
 			rawW = { c.x * invS * rate, c.y * invS * rate, c.z * invS * rate };
 		}
@@ -404,12 +417,48 @@ void MouseAimController::CalculateSteeringInput(
 	const float omegaRight = localAngularVelocity.y;
 	const float omegaRollRight = -localAngularVelocity.z;
 
+	const bool onGroundContact = state.isOnGround || state.isBellyOnGround;
+	const float wowBlend = onGroundContact
+		? std::clamp((std::max)(state.weightOnWheelsRatio, 0.35f), 0.35f, 1.0f)
+		: std::clamp(state.weightOnWheelsRatio, 0.0f, 1.0f);
+
+	float groundPitch = 0.0f;
+	float groundYaw = 0.0f;
+	if (wowBlend > 0.01f) {
+		inSplitS_ = false;
+		const float decay = std::exp(-10.0f * deltaTime);
+		bankElevIntegral_ *= decay;
+		cascadePitchIntegral_ *= decay;
+		cascadeYawIntegral_ *= decay;
+
+		groundYaw = std::clamp(hYawErr * 2.5f - omegaRight * 0.35f, -1.0f, 1.0f);
+
+		if (state.isBellyOnGround) {
+			groundPitch = 0.0f;
+		} else {
+			// テールストライク安全上限 (~9.2°) 以内で低速〜高速まで目標ピッチへエレベーター入力を許可
+			const float rotateBlend = SmoothStep(12.0f, 32.0f, state.speed);
+			const float safeTargetPitch = std::clamp(thetaTarget, -0.035f, 0.16f) * rotateBlend;
+			const float groundPitchErr = safeTargetPitch - thetaAc;
+			if (std::fabs(safeTargetPitch) > 0.004f || thetaAc < -0.01f) {
+				groundPitch = std::clamp(-groundPitchErr * 4.5f + omegaUp * 0.45f, -1.0f, 0.40f);
+			}
+		}
+
+		if (wowBlend >= 0.99f) {
+			outRoll = 0.0f;
+			outYaw = groundYaw;
+			outPitch = groundPitch;
+			return;
+		}
+	}
+
 	const float eff = std::clamp(state.controlEfficiency, 0.15f, 1.5f);
 	const float maxPitchRate = kModelPitchRate * eff;
 	const float maxRollRate = kModelRollRate * eff;
 	const float maxYawRate = kModelYawRate * eff;
 
-	const float fmDamp = 7.5f * ((state.speed > 30.0f) ? std::clamp(state.speed / 150.0f, 0.5f, 2.0f) : 1.0f);
+	const float fmDamp = 0.25f + 7.25f * std::clamp(state.speed / 120.0f, 0.0f, 2.0f);
 	const float aeroScale = (state.speed > 20.0f) ? std::clamp(state.speed / 120.0f, 0.25f, 1.8f) : 0.0f;
 
 	const float ffWeight = 0.78f * (1.0f - SmoothStep(0.30f, 0.70f, totalAngle));
@@ -500,12 +549,12 @@ void MouseAimController::CalculateSteeringInput(
 			const float vEff = std::clamp(state.speed, 50.0f, 240.0f);
 			const float sustainedW = SmoothStep(0.55f, 1.05f, totalAngle) * elevW;
 			const float slipBankAssist = std::clamp(-state.sideslip * cosBeta * 0.55f, -0.18f, 0.18f) * (1.0f - sustainedW);
-			const float psiDemand = std::clamp(hYawLead * 4.4f + targetHorizYawRate * 1.15f + slipBankAssist * 2.5f, -1.8f, 1.8f);
+			const float psiDemand = std::clamp(hYawLead * 2.4f + targetHorizYawRate * 0.45f + slipBankAssist * 2.0f, -1.5f, 1.5f);
 			const float latAccel = vEff * psiDemand;
 
 			const float usedPitchLead = hPitchLead * (1.0f - sustainedW) + (worldPitchLead + bankElevIntegral_ * 1.4f) * sustainedW;
 			const float usedPitchErr = hPitchErr * (1.0f - sustainedW) + worldPitchErr * sustainedW;
-			const float thetaDemand = std::clamp(usedPitchLead * 3.5f + targetHorizPitchRate, -1.4f, 1.4f);
+			const float thetaDemand = std::clamp(usedPitchLead * 3.0f + targetHorizPitchRate * 0.65f, -1.3f, 1.3f);
 
 			const float horizMag = std::fabs(hYawLead) + std::fabs(targetHorizYawRate) * 0.25f;
 			const float sliceAllow = SmoothStep(0.05f, 0.16f, horizMag);
@@ -513,12 +562,15 @@ void MouseAimController::CalculateSteeringInput(
 				? (kGravity * std::cos(thetaAc) * (1.0f - 0.90f * sliceAllow * SmoothStep(0.03f, 0.18f, -usedPitchErr)) + vEff * thetaDemand * sliceAllow)
 				: (kGravity * std::cos(thetaAc) + vEff * thetaDemand);
 
-			const float bankEngage = SmoothStep(0.012f, 0.070f, std::hypot(hYawLead + targetHorizYawRate * 0.25f, (std::max)(0.0f, -hPitchLead - 0.20f)) + std::fabs(state.sideslip) * 0.4f);
+			const float bankEngage = SmoothStep(0.025f, 0.220f, std::hypot(hYawLead + targetHorizYawRate * 0.15f, (std::max)(0.0f, -hPitchLead - 0.20f)) + std::fabs(state.sideslip) * 0.35f);
 			const float desiredBankRaw = std::atan2(latAccel, vertAccel) * bankEngage;
 			const float downSlice = SmoothStep(0.03f, 0.18f, -usedPitchErr) * SmoothStep(0.05f, 0.16f, horizMag);
 			const float overClimbExtra = SmoothStep(0.015f, 0.14f, -usedPitchErr) * 0.35f * sustainedW;
 			const float baseCap = 1.45f * (1.0f - sustainedW) + (maxLevelBank + overClimbExtra) * sustainedW;
-			const float maxAllowedBank = (std::min)(2.40f, baseCap + (2.40f - baseCap) * downSlice);
+			const float maxAllowedBankRaw = (std::min)(2.40f, baseCap + (2.40f - baseCap) * downSlice);
+			const float maxAllowedBank = (state.isGearExtended && state.agl < 25.0f && !onGroundContact)
+				? (std::min)(maxAllowedBankRaw, 0.38f)
+				: maxAllowedBankRaw;
 			betaDes = std::clamp(desiredBankRaw, -maxAllowedBank, maxAllowedBank);
 		}
 		bankError = WrapAngle(betaDes - beta) * horizonWeight;
@@ -637,9 +689,13 @@ void MouseAimController::CalculateSteeringInput(
 	// =========================================================================
 	constexpr float kRollBrakeTau = 0.045f;
 	const float omegaRollRightCmd = std::clamp((bankError - omegaRollRight * kRollBrakeTau) * cascadeRollKp_, -rollLimit, rollLimit);
-	outRoll = std::clamp(-omegaRollRightCmd / (kModelRollRate * eff) - (omegaRollRightCmd - omegaRollRight) * cascadeRollKd_, -1.0f, 1.0f);
-	outPitch = std::clamp(-omegaUpCmd / (kModelPitchRate * eff) - (omegaUpCmd - omegaUp) * cascadePitchKd_, -1.0f, 1.0f);
-	outYaw = std::clamp((omegaRightCmd + weathervaneCancel * cancelWeight) / (kModelYawRate * eff) + (omegaRightCmd - omegaRight) * cascadeYawKd_, -1.0f, 1.0f);
+	const float airRoll = std::clamp(-omegaRollRightCmd / (kModelRollRate * eff) - (omegaRollRightCmd - omegaRollRight) * cascadeRollKd_, -1.0f, 1.0f);
+	const float airPitch = std::clamp(-omegaUpCmd / (kModelPitchRate * eff) - (omegaUpCmd - omegaUp) * cascadePitchKd_, -1.0f, 1.0f);
+	const float airYaw = std::clamp((omegaRightCmd + weathervaneCancel * cancelWeight) / (kModelYawRate * eff) + (omegaRightCmd - omegaRight) * cascadeYawKd_, -1.0f, 1.0f);
+
+	outRoll = airRoll * (1.0f - wowBlend);
+	outPitch = airPitch * (1.0f - wowBlend) + groundPitch * wowBlend;
+	outYaw = airYaw * (1.0f - wowBlend) + groundYaw * wowBlend;
 }
 
 void MouseAimController::RecordErrorTelemetry(float angleErrorRad)

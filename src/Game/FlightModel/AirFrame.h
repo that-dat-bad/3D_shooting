@@ -1,5 +1,6 @@
 #pragma once
 #include <algorithm>
+#include <array>
 #include "DamageModel.h"
 
 // --- 外部ファイルから読み込むためのデータ構造体 ---
@@ -37,9 +38,40 @@ struct AirframeData {
 
 	// --- ランディングギア ---
 	float gearDragBonus = 0.06f;
-	float gearMaxSpeed = 115.0f;
+	float gearMaxSpeed = 145.0f;
 	float gearDeploySpeed = 0.45f;
-	float gearHeight = 2.2f;
+	float gearHeight = 1.94f; // 1G静的平衡時のCG地上高 (無負荷2.02m - 静的圧縮~0.08m)
+	float gearMaxTravel = 0.28f;
+	MyMath::Vector3 noseGearContactPos = { 0.0f, -2.021f, 4.620f };
+	float noseWheelRadius = 0.241f;
+	MyMath::Vector3 mainGearContactPos = { 1.660f, -2.022f, -0.820f }; // 左右対称 (±X)
+	float mainWheelRadius = 0.342f;
+
+	// --- 慣性モーメント基準 (kg*m^2) ---
+	float inertiaPitch = 75000.0f;
+	float inertiaRoll = 16000.0f;
+	float inertiaYaw = 85000.0f;
+
+	// --- ドラッグシュート ---
+	bool  hasDragChute = true;
+	float dragChuteArea = 16.0f;
+	float dragChuteCd = 1.25f;
+	float dragChuteMaxSpeed = 105.0f;
+	float dragChuteAutoCutSpeed = 14.0f;
+};
+
+enum class GearLeg : uint8_t {
+	Nose = 0,
+	MainL = 1,
+	MainR = 2,
+	Count = 3
+};
+
+enum class DragChuteState : uint8_t {
+	Stowed = 0,
+	Deploying = 1,
+	Deployed = 2,
+	Jettisoned = 3
 };
 
 // フラップ展開段階
@@ -65,10 +97,10 @@ class Airframe {
 public:
 	Airframe() : currentInternalFuel_(0.0f), currentHealth_(0.0f),
 		flapPosition_(0.0f), flapDesired_(false), flapMode_(FlapMode::Raised),
-		flapOverspeedTimer_(0.0f), flapDamaged_(false),
+		flapOverspeedTimer_(0.0f), flapDamaged_(false), flapPositionBeforeBreak_(0.0f),
 		airBrakePosition_(0.0f), airBrakeDesired_(false),
 		gearPosition_(0.0f), gearDesired_(false),
-		gearOverspeedTimer_(0.0f), gearDamaged_(false) {
+		gearOverspeedTimer_(0.0f), gearDamaged_(false), gearPositionBeforeBreak_(0.0f) {
 		for (int i = 0; i < static_cast<int>(DamageZone::Count); ++i) {
 			damageState_[i] = 0.0f;
 		}
@@ -98,6 +130,8 @@ public:
 	float GetFlapPosition() const { return flapPosition_; }
 	bool  IsFlapOverspeed(float speed) const;
 	bool  IsFlapDamaged() const { return flapDamaged_; }
+	void  BreakFlaps(float visualPosOverride = -1.0f);
+	float GetFlapPositionBeforeBreak() const { return flapPositionBeforeBreak_; }
 	float GetFlapLiftBonus() const { return flapLiftBonus_; }
 	float GetFlapDragBonus() const { return flapDragBonus_; }
 
@@ -112,15 +146,47 @@ public:
 	// --- ランディングギア ---
 	void SetGearDesired(bool desired);
 	void ToggleGear();
+	void ForceGearExtended() {
+		gearDesired_ = true;
+		gearPosition_ = 1.0f;
+		gearOverspeedTimer_ = 0.0f;
+		gearDamaged_ = false;
+		gearLegBroken_ = { false, false, false };
+	}
 	bool IsGearDesired() const { return gearDesired_; }
 	void UpdateGear(float deltaTime, float speed);
 	float GetGearPosition() const { return gearPosition_; }
-	bool  IsGearExtended() const { return gearPosition_ >= 0.95f && !gearDamaged_; }
+	bool  IsGearExtended() const { return gearPosition_ >= 0.95f && !AreAllGearBroken(); }
 	bool  IsGearOverspeed(float speed) const;
-	bool  IsGearDamaged() const { return gearDamaged_; }
+	bool  IsGearDamaged() const { return gearDamaged_ || IsAnyGearBroken(); }
+	bool  IsGearLegBroken(GearLeg leg) const { return gearLegBroken_[static_cast<size_t>(leg)]; }
+	bool  IsAnyGearBroken() const { return gearLegBroken_[0] || gearLegBroken_[1] || gearLegBroken_[2]; }
+	bool  AreAllGearBroken() const { return gearLegBroken_[0] && gearLegBroken_[1] && gearLegBroken_[2]; }
+	void  BreakGear(float visualPosOverride = -1.0f);
+	void  BreakGearLeg(GearLeg leg, float visualPosOverride = -1.0f);
+	float GetGearPositionBeforeBreak() const { return gearPositionBeforeBreak_; }
 	float GetGearDragBonus() const { return gearDragBonus_; }
 	float GetGearHeight() const { return gearHeight_; }
 	float GetGearMaxSpeed() const { return gearMaxSpeed_; }
+	float GetGearMaxTravel() const { return gearMaxTravel_; }
+	const MyMath::Vector3& GetNoseGearContactPos() const { return noseGearContactPos_; }
+	float GetNoseWheelRadius() const { return noseWheelRadius_; }
+	const MyMath::Vector3& GetMainGearContactPos() const { return mainGearContactPos_; }
+	float GetMainWheelRadius() const { return mainWheelRadius_; }
+	float GetInertiaPitch() const { return inertiaPitch_; }
+	float GetInertiaRoll() const { return inertiaRoll_; }
+	float GetInertiaYaw() const { return inertiaYaw_; }
+
+	// --- ドラッグシュート ---
+	bool HasDragChute() const { return hasDragChute_; }
+	bool CanDeployDragChute(float speed, bool nearOrOnGround) const;
+	void ToggleDragChute(float speed, bool nearOrOnGround);
+	void UpdateDragChute(float deltaTime, float speed, bool onGroundOrBelly, float currentThrottle);
+	void JettisonDragChute();
+	DragChuteState GetDragChuteState() const { return dragChuteState_; }
+	float GetDragChuteDeployRatio() const { return dragChuteDeployRatio_; }
+	float GetDragChuteArea() const { return dragChuteArea_; }
+	float GetDragChuteCd() const { return dragChuteCd_; }
 
 	// --- ダメージ連動 ---
 	void ApplyZoneDamage(DamageZone zone, float amount);
@@ -194,9 +260,24 @@ private:
 
 	// ランディングギア
 	float gearDragBonus_ = 0.06f;
-	float gearMaxSpeed_ = 115.0f;
+	float gearMaxSpeed_ = 145.0f;
 	float gearDeploySpeed_ = 0.45f;
-	float gearHeight_ = 2.2f;
+	float gearHeight_ = 1.94f;
+	float gearMaxTravel_ = 0.28f;
+	MyMath::Vector3 noseGearContactPos_ = { 0.0f, -2.021f, 4.620f };
+	float noseWheelRadius_ = 0.241f;
+	MyMath::Vector3 mainGearContactPos_ = { 1.660f, -2.022f, -0.820f };
+	float mainWheelRadius_ = 0.342f;
+	float inertiaPitch_ = 75000.0f;
+	float inertiaRoll_ = 16000.0f;
+	float inertiaYaw_ = 85000.0f;
+
+	// ドラッグシュート
+	bool  hasDragChute_ = true;
+	float dragChuteArea_ = 16.0f;
+	float dragChuteCd_ = 1.25f;
+	float dragChuteMaxSpeed_ = 105.0f;
+	float dragChuteAutoCutSpeed_ = 14.0f;
 
 	// --- 現在の状態 ---
 	float currentInternalFuel_; // 現在の内蔵燃料 (kg)
@@ -208,6 +289,7 @@ private:
 	FlapMode flapMode_;
 	float flapOverspeedTimer_;
 	bool  flapDamaged_;
+	float flapPositionBeforeBreak_;
 
 	// エアブレーキ状態
 	float airBrakePosition_;    // 0.0 ～ 1.0
@@ -218,6 +300,13 @@ private:
 	bool  gearDesired_;
 	float gearOverspeedTimer_;
 	bool  gearDamaged_;
+	float gearPositionBeforeBreak_;
+	std::array<bool, 3> gearLegBroken_{ { false, false, false } };
+
+	// ドラッグシュート状態
+	DragChuteState dragChuteState_ = DragChuteState::Stowed;
+	float dragChuteDeployRatio_ = 0.0f;
+	float dragChuteLowSpeedTimer_ = 0.0f;
 
 	// ダメージ状態
 	float damageState_[static_cast<int>(DamageZone::Count)];

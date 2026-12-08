@@ -25,6 +25,7 @@ struct PartMeshCollider {
 	AABBCollider localBounds{};
 	std::vector<MeshTriangle> triangles;
 	std::vector<MeshWireEdge> wireEdges;
+	std::vector<MyMath::Vector3> groundContactPoints;
 };
 
 struct MeshHitResult {

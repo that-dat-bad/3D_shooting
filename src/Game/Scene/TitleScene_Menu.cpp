@@ -48,26 +48,20 @@ void TitleScene::InitializeUI(SpriteCommon* spriteCommon, bool fromCache) {
 	const Vector4 btnLockedBg   = { 0.04f, 0.08f, 0.045f, 0.70f };
 	const Vector4 btnLockedText = { 0.40f, 0.52f, 0.41f, 0.65f };
 
-	// START ボタン -> [01] MISSION SELECT
-	startButton_.Initialize(spriteCommon, "[01] MISSION SELECT", 21.0f);
+	// START ボタン -> [01] MISSION SELECT [LOCKED]
+	startButton_.Initialize(spriteCommon, "[01] MISSION SELECT [LOCKED]", 21.0f);
 	startButton_.SetLeftAligned(true, 100.0f);
 	startButton_.SetTextOffset({ 0.0f, 3.0f });
 	startButton_.GetLabelText()->SetFontName("HackGen");
 	startButton_.SetPosition({ buttonX, buttonStartY });
 	startButton_.SetSize({ buttonWidth, buttonHeight });
-	startButton_.SetNormalColor(btnNormalBg);
-	startButton_.SetHoverColor(btnHoverBg);
-	startButton_.SetSelectedColor(btnSelectedBg);
-	startButton_.SetTextColor(btnNormalText);
-	startButton_.SetSelectedTextColor(btnSelText);
+	startButton_.SetNormalColor(btnLockedBg);
+	startButton_.SetHoverColor(btnLockedBg);
+	startButton_.SetSelectedColor(btnLockedBg);
+	startButton_.SetTextColor(btnLockedText);
+	startButton_.SetSelectedTextColor(btnLockedText);
 	startButton_.SetOnClick([this]() {
-		// メインターミナルウィンドウをミッション選択画面に切り替え
-		isMissionSelectModalOpen_ = true;
-		missionSelectModalAnim_ = 1.0f;
-		if (!missionCards_.empty()) {
-			selectedMissionIdx_ = std::clamp(selectedMissionIdx_, 0, static_cast<int>(missionCards_.size()) - 1);
-			MissionManager::GetInstance().SetCurrentFilePath(missionCards_[selectedMissionIdx_].filePath);
-		}
+		lockedAlertTimer_ = 1.8f;
 	});
 
 	// FREE FLIGHT ボタン
@@ -123,6 +117,7 @@ void TitleScene::InitializeUI(SpriteCommon* spriteCommon, bool fromCache) {
 	selectionManager_.AddButton(&editorButton_);
 	selectionManager_.AddButton(&settingsButton_);
 	selectionManager_.AddButton(&exitButton_);
+	selectionManager_.SetSelectedIndex(1);
 
 	// ============================================================
 	// 初回のみ実行するスプライト・エフェクト初期化

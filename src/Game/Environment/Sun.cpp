@@ -33,8 +33,8 @@ void Sun::UpdateBloom(Camera* camera) {
 		ActivePostEffect sunBloom;
 		sunBloom.type = PostEffectType::kBloom;
 		sunBloom.intensity = 3.0f;
-		sunBloom.dirX = factor * 1.5f; // 正対するほど自然に光があふれる
-		sunBloom.dirY = 0.92f;         // 太陽円盤自体の超高輝度部のみにブルームを絞る
+		sunBloom.dirX = factor * 0.75f; // 正対するほど自然に光があふれる
+		sunBloom.dirY = 1.85f;         // 太陽円盤自体の超高輝度部のみにブルームを絞る
 		postEffect->AddActiveEffect(sunBloom);
 	}
 }

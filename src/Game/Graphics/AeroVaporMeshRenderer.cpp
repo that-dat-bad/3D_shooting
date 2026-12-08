@@ -433,7 +433,7 @@ void AeroVaporMeshRenderer::CreateWingVaporMesh() {
 	const std::vector<WingSlice>* sideSlices[2] = { &defaultSlices, &defaultSlices };
 	constexpr int kLayers = 3;
 	constexpr float kLayerFactors[kLayers] = { 0.0f, 0.5f, 1.0f };
-	constexpr float kLayerBaseY[kLayers] = { 0.05f, 0.12f, 0.20f };
+	constexpr float kLayerBaseY[kLayers] = { 0.16f, 0.26f, 0.38f };
 	constexpr float kLayerPeakY[kLayers] = { 0.30f, 0.68f, 1.18f };
 
 	float maxChord = 0.01f;
@@ -626,7 +626,7 @@ bool AeroVaporMeshRenderer::RebuildWingMeshFromModel(const Model* model, const V
 	const std::vector<WingSlice>* sideSlices[2] = { &leftSlices, &rightSlices };
 	constexpr int kLayers = 3;
 	constexpr float kLayerFactors[kLayers] = { 0.0f, 0.5f, 1.0f };
-	constexpr float kLayerBaseY[kLayers] = { 0.05f, 0.12f, 0.20f };
+	constexpr float kLayerBaseY[kLayers] = { 0.16f, 0.26f, 0.38f };
 	constexpr float kLayerPeakY[kLayers] = { 0.30f, 0.68f, 1.18f };
 
 	float maxChord = 0.01f;

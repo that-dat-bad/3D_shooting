@@ -153,8 +153,19 @@ void PlayerCamera::Initialize(const MyMath::Vector3& initialPos, const MyMath::V
     }
 }
 
+void PlayerCamera::ClampAboveGround() {
+    if (!groundHeightQuery_) {
+        return;
+    }
+    const float floorY = groundHeightQuery_(cameraCurrentPos_.x, cameraCurrentPos_.z);
+    if (cameraCurrentPos_.y < floorY + 1.2f) {
+        cameraCurrentPos_.y = floorY + 1.2f;
+    }
+}
+
 void PlayerCamera::SnapTo(const MyMath::Vector3& pos, const MyMath::Vector3& lookTarget) {
     cameraCurrentPos_ = pos;
+    ClampAboveGround();
     cameraLookTarget_ = lookTarget;
     Vector3 camRot = LookAtRotation(cameraCurrentPos_, cameraLookTarget_);
     cachedCameraPitch_ = camRot.x;
@@ -253,11 +264,11 @@ void PlayerCamera::Update(float rawDt, FlightModel* flightModel, MouseAimControl
     if (freeViewActive_) {
         if (input) {
             Input::MouseMove mouseMove = input->GetMouseMove();
-            const float sensitivity = 0.002f * fovScale;
+            const float sensitivity = 0.0009f * fovScale;
             float yawDelta = static_cast<float>(mouseMove.lX) * sensitivity;
             float pitchDelta = -static_cast<float>(mouseMove.lY) * sensitivity;
 
-            constexpr float kMaxStepAngle = 0.85f;
+            constexpr float kMaxStepAngle = 0.12f;
             float stepAngle = std::sqrt(yawDelta * yawDelta + pitchDelta * pitchDelta);
             if (stepAngle > kMaxStepAngle) {
                 float scale = kMaxStepAngle / stepAngle;
@@ -306,6 +317,7 @@ void PlayerCamera::Update(float rawDt, FlightModel* flightModel, MouseAimControl
 
         const Vector3 rigidBoomPos = Add(aircraftPos, Add(Multiply(-currentDist_, Zc), Multiply(currentHeight_, Yc)));
         cameraCurrentPos_ = Add(rigidBoomPos, transitionPosOffset_);
+        ClampAboveGround();
         cameraLookTarget_ = Add(cameraCurrentPos_, Multiply(90.0f, Zc));
 
         const Vector3 cameraRotation = BasisToEuler(Xc, Yc, Zc);
@@ -340,6 +352,7 @@ void PlayerCamera::Update(float rawDt, FlightModel* flightModel, MouseAimControl
 
         Vector3 rigidBoomPos = Add(aircraftPos, Add(Multiply(-currentDist_, Zc), Multiply(currentHeight_, Yc)));
         cameraCurrentPos_ = Add(rigidBoomPos, transitionPosOffset_);
+        ClampAboveGround();
         cameraLookTarget_ = Add(cameraCurrentPos_, Multiply(90.0f, Zc));
 
         Vector3 camRot = BasisToEuler(Xc, Yc, Zc);
@@ -391,6 +404,7 @@ void PlayerCamera::Update(float rawDt, FlightModel* flightModel, MouseAimControl
 
     const Vector3 rigidBoomPos = Add(aircraftPos, Add(Multiply(-currentDist_, Zc), Multiply(currentHeight_, Yc)));
     cameraCurrentPos_ = Add(rigidBoomPos, transitionPosOffset_);
+    ClampAboveGround();
     cameraLookTarget_ = Add(cameraCurrentPos_, Multiply(90.0f, Zc));
 
     const Vector3 cameraRotation = BasisToEuler(Xc, Yc, Zc);

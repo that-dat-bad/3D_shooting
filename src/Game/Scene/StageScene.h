@@ -4,6 +4,7 @@
 #include "../../engine/base/Math/Vector2.h"
 #include "StageHUD.h"
 #include "../Environment/EnvironmentManager.h"
+#include "../Environment/AirfieldManager.h"
 #include "../../engine/Graphics/Model/Object3d.h"
 #include "../../engine/Graphics/Model/Skybox.h"
 #include "../Camera/PlayerCamera.h"
@@ -85,6 +86,7 @@ private:
 	// プレイヤー: 操縦入力・武装・カウンターメジャー
 	Player player_;
 	Player::Command currentPlayerCmd_{};
+	PlayerActionTelemetry frameActionTelemetry_{};
 
 	// 描画用 3Dオブジェクト
 	std::unique_ptr<Object3d> aircraftObject_ = nullptr;
@@ -95,8 +97,18 @@ private:
 	// 自機アフターバーナーエフェクト
 	std::unique_ptr<Afterburner> afterburner_ = nullptr;
 
-	// パーツ破壊イベントチェック
+	// パーツ破壊イベントチェック・破断箇所トレイル
 	void CheckPartDestructionEvents();
+	struct BreakSiteTrail {
+		MyMath::Vector3 localOffset{};
+		float remainingTime = 0.0f;
+		float maxDuration = 2.0f;
+		float emitAccum = 0.0f;
+		bool isFuelMist = false;
+	};
+	std::vector<BreakSiteTrail> breakSiteTrails_;
+	void UpdateBreakSiteTrails(float deltaTime);
+	void TriggerImpactFeedback(float duration, float strength);
 
 	// 地面テクスチャ
 	uint32_t groundTextureIndex_ = 0;
@@ -202,6 +214,7 @@ private:
 
 	// 戦闘HUD
 	StageHUD hud_;
+	StageHUDControlGuideMode controlGuideMode_ = StageHUDControlGuideMode::Full;
 	RadioCommunicator radioCommunicator_;
 	InfoUI infoUI_;
 	bool hasSentSortieRadio_ = false;
@@ -236,6 +249,8 @@ private:
 
 	// 地形チャンク管理
 	TerrainChunkManager* terrainChunkManager_ = nullptr;
+	AirfieldManager airfieldManager_;
+	void SyncAirfieldsAndTerrain(const MissionData& mission);
 
 	// ============================
 	// ポストエフェクト統合制御
@@ -243,7 +258,9 @@ private:
 	void UpdatePostEffects(float deltaTime);
 
 	bool enableAutoPostEffects_ = true;     // ゲーム状況連動の自動ポストエフェクト
-	float damageFlashTimer_ = 0.0f;         // 被弾フラッシュ制御タイマー
+	float damageFlashTimer_ = 0.0f;         // 被弾・破損ショック演出タイマー
+	float damageFlashDuration_ = 0.25f;     // ショック演出の総時間
+	float damageFlashStrength_ = 1.0f;      // ショック強度スケール
 	int manualSelectedEffect_ = 0;          // 手動・ImGuiテスト用エフェクトインデックス
 	ActivePostEffect manualEffectParams_{}; // 手動・ImGuiテスト用パラメータ
 

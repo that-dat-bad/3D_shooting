@@ -32,7 +32,8 @@ public:
 	/// </summary>
 	/// <param name="hInstance">インスタンスハンドル</param>
 	/// <param name="hwnd">ウィンドウハンドル</param>
-	void Initialize(HINSTANCE hInstance, HWND hwnd);
+	/// <param name="disableWinKey">アクティブ中にWindowsキーを無効化するか（デフォルト: false）</param>
+	void Initialize(HINSTANCE hInstance, HWND hwnd, bool disableWinKey = false);
 
 	/// <summary>
 	/// マウスカーソルをウィンドウ中央にロック＆非表示にする
@@ -49,6 +50,18 @@ public:
 	/// </summary>
 	/// <returns>ロックされていればtrue</returns>
 	bool IsCursorLocked() const { return cursorLocked_; }
+
+	/// <summary>
+	/// アクティブ中のWindowsキー無効化（DISCL_NOWINKEY）を設定する
+	/// </summary>
+	/// <param name="disabled">trueで無効化、falseで有効化（OS標準）</param>
+	void SetWinKeyDisabled(bool disabled);
+
+	/// <summary>
+	/// Windowsキー無効化が有効か取得
+	/// </summary>
+	/// <returns>無効化されていればtrue</returns>
+	bool IsWinKeyDisabled() const { return winKeyDisabled_; }
 
 	/// <summary>
 	/// 更新処理
@@ -125,6 +138,8 @@ public:
 	~Input() = default;
 
 private:
+	void ApplyKeyboardCooperativeLevel();
+
 	Input(const Input&) = delete;
 	Input& operator=(const Input&) = delete;
 	static std::unique_ptr<Input> instance_;
@@ -139,5 +154,7 @@ private:
 
 	HWND hwnd_ = nullptr;           // ウィンドウハンドル
 	bool cursorLocked_ = false;     // カーソルロック状態
+	int cursorLockIgnoreFrames_ = 0; // ロック直後のカーソル中央ワープ移動スパイク吸収フレーム数
+	bool winKeyDisabled_ = false;   // Windowsキー無効化フラグ（DISCL_NOWINKEY）
 };
 

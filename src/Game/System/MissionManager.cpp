@@ -260,6 +260,8 @@ void MissionManager::ResetRuntimeState() {
 		currentMission_.objectives[i].activeElapsedSeconds = 0.0f;
 		currentMission_.objectives[i].boundaryCrossed = false;
 		currentMission_.objectives[i].passFlashTimer = 0.0f;
+		currentMission_.objectives[i].actionCompletedMask = 0u;
+		currentMission_.objectives[i].actionCount = 0;
 	}
 }
 
@@ -273,7 +275,8 @@ void MissionManager::EvaluateObjectives(
 	float deltaTime,
 	float playerThrottle,
 	bool aimMovedThisFrame,
-	bool radioActive
+	bool radioActive,
+	const PlayerActionTelemetry* actionTelemetry
 ) {
 	(void)playerHP;
 	const EnemyManager* activeEm = enemyManager ? enemyManager : boundEnemyManager_;
@@ -362,7 +365,65 @@ void MissionManager::EvaluateObjectives(
 			}
 			break;
 
+		case ObjectiveType::PerformAction:
+			if (obj.activeElapsedSeconds >= obj.startDelaySeconds && actionTelemetry != nullptr) {
+				const int req = (std::max)(1, obj.requiredCount);
+				if (obj.actionType == "Maneuver") {
+					if (actionTelemetry->aimMoved || actionTelemetry->manualControlActive) {
+						obj.currentProgress = (std::min)(obj.duration, obj.currentProgress + dt);
+					}
+					if (obj.activeElapsedSeconds >= obj.guideAppearDelaySeconds && obj.currentProgress >= obj.duration) {
+						conditionMet = true;
+					}
+				} else if (obj.actionType == "WepHold") {
+					if (actionTelemetry->isWepActive) {
+						obj.currentProgress = (std::min)(obj.duration, obj.currentProgress + dt);
+					}
+					if (obj.activeElapsedSeconds >= obj.guideAppearDelaySeconds && obj.currentProgress >= obj.duration) {
+						conditionMet = true;
+					}
+				} else if (obj.actionType == "AeroDevices") {
+					if (actionTelemetry->flapCycled)        { obj.actionCompletedMask |= (1u << 0); }
+					if (actionTelemetry->airBrakeToggled)   { obj.actionCompletedMask |= (1u << 1); }
+					if (actionTelemetry->gearToggled)       { obj.actionCompletedMask |= (1u << 2); }
+					if (actionTelemetry->aoaLimiterToggled) { obj.actionCompletedMask |= (1u << 3); }
+					conditionMet = ((obj.actionCompletedMask & 0x0Fu) == 0x0Fu);
+				} else if (obj.actionType == "Countermeasure") {
+					if (actionTelemetry->countermeasureTriggered) {
+						++obj.actionCount;
+					}
+					conditionMet = (obj.actionCount >= req);
+				} else if (obj.actionType == "FireGun") {
+					if (actionTelemetry->firedGun) {
+						++obj.actionCount;
+					}
+					conditionMet = (obj.actionCount >= req);
+				} else if (obj.actionType == "SwitchToMissile") {
+					conditionMet = actionTelemetry->isMissileSelected;
+				} else if (obj.actionType == "FireMissile") {
+					if (actionTelemetry->firedMissile) {
+						++obj.actionCount;
+					}
+					conditionMet = (obj.actionCount >= req);
+				} else if (obj.actionType == "CameraAndNvd") {
+					if (actionTelemetry->cameraZoomToggled) { obj.actionCompletedMask |= (1u << 0); }
+					if (actionTelemetry->freeViewHeld)      { obj.actionCompletedMask |= (1u << 1); }
+					if (actionTelemetry->nvdToggled)        { obj.actionCompletedMask |= (1u << 2); }
+					conditionMet = ((obj.actionCompletedMask & 0x07u) == 0x07u);
+				}
+			}
+			break;
+
 		case ObjectiveType::EscortProtect:
+			break;
+
+		case ObjectiveType::LandAtAirfield:
+			if (actionTelemetry && actionTelemetry->isOnGround && actionTelemetry->speedMps <= 12.0f) {
+				const float dx = playerPos.x - obj.areaCenter.x;
+				const float dz = playerPos.z - obj.areaCenter.z;
+				const float horizDist = std::hypot(dx, dz);
+				conditionMet = (horizDist <= obj.areaRadius);
+			}
 			break;
 		}
 
@@ -499,6 +560,8 @@ void MissionManager::ExecuteAction(const TriggerAction& action) {
 				obj.activeElapsedSeconds = 0.0f;
 				obj.currentProgress = 0.0f;
 				obj.boundaryCrossed = false;
+				obj.actionCompletedMask = 0u;
+				obj.actionCount = 0;
 			}
 		}
 		break;
@@ -753,12 +816,94 @@ bool MissionManager::BuildActiveGuideHUD(
 			(std::min)(kills, activeObj->requiredKills),
 			activeObj->requiredKills);
 		outSub = subBuf;
+	} else if (activeObj->type == ObjectiveType::PerformAction) {
+		if (activeObj->actionType == "Maneuver") {
+			outProgressRatio = (activeObj->duration > 0.0f)
+				? std::clamp(activeObj->currentProgress / activeObj->duration, 0.0f, 1.0f)
+				: 0.0f;
+		} else if (activeObj->actionType == "WepHold") {
+			outProgressRatio = (activeObj->duration > 0.0f)
+				? std::clamp(activeObj->currentProgress / activeObj->duration, 0.0f, 1.0f)
+				: 0.0f;
+			char subBuf[256]{};
+			std::snprintf(
+				subBuf,
+				sizeof(subBuf),
+				"%s  [現在: %d%%%s]",
+				activeObj->guideSub.c_str(),
+				static_cast<int>(std::round(playerThrottle * 100.0f)),
+				(playerThrottle > 1.005f) ? " WEP" : "");
+			outSub = subBuf;
+		} else if (activeObj->actionType == "AeroDevices") {
+			const uint32_t mask = activeObj->actionCompletedMask & 0x0Fu;
+			int completed = 0;
+			for (uint32_t bit = 0; bit < 4u; ++bit) {
+				if ((mask & (1u << bit)) != 0u) {
+					++completed;
+				}
+			}
+			outProgressRatio = static_cast<float>(completed) / 4.0f;
+			char subBuf[256]{};
+			std::snprintf(
+				subBuf,
+				sizeof(subBuf),
+				"%s  [F:%s H:%s G:%s Z:%s]",
+				activeObj->guideSub.c_str(),
+				(mask & (1u << 0)) ? "OK" : "--",
+				(mask & (1u << 1)) ? "OK" : "--",
+				(mask & (1u << 2)) ? "OK" : "--",
+				(mask & (1u << 3)) ? "OK" : "--");
+			outSub = subBuf;
+		} else if (activeObj->actionType == "Countermeasure" ||
+		           activeObj->actionType == "FireGun" ||
+		           activeObj->actionType == "FireMissile") {
+			const int req = (std::max)(1, activeObj->requiredCount);
+			outProgressRatio = std::clamp(
+				static_cast<float>(activeObj->actionCount) / static_cast<float>(req),
+				0.0f,
+				1.0f);
+			char subBuf[256]{};
+			std::snprintf(
+				subBuf,
+				sizeof(subBuf),
+				"%s  [%d/%d]",
+				activeObj->guideSub.c_str(),
+				(std::min)(activeObj->actionCount, req),
+				req);
+			outSub = subBuf;
+		} else if (activeObj->actionType == "CameraAndNvd") {
+			const uint32_t mask = activeObj->actionCompletedMask & 0x07u;
+			int completed = 0;
+			for (uint32_t bit = 0; bit < 3u; ++bit) {
+				if ((mask & (1u << bit)) != 0u) {
+					++completed;
+				}
+			}
+			outProgressRatio = static_cast<float>(completed) / 3.0f;
+			char subBuf[256]{};
+			std::snprintf(
+				subBuf,
+				sizeof(subBuf),
+				"%s  [RMB:%s C:%s N:%s]",
+				activeObj->guideSub.c_str(),
+				(mask & (1u << 0)) ? "OK" : "--",
+				(mask & (1u << 1)) ? "OK" : "--",
+				(mask & (1u << 2)) ? "OK" : "--");
+			outSub = subBuf;
+		}
 	}
 
 	return true;
 }
 
-void MissionManager::EvaluateAltitudeAlerts(float currentAgl, float currentY, bool& outPullUp, bool& outHighAlt) const {
+void MissionManager::EvaluateAltitudeAlerts(
+	float currentAgl,
+	float currentY,
+	bool& outPullUp,
+	bool& outHighAlt,
+	bool isOnGround,
+	bool isGearExtended,
+	float verticalSpeedMps) const {
 	bool enableAlerts = false;
 	bool enableHighAlt = false;
 	for (const auto& obj : currentMission_.objectives) {
@@ -771,8 +916,18 @@ void MissionManager::EvaluateAltitudeAlerts(float currentAgl, float currentY, bo
 			}
 		}
 	}
-	outPullUp = enableAlerts && (currentAgl < 64.0f);
+	const bool gentleLandingApproach = isGearExtended && (verticalSpeedMps > -6.5f);
+	outPullUp = enableAlerts && !isOnGround && !gentleLandingApproach && (currentAgl < 64.0f);
 	outHighAlt = enableHighAlt && !outPullUp && (currentY > -65.0f);
+}
+
+std::string MissionManager::GetActivePerformActionType() const {
+	for (const auto& obj : currentMission_.objectives) {
+		if (obj.status == ObjectiveStatus::Active && obj.type == ObjectiveType::PerformAction) {
+			return obj.actionType;
+		}
+	}
+	return "";
 }
 
 bool MissionManager::AreAllPrimaryObjectivesCompleted() const {

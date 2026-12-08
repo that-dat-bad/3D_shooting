@@ -7,6 +7,7 @@ public:
 	struct StageFlightAudioParams {
 		bool isPaused = false;
 		bool isActiveFlight = false;
+		bool engineRunning = true;
 		float throttle = 0.6f;
 		float afterburnerIntensity = 0.0f;
 		float speedMps = 0.0f;
@@ -15,6 +16,12 @@ public:
 		float seekerLockProgress = 0.0f;
 		bool isStalling = false;
 		bool isLowHp = false;
+		bool isOnGround = false;
+		bool isBellyOnGround = false;
+		float groundRollSpeed = 0.0f;
+		float groundRoughness = 0.0f;
+		float bellyScrapeIntensity = 0.0f;
+		bool isGearMoving = false;
 	};
 
 	static GameSound* GetInstance();
@@ -44,10 +51,13 @@ public:
 	void PlayFlarePop();
 	void PlayWeaponSwitch();
 	void PlayHitImpact();
+	void PlayPartBreak(bool isHeavy = false);
 	void PlayExplosion();
 	void PlayAfterburnerIgnite();
 	void PlayMissionClear();
 	void PlayGameOverAlarm();
+	void PlayTouchdown(float intensity);
+	void PlayDragChuteDeploy();
 
 private:
 	GameSound() = default;
@@ -76,6 +86,11 @@ private:
 	SoundData seWarningBeep_{};
 	SoundData seMissionClear_{};
 	SoundData seAlarm_{};
+	SoundData loopGroundRoll_{};
+	SoundData loopBellyScrape_{};
+	SoundData loopGearHydraulic_{};
+	SoundData seTouchdown_{};
+	SoundData seDragChute_{};
 
 	// アクティブなループボイスハンドル
 	VoiceHandle hBgmTitle_ = 0;
@@ -84,12 +99,17 @@ private:
 	VoiceHandle hAfterburner_ = 0;
 	VoiceHandle hSeekerGrowl_ = 0;
 	VoiceHandle hSeekerLock_ = 0;
+	VoiceHandle hGroundRoll_ = 0;
+	VoiceHandle hBellyScrape_ = 0;
+	VoiceHandle hGearHydraulic_ = 0;
 
 	// 多重発火抑制・状態遷移用タイマー
 	float uiMoveCooldown_ = 0.0f;
 	float hitCooldown_ = 0.0f;
+	float partBreakCooldown_ = 0.0f;
 	float explosionCooldown_ = 0.0f;
 	float warningCooldown_ = 0.0f;
+	float touchdownCooldown_ = 0.0f;
 	float prevAbIntensity_ = 0.0f;
 	float smoothedJetPitch_ = 0.9f;
 	float smoothedJetVol_ = 0.2f;

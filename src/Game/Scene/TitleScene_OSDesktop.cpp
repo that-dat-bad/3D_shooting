@@ -382,12 +382,7 @@ void TitleScene::UpdateOSDesktop(float dt, const Vector2& mousePos, bool isLDown
 		startMenuTransitionTimer_ -= dt;
 		if (startMenuTransitionTimer_ <= 0.0f) {
 			if (pendingStartMenuAction_ == 1) {
-				isMissionSelectModalOpen_ = true;
-				missionSelectModalAnim_ = 0.0f;
-				if (!missionCards_.empty()) {
-					int idx = std::clamp(selectedMissionIdx_, 0, static_cast<int>(missionCards_.size()) - 1);
-					MissionManager::GetInstance().SetCurrentFilePath(missionCards_[idx].filePath);
-				}
+				lockedAlertTimer_ = 1.8f;
 			} else if (pendingStartMenuAction_ == 2) {
 				MissionManager::GetInstance().SetCurrentFilePath("Resources/missions/free_flight.json");
 				StartSortieSequence();
@@ -435,9 +430,8 @@ void TitleScene::UpdateOSDesktop(float dt, const Vector2& mousePos, bool isLDown
 			if (mx >= smX && mx <= smX + smW && my >= smY && my <= smY + smH) {
 				float relY = my - smY;
 				if (relY >= 32.0f && relY < 60.0f) {
-					// [01] EXECUTE MISSION SELECT -> クッション演出経由
-					startMenuTransitionTimer_ = kStartMenuTransitionDuration;
-					pendingStartMenuAction_ = 1;
+					// [01] MISSION SELECT [LOCKED]
+					lockedAlertTimer_ = 1.8f;
 					isStartMenuOpen_ = false;
 				} else if (relY >= 60.0f && relY < 88.0f) {
 					// [02] FREE FLIGHT
@@ -829,7 +823,7 @@ void TitleScene::DrawOSTaskbar() {
 		tr->Print("HackGen", "SOVI_OS : ROOT SESSION", smX + 10.0f, smY + 6.0f, 11.5f, { 0.50f, 0.86f, 0.53f, 0.95f });
 
 		const char* menuItems[] = {
-			"[01] EXECUTE MISSION SELECT",
+			"[01] MISSION SELECT [LOCKED]",
 			"[02] FREE FLIGHT",
 			"[03] RESET WINDOW LAYOUT",
 			"[04] REBOOT TERMINAL",
@@ -844,11 +838,13 @@ void TitleScene::DrawOSTaskbar() {
 			}
 			bool itemHov = (customCursorPos_.x >= smX && customCursorPos_.x <= smX + smW &&
 			                customCursorPos_.y >= itemY - 4.0f && customCursorPos_.y < itemY + 22.0f);
-			if (itemHov) {
+			if (itemHov && i != 0) {
 				DrawOSRect({ smX + 4.0f, itemY - 2.0f }, { smW - 8.0f, 22.0f }, { 0.10f, 0.28f, 0.12f, 0.85f });
 			}
-			Vector4 itemCol = itemHov ? Vector4{ 1.0f, 0.95f, 0.30f, 1.0f }
-			                : (i == 4 ? Vector4{ 0.90f, 0.40f, 0.35f, 0.90f } : Vector4{ 0.46f, 0.80f, 0.49f, 0.90f });
+			Vector4 itemCol = (i == 0)
+				? Vector4{ 0.38f, 0.50f, 0.39f, 0.60f }
+				: (itemHov ? Vector4{ 1.0f, 0.95f, 0.30f, 1.0f }
+				   : (i == 4 ? Vector4{ 0.90f, 0.40f, 0.35f, 0.90f } : Vector4{ 0.46f, 0.80f, 0.49f, 0.90f }));
 			tr->Print("HackGen", menuItems[i], smX + 12.0f, itemY + 2.0f, 11.5f, itemCol);
 			itemY += 26.0f;
 		}

@@ -30,6 +30,7 @@ struct EnemySpawnData {
 	std::string waypointPathName = "";
 	std::string behaviorTreeJson = "";
 	std::string faction = "";
+	float respawnDelaySec = 0.0f;
 };
 
 // 地上敵の配置データ
@@ -62,6 +63,9 @@ inline void to_json(nlohmann::json& j, const EnemySpawnData& e) {
 	}
 	if (!e.faction.empty()) {
 		j["faction"] = e.faction;
+	}
+	if (e.respawnDelaySec > 0.0f) {
+		j["respawnDelaySec"] = e.respawnDelaySec;
 	}
 
 	if (!e.behaviorTreeJson.empty()) {
@@ -100,6 +104,7 @@ inline void from_json(const nlohmann::json& j, EnemySpawnData& e) {
 	}
 	if (j.contains("waypointPathName")) j.at("waypointPathName").get_to(e.waypointPathName);
 	if (j.contains("faction")) j.at("faction").get_to(e.faction);
+	if (j.contains("respawnDelaySec")) j.at("respawnDelaySec").get_to(e.respawnDelaySec);
 
 	if (j.contains("behaviorTree") && !j.at("behaviorTree").is_null()) {
 		try {

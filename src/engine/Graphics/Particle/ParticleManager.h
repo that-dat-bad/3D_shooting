@@ -200,7 +200,7 @@ private:
 	std::mt19937 randomEngine_;
 
 	// 最大インスタンス数
-	const uint32_t kMaxInstanceCount_ = 1024;
+	const uint32_t kMaxInstanceCount_ = 4096;
 
 private: // 内部関数
 	void CreateRootSignature();

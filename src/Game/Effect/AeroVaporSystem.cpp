@@ -108,7 +108,7 @@ void AeroVaporSystem::Update(float dt, const AircraftAeroState& state) {
 
 	// 2. 失速・大迎角の翼面剥離乱流ベイパー（Vortex Breakdown）
 	{
-		const float preStallTerm = std::clamp((aoaRatio - 0.56f) / 0.40f, 0.0f, 1.0f);
+		const float preStallTerm = std::clamp((aoaRatio - 0.82f) / 0.22f, 0.0f, 1.0f);
 		const float stallBoost = state.isStalling ? std::clamp(0.75f + (aoaRatio - 1.0f) * 0.35f, 0.75f, 1.0f) : 0.0f;
 		stallVaporIntensity_ = (std::max)(preStallTerm, stallBoost) * speedGate;
 	}
@@ -227,10 +227,12 @@ void AeroVaporSystem::EmitHighGWingVaporStep(const AircraftAeroState& state, flo
 
 	const float clamped = std::clamp(intensity, 0.0f, 1.0f);
 	const float vRight = Dot(state.velocity, state.right);
-	// 3Dシェルの流線方向に合わせて後縁ウィスプも相対風・横滑り方向へ流す
+	// 3Dシェルの流線方向に合わせて後縁ウィスプも相対風・横滑り・上面浮上方向へ流す
 	const Vector3 aftDrift = Add(
-		Subtract(Multiply(0.74f, state.velocity), Multiply(14.0f, state.forward)),
-		Multiply(-vRight * 0.20f, state.right));
+		Add(
+			Subtract(Multiply(0.74f, state.velocity), Multiply(14.0f, state.forward)),
+			Multiply(-vRight * 0.20f, state.right)),
+		Multiply(4.0f, state.up));
 
 	// モデル抽出済みプランフォームがあれば実機後縁ステーションを使用
 	const auto* vaporRenderer = AeroVaporMeshRenderer::GetInstance();
@@ -260,7 +262,7 @@ void AeroVaporSystem::EmitHighGWingVaporStep(const AircraftAeroState& state, flo
 			const float localX = planform.valid
 				? (s * planform.rightTrailingStations[st].x)
 				: (s * effectiveHalfSpan * kSpanFractions[st]);
-			const float localY = planform.valid ? planform.rightTrailingStations[st].y : 0.24f;
+			const float localY = (planform.valid ? planform.rightTrailingStations[st].y : 0.24f) + 0.55f;
 			const float localZ = planform.valid ? planform.rightTrailingStations[st].z : kChordOffsets[st];
 
 			const Vector3 spawnPos = Add(
@@ -270,16 +272,16 @@ void AeroVaporSystem::EmitHighGWingVaporStep(const AircraftAeroState& state, flo
 					Multiply(localY, state.up)));
 
 			if (cloudLayer) {
-				const float stScale = (0.65f + 0.35f * (1.0f - kSpanFractions[st])) * (0.72f + 0.42f * clamped);
+				const float stScale = (0.45f + 0.25f * (1.0f - kSpanFractions[st])) * (0.65f + 0.35f * clamped);
 				EffectGpuPresetBridge::EmitOverride ov{};
 				ov.scale = stScale;
 				ov.alphaMultiplier = clamped * 1.15f;
 				ov.countMultiplier = 0.20f + 0.30f * clamped;
 				ov.overrideRandomPositionRange = true;
-				ov.randomPositionRange = 0.14f + 0.10f * clamped;
+				ov.randomPositionRange = 0.10f + 0.06f * clamped;
 				ov.overrideVelocityRange = true;
-				ov.minVelocity = Subtract(aftDrift, { 1.4f, 0.9f, 1.4f });
-				ov.maxVelocity = Add(aftDrift, { 1.4f, 1.2f, 1.4f });
+				ov.minVelocity = Subtract(aftDrift, { 1.0f, 0.2f, 1.0f });
+				ov.maxVelocity = Add(aftDrift, { 1.0f, 1.4f, 1.0f });
 				ov.overrideLifeTime = true;
 				ov.minLifeTime = 0.06f + 0.04f * clamped;
 				ov.maxLifeTime = 0.11f + 0.05f * clamped;
@@ -287,14 +289,14 @@ void AeroVaporSystem::EmitHighGWingVaporStep(const AircraftAeroState& state, flo
 			} else {
 				GpuParticleEmitDesc cloud{};
 				cloud.origin = spawnPos;
-				cloud.randomPositionRange = 0.14f + 0.10f * clamped;
-				cloud.minVelocity = Subtract(aftDrift, { 1.4f, 0.9f, 1.4f });
-				cloud.maxVelocity = Add(aftDrift, { 1.4f, 1.2f, 1.4f });
+				cloud.randomPositionRange = 0.10f + 0.06f * clamped;
+				cloud.minVelocity = Subtract(aftDrift, { 1.0f, 0.2f, 1.0f });
+				cloud.maxVelocity = Add(aftDrift, { 1.0f, 1.4f, 1.0f });
 				cloud.minLifeTime = 0.06f + 0.04f * clamped;
 				cloud.maxLifeTime = 0.11f + 0.05f * clamped;
-				cloud.minScale = (0.55f + 0.25f * (1.0f - kSpanFractions[st])) * (0.72f + 0.42f * clamped);
-				cloud.maxScale = (0.90f + 0.35f * (1.0f - kSpanFractions[st])) * (0.72f + 0.42f * clamped);
-				cloud.endScale = 1.65f * (0.75f + 0.40f * clamped);
+				cloud.minScale = (0.35f + 0.18f * (1.0f - kSpanFractions[st])) * (0.65f + 0.35f * clamped);
+				cloud.maxScale = (0.58f + 0.24f * (1.0f - kSpanFractions[st])) * (0.65f + 0.35f * clamped);
+				cloud.endScale = 1.05f * (0.70f + 0.30f * clamped);
 				cloud.scaleEasing = 0.55f;
 				cloud.minRotationSpeed = -1.8f;
 				cloud.maxRotationSpeed = 1.8f;
@@ -302,14 +304,13 @@ void AeroVaporSystem::EmitHighGWingVaporStep(const AircraftAeroState& state, flo
 				cloud.maxColor = { 0.98f, 0.99f, 1.00f, 0.22f * clamped };
 				cloud.count = static_cast<uint32_t>(1 + static_cast<int>(clamped * 2.0f));
 				cloud.flags = GPUParticleFlags::kFadeOut | GPUParticleFlags::kCurlNoise |
-				              GPUParticleFlags::kSoftParticle | GPUParticleFlags::kWakeInteract |
-				              GPUParticleFlags::kWorldUnitsPerSec;
+				              GPUParticleFlags::kSoftParticle | GPUParticleFlags::kWorldUnitsPerSec;
 				cloud.shape = GPUParticleShape::VaporMist;
 				cloud.drag = 2.6f;
-				cloud.curlStrength = 5.5f;
+				cloud.curlStrength = 3.2f;
 				cloud.curlFrequency = 0.22f;
 				cloud.softDistance = 0.35f;
-				cloud.wakeSensitivity = 0.65f;
+				cloud.wakeSensitivity = 0.0f;
 				gpu->EnqueueRichEmit(cloud);
 			}
 		}
@@ -355,14 +356,13 @@ void AeroVaporSystem::EmitHighGWingVaporStep(const AircraftAeroState& state, flo
 				tipRibbon.maxColor = { 1.00f, 1.00f, 1.00f, 0.38f * clamped };
 				tipRibbon.count = 2u;
 				tipRibbon.flags = GPUParticleFlags::kFadeOut | GPUParticleFlags::kCurlNoise |
-				                  GPUParticleFlags::kSoftParticle | GPUParticleFlags::kWakeInteract |
-				                  GPUParticleFlags::kWorldUnitsPerSec;
+				                  GPUParticleFlags::kSoftParticle | GPUParticleFlags::kWorldUnitsPerSec;
 				tipRibbon.shape = GPUParticleShape::VaporMist;
 				tipRibbon.drag = 3.4f;
 				tipRibbon.curlStrength = 0.5f;
 				tipRibbon.curlFrequency = 0.22f;
 				tipRibbon.softDistance = 0.45f;
-				tipRibbon.wakeSensitivity = 0.15f;
+				tipRibbon.wakeSensitivity = 0.0f;
 				gpu->EnqueueRichEmit(tipRibbon);
 			}
 		}
@@ -382,10 +382,10 @@ void AeroVaporSystem::EmitStallSeparationStep(const AircraftAeroState& state, fl
 	}
 
 	const float clamped = std::clamp(stallIntensity, 0.0f, 1.0f);
-	// 失速時は主翼上面から剥離した渦が機体上後方へ遅い速度で巻き上がる
+	// 失速時は主翼上面から剥離した渦が機体上後方へ巻き上がる
 	const Vector3 sepVelBase = Add(
 		Add(Multiply(0.52f, state.velocity), Multiply(-16.0f, state.forward)),
-		Multiply(4.5f, state.up));
+		Multiply(7.5f, state.up));
 
 	const EffectPreset* wingPreset = EffectManager::GetInstance()
 		? EffectManager::GetInstance()->FindPreset("wing_vapor")
@@ -409,28 +409,30 @@ void AeroVaporSystem::EmitStallSeparationStep(const AircraftAeroState& state, fl
 				state.position,
 				Add(
 					Add(Multiply(span, state.right), Multiply(-3.0f - 0.6f * static_cast<float>(st), state.forward)),
-					Multiply(0.22f, state.up)));
+					Multiply(0.95f, state.up)));
 
 			if (stallLayer) {
 				EffectGpuPresetBridge::EmitOverride ov{};
-				ov.scale = 0.78f + 0.45f * clamped;
+				ov.scale = 0.50f + 0.35f * clamped;
 				ov.alphaMultiplier = clamped * 1.15f;
 				ov.countMultiplier = 0.45f + 0.55f * clamped;
+				ov.overrideRandomPositionRange = true;
+				ov.randomPositionRange = 0.35f;
 				ov.overrideVelocityRange = true;
-				ov.minVelocity = Subtract(sepVelBase, { 4.0f, 2.5f, 4.0f });
-				ov.maxVelocity = Add(sepVelBase, { 4.0f, 5.5f, 4.0f });
+				ov.minVelocity = Subtract(sepVelBase, { 2.2f, 0.3f, 2.2f });
+				ov.maxVelocity = Add(sepVelBase, { 2.2f, 3.8f, 2.2f });
 				EffectGpuPresetBridge::EmitLayer(*stallLayer, spawnPos, ov);
 			} else {
 				GpuParticleEmitDesc sep{};
 				sep.origin = spawnPos;
-				sep.randomPositionRange = 0.85f;
-				sep.minVelocity = Subtract(sepVelBase, { 4.0f, 2.5f, 4.0f });
-				sep.maxVelocity = Add(sepVelBase, { 4.0f, 5.5f, 4.0f });
+				sep.randomPositionRange = 0.35f;
+				sep.minVelocity = Subtract(sepVelBase, { 2.2f, 0.3f, 2.2f });
+				sep.maxVelocity = Add(sepVelBase, { 2.2f, 3.8f, 2.2f });
 				sep.minLifeTime = 0.24f;
 				sep.maxLifeTime = 0.52f;
-				sep.minScale = 1.1f * (0.78f + 0.45f * clamped);
-				sep.maxScale = 2.0f * (0.78f + 0.45f * clamped);
-				sep.endScale = 4.6f * (0.80f + 0.40f * clamped);
+				sep.minScale = 0.45f * (0.78f + 0.45f * clamped);
+				sep.maxScale = 0.85f * (0.78f + 0.45f * clamped);
+				sep.endScale = 1.85f * (0.80f + 0.40f * clamped);
 				sep.scaleEasing = 0.50f;
 				sep.minRotationSpeed = -2.8f;
 				sep.maxRotationSpeed = 2.8f;
@@ -438,14 +440,13 @@ void AeroVaporSystem::EmitStallSeparationStep(const AircraftAeroState& state, fl
 				sep.maxColor = { 0.98f, 0.99f, 1.00f, 0.18f * clamped };
 				sep.count = static_cast<uint32_t>(3 + static_cast<int>(clamped * 4.0f));
 				sep.flags = GPUParticleFlags::kFadeOut | GPUParticleFlags::kCurlNoise |
-				            GPUParticleFlags::kSoftParticle | GPUParticleFlags::kWakeInteract |
-				            GPUParticleFlags::kWorldUnitsPerSec;
+				            GPUParticleFlags::kSoftParticle | GPUParticleFlags::kWorldUnitsPerSec;
 				sep.shape = GPUParticleShape::VaporMist;
 				sep.drag = 2.1f;
-				sep.curlStrength = 13.5f;
+				sep.curlStrength = 5.5f;
 				sep.curlFrequency = 0.17f;
 				sep.softDistance = 2.8f;
-				sep.wakeSensitivity = 1.15f;
+				sep.wakeSensitivity = 0.0f;
 				gpu->EnqueueRichEmit(sep);
 			}
 		}

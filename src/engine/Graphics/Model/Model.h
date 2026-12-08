@@ -4,7 +4,9 @@
 #include <string>
 #include <vector>
 #include <map>
+#include <memory>
 #include <unordered_map>
+#include <unordered_set>
 #include "../base/Math/MyMath.h"
 #include "../../Physics/Collider.h"
 
@@ -43,6 +45,12 @@ public:
 	void SetBoneLocalTransform(const std::string& boneName, const Vector3& deltaTranslate, const Quaternion& deltaRot, const Vector3& deltaScale = { 1.0f, 1.0f, 1.0f });
 	void ClearBoneOverrides();
 	void UpdateBoneMatrices();
+	std::unique_ptr<Model> CreateDetachedSubModel(
+		const std::vector<std::string>& targetNodeNames,
+		const std::unordered_set<std::string>& includeBoneNames,
+		const std::unordered_set<std::string>& excludeBoneNames,
+		Vector3* outLocalPivot = nullptr,
+		Vector3* outHalfExtents = nullptr) const;
 
 	// <summary>
 	// デバッグ用: スケルトンの描画
@@ -85,6 +93,7 @@ public:
 	struct BoneMatrix {
 		Matrix4x4 matrices[100];
 	};
+	void ComputeCurrentBoneMatrices(BoneMatrix* outBoneMatrix) const;
 	struct SkinningParams {
 		uint32_t numVertices;
 		float padding[3] = { 0.0f, 0.0f, 0.0f };
@@ -157,6 +166,11 @@ public:
 	// 事前パース済みモデルデータからの初期化
 	// </summary>
 	void InitializeFromModelData(ModelCommon* modelCommon, ModelData modelData);
+
+	// <summary>
+	// 動的メッシュ変形用: 頂点配列を更新し、旧GPUバッファはフレーム完了後に安全解放する
+	// </summary>
+	void UpdateVertices(const std::vector<VertexData>& newVertices);
 
 	// アニメーションを再生スタートする関数
 	void PlayAnimation(Animation* animation);
@@ -245,7 +259,7 @@ private:
 	// 現在の再生時間（秒）
 	float animationTime_ = 0.0f;
 	BoneMatrix* AcquireBoneMatrixSlot(D3D12_GPU_VIRTUAL_ADDRESS* outGpuAddress = nullptr);
-	void UpdateBoneHierarchyRecursive(const Node& node, const Matrix4x4& parentMatrix, BoneMatrix* targetBoneMatrix);
+	void UpdateBoneHierarchyRecursive(const Node& node, const Matrix4x4& parentMatrix, BoneMatrix* targetBoneMatrix) const;
 	void UpdateNodeAnimation(const Node& node, const Matrix4x4& parentMatrix);
 	void UpdateNodeAnimation(const Node& node, const Matrix4x4& parentMatrix, BoneMatrix* targetBoneMatrix);
 	void DebugDrawNodeSkeleton(const Node& node, const Matrix4x4& parentMatrix, const Matrix4x4& objectWorldMatrix, Camera* camera, const Vector4& color);

@@ -10,6 +10,10 @@ namespace {
 	constexpr const char* kWhiteTexPath = "assets/textures/white1x1.png";
 	constexpr const char* kRingTexPath = "assets/textures/circle2.png";
 	constexpr const char* kDotTexPath = "assets/textures/circle.png";
+	constexpr const char* kMouseLmbTexPath = "assets/textures/ui_mouse_lmb.png";
+	constexpr const char* kMouseRmbTexPath = "assets/textures/ui_mouse_rmb.png";
+	constexpr const char* kMouseWheelTexPath = "assets/textures/ui_mouse_wheel.png";
+	constexpr const char* kMouseMoveTexPath = "assets/textures/ui_mouse_move.png";
 	constexpr size_t kInitialRectPoolCount = 384;
 	constexpr size_t kInitialRingPoolCount = 16;
 	constexpr size_t kInitialDotPoolCount = 16;
@@ -41,6 +45,19 @@ void StageHUD::Initialize(SpriteCommon* spriteCommon) {
 	TextureManager::GetInstance()->LoadTexture(kWhiteTexPath);
 	TextureManager::GetInstance()->LoadTexture(kRingTexPath);
 	TextureManager::GetInstance()->LoadTexture(kDotTexPath);
+	TextureManager::GetInstance()->LoadTexture(kMouseLmbTexPath);
+	TextureManager::GetInstance()->LoadTexture(kMouseRmbTexPath);
+	TextureManager::GetInstance()->LoadTexture(kMouseWheelTexPath);
+	TextureManager::GetInstance()->LoadTexture(kMouseMoveTexPath);
+
+	mouseLmbSprite_ = std::make_unique<Sprite>();
+	mouseLmbSprite_->Initialize(spriteCommon_, kMouseLmbTexPath);
+	mouseRmbSprite_ = std::make_unique<Sprite>();
+	mouseRmbSprite_->Initialize(spriteCommon_, kMouseRmbTexPath);
+	mouseWheelSprite_ = std::make_unique<Sprite>();
+	mouseWheelSprite_->Initialize(spriteCommon_, kMouseWheelTexPath);
+	mouseMoveSprite_ = std::make_unique<Sprite>();
+	mouseMoveSprite_->Initialize(spriteCommon_, kMouseMoveTexPath);
 
 	rectSpritePool_.clear();
 	rectSpritePool_.reserve(kInitialRectPoolCount);
@@ -103,6 +120,7 @@ void StageHUD::Draw() {
 	DrawSystemLogs();
 	DrawGuidePanel();
 	DrawTargetTelemetry();
+	DrawControlGuide();
 	DrawAlerts();
 	DrawReticles();
 	DrawMissileSeeker();
@@ -937,6 +955,282 @@ void StageHUD::DrawTargetTelemetry() {
 	drawPartRow(2, "ENGINE", st.engineRatio, st.brokenPartIndex == 3);
 }
 
+void StageHUD::DrawControlGuide() {
+	const auto& cg = hudData_.controlGuide;
+	if (!cg.enabled || deployTimer_ < 0.35f || hudData_.fadeOutAlpha >= 0.99f) {
+		return;
+	}
+
+	float shutdownAlpha = 1.0f;
+	if (isShuttingDown_) {
+		if (shutdownTimer_ >= 0.70f) {
+			return;
+		} else if (shutdownTimer_ >= 0.30f) {
+			shutdownAlpha = 1.0f - (shutdownTimer_ - 0.30f) / 0.40f;
+		}
+	}
+	const float deployT = std::clamp((deployTimer_ - 0.35f) / 0.35f, 0.0f, 1.0f);
+	const float alpha = deployT * shutdownAlpha * (1.0f - std::clamp(hudData_.fadeOutAlpha, 0.0f, 1.0f));
+	if (alpha <= 0.01f) {
+		return;
+	}
+
+	const float scaleX = hudData_.screenWidth / 1280.0f;
+	const float scaleY = hudData_.screenHeight / 720.0f;
+	const float hudScale = std::clamp((std::min)(scaleX, scaleY), 0.70f, 1.45f);
+
+	auto printOutlinedText = [&](
+		const std::string& text,
+		float x,
+		float y,
+		float fontSize,
+		const Vector4& color,
+		const Vector2& anchor = { 0.0f, 0.0f }) {
+		TextRenderer* tr = TextRenderer::GetInstance();
+		if (!tr || text.empty()) {
+			return;
+		}
+		const float ol = 1.15f * hudScale;
+		const Vector4 outlineCol = { 0.0f, 0.0f, 0.0f, color.w * 0.92f };
+		tr->Print("HackGen", text, x - ol, y, fontSize, outlineCol, anchor);
+		tr->Print("HackGen", text, x + ol, y, fontSize, outlineCol, anchor);
+		tr->Print("HackGen", text, x, y - ol, fontSize, outlineCol, anchor);
+		tr->Print("HackGen", text, x, y + ol, fontSize, outlineCol, anchor);
+		tr->Print("HackGen", text, x + 1.6f * hudScale, y + 1.8f * hudScale, fontSize, { 0.0f, 0.0f, 0.0f, color.w * 0.75f }, anchor);
+		tr->Print("HackGen", text, x, y, fontSize, color, anchor);
+	};
+
+	auto drawKeyCap = [&](float rightEdgeX, float centerY, const std::string& keyText, bool isHighlighted, float keyH, float keyFontSize) -> float {
+		TextRenderer* tr = TextRenderer::GetInstance();
+		const float measuredW = tr ? tr->CalculateTextSize("HackGen", keyText, keyFontSize).x : (static_cast<float>(keyText.size()) * keyFontSize * 0.65f);
+		const float padX = 5.5f * hudScale;
+		const float keyW = (std::max)(keyH + 1.5f * hudScale, measuredW + padX * 2.0f);
+		const float leftX = rightEdgeX - keyW;
+		const float topY = centerY - keyH * 0.5f;
+
+		const Vector4 keyFill = isHighlighted
+			? Vector4{ 0.16f, 0.15f, 0.04f, 0.92f * alpha }
+			: Vector4{ 0.08f, 0.09f, 0.08f, 0.88f * alpha };
+		const Vector4 keyBorder = isHighlighted
+			? Vector4{ 0.96f, 0.88f, 0.22f, 0.98f * alpha }
+			: Vector4{ 0.84f, 0.82f, 0.72f, 0.85f * alpha };
+		const Vector4 keyBottomLip = isHighlighted
+			? Vector4{ 0.72f, 0.62f, 0.14f, 0.98f * alpha }
+			: Vector4{ 0.54f, 0.52f, 0.44f, 0.90f * alpha };
+		const Vector4 keyTextCol = isHighlighted
+			? Vector4{ 1.00f, 0.94f, 0.35f, 1.00f * alpha }
+			: Vector4{ 0.97f, 0.96f, 0.90f, 1.00f * alpha };
+
+		const float borderT = 1.25f * hudScale;
+		const float lipT = 2.2f * hudScale;
+		DrawRect({ leftX, topY }, { keyW, keyH }, keyFill);
+		DrawRect({ leftX, topY }, { keyW, borderT }, keyBorder);
+		DrawRect({ leftX, topY + keyH - lipT }, { keyW, lipT }, keyBottomLip);
+		DrawRect({ leftX, topY }, { borderT, keyH }, keyBorder);
+		DrawRect({ rightEdgeX - borderT, topY }, { borderT, keyH }, keyBorder);
+
+		printOutlinedText(keyText, leftX + keyW * 0.5f, centerY - 0.5f * hudScale, keyFontSize, keyTextCol, { 0.5f, 0.5f });
+		return leftX;
+	};
+
+	auto drawMouseSprite = [&](Sprite* sp, float rightEdgeX, float centerY, float iconSize, bool isHighlighted) -> float {
+		const float leftX = rightEdgeX - iconSize;
+		if (sp) {
+			sp->SetAnchorPoint({ 0.5f, 0.5f });
+			sp->SetPosition({ leftX + iconSize * 0.5f, centerY });
+			sp->SetSize({ iconSize, iconSize });
+			sp->SetRotation(0.0f);
+			sp->SetBlendMode(BlendMode::kNormal);
+			const Vector4 col = isHighlighted
+				? Vector4{ 1.00f, 0.98f, 0.78f, alpha }
+				: Vector4{ 1.00f, 1.00f, 1.00f, alpha };
+			sp->SetColor(col);
+			sp->Update();
+			sp->Draw();
+		}
+		return leftX;
+	};
+
+	const float rightMargin = 16.0f * hudScale;
+	const float topY = 16.0f * hudScale;
+
+	if (cg.mode == StageHUDControlGuideMode::Hidden) {
+		const float pillW = 162.0f * hudScale;
+		const float pillH = 28.0f * hudScale;
+		const float pillX = hudData_.screenWidth - rightMargin - pillW;
+		DrawRect({ pillX, topY }, { pillW, pillH }, { 0.02f, 0.04f, 0.03f, 0.56f * alpha });
+		DrawRect({ pillX, topY }, { pillW, 1.0f * hudScale }, { 0.36f, 0.76f, 0.54f, 0.55f * alpha });
+		DrawRect({ pillX, topY + pillH - 1.0f * hudScale }, { pillW, 1.0f * hudScale }, { 0.36f, 0.76f, 0.54f, 0.55f * alpha });
+
+		const float cy = topY + pillH * 0.5f;
+		const float iconRightX = pillX + 46.0f * hudScale;
+		drawKeyCap(iconRightX, cy, "TAB", false, 18.0f * hudScale, 10.5f * hudScale);
+		printOutlinedText("操作ガイド表示", iconRightX + 8.0f * hudScale, cy, 12.0f * hudScale, { 0.92f, 0.96f, 0.93f, alpha }, { 0.0f, 0.5f });
+		return;
+	}
+
+	const bool isCompact = (cg.mode == StageHUDControlGuideMode::Compact);
+	const float panelW = (isCompact ? 308.0f : 328.0f) * hudScale;
+	const float panelX = hudData_.screenWidth - rightMargin - panelW;
+	const float headerH = 26.0f * hudScale;
+	const float rowStep = (isCompact ? 28.5f : 26.8f) * hudScale;
+	const float keyH = (isCompact ? 21.0f : 19.5f) * hudScale;
+	const float keyFont = (isCompact ? 11.5f : 10.8f) * hudScale;
+	const float labelFont = (isCompact ? 13.0f : 12.3f) * hudScale;
+	const float mouseSize = (isCompact ? 24.5f : 23.0f) * hudScale;
+	const float iconRightX = panelX + (isCompact ? 112.0f : 126.0f) * hudScale;
+	const float labelX = iconRightX + 10.0f * hudScale;
+
+	enum class TokenKind { Key, MouseMove, MouseLmb, MouseRmb, MouseWheel };
+	struct KeyToken {
+		TokenKind kind = TokenKind::Key;
+		const char* text = "";
+	};
+	struct GuideRow {
+		std::vector<KeyToken> tokens;
+		std::string label;
+		bool isActive = false;
+	};
+
+	std::vector<GuideRow> rows;
+	if (isCompact) {
+		rows.reserve(7);
+		rows.push_back({ {{TokenKind::MouseMove, ""}}, "機首・視界操縦", false });
+		rows.push_back({ {{TokenKind::Key, "W"}, {TokenKind::Key, "S"}}, cg.isWepActive ? "スロットル / WEP [ON]" : "スロットル / WEP", cg.isWepActive });
+		{
+			std::string fireLabel = "機関砲射撃";
+			if (cg.isMissileSelected) {
+				fireLabel = cg.isMissileLocked ? "IRミサイル発射 [LOCK]" : "IRミサイル発射";
+			}
+			const bool fireActive = cg.isMissileSelected ? cg.isMissileLocked : cg.isFiringGun;
+			rows.push_back({ {{TokenKind::MouseLmb, ""}}, fireLabel, fireActive });
+		}
+		rows.push_back({ {{TokenKind::MouseWheel, ""}}, "武装切替 (機銃/ミサイル)", cg.isMissileSelected });
+		rows.push_back({ {{TokenKind::Key, "F"}, {TokenKind::Key, "H"}, {TokenKind::Key, "G"}}, "フラップ / ブレーキ / ギア", (cg.flapMode != 0 || cg.airBrakeActive || cg.gearDesired) });
+		{
+			char cmBuf[64]{};
+			std::snprintf(cmBuf, sizeof(cmBuf), "チャフ＆フレア (%d)", cg.countermeasureAmmo);
+			rows.push_back({ {{TokenKind::Key, "X"}}, cmBuf, false });
+		}
+		rows.push_back({ {{TokenKind::MouseRmb, ""}, {TokenKind::Key, "C"}, {TokenKind::Key, "N"}}, "ズーム / 周囲 / NVD", (cg.isZoomed || cg.isFreeView || cg.isNvdActive) });
+	} else {
+		rows.reserve(18);
+		rows.push_back({ {{TokenKind::MouseMove, ""}}, "機首・視界操縦", false });
+		rows.push_back({ {{TokenKind::Key, "W"}, {TokenKind::Key, "S"}}, cg.isWepActive ? "スロットル / WEP [ON]" : "スロットル / WEP", cg.isWepActive });
+		{
+			std::string fireLabel = "機関砲射撃";
+			if (cg.isMissileSelected) {
+				fireLabel = cg.isMissileLocked ? "ミサイル発射 [LOCK]" : "IRミサイル発射";
+			}
+			const bool fireActive = cg.isMissileSelected ? cg.isMissileLocked : cg.isFiringGun;
+			rows.push_back({ {{TokenKind::MouseLmb, ""}}, fireLabel, fireActive });
+		}
+		rows.push_back({ {{TokenKind::MouseWheel, ""}}, "武装切替 (機銃/ミサイル)", cg.isMissileSelected });
+		{
+			char cmBuf[64]{};
+			std::snprintf(cmBuf, sizeof(cmBuf), "チャフ＆フレア (%d)", cg.countermeasureAmmo);
+			rows.push_back({ {{TokenKind::Key, "X"}}, cmBuf, false });
+		}
+		{
+			const char* flapNames[] = { "収納", "戦闘", "離陸", "着陸" };
+			const int fIdx = std::clamp(cg.flapMode, 0, 3);
+			char buf[64]{};
+			std::snprintf(buf, sizeof(buf), "フラップ [%s]", flapNames[fIdx]);
+			rows.push_back({ {{TokenKind::Key, "F"}}, buf, cg.flapMode != 0 });
+		}
+		rows.push_back({ {{TokenKind::Key, "H"}}, cg.airBrakeActive ? "エアブレーキ [開]" : "エアブレーキ [閉]", cg.airBrakeActive });
+		rows.push_back({ {{TokenKind::Key, "G"}}, cg.gearDesired ? "ランディングギア [展開]" : "ランディングギア [収納]", cg.gearDesired });
+		rows.push_back({ {{TokenKind::Key, "K"}}, cg.dragChuteDeployed ? "ドラッグシュート [展開]" : "ドラッグシュート", cg.dragChuteDeployed });
+		{
+			const char* aoaState = cg.aoaLimiterActive ? "制限中" : (cg.aoaLimiterEnabled ? "ON" : "OFF");
+			char buf[64]{};
+			std::snprintf(buf, sizeof(buf), "AoAリミッター [%s]", aoaState);
+			rows.push_back({ {{TokenKind::Key, "Z"}}, buf, (cg.aoaLimiterActive || !cg.aoaLimiterEnabled) });
+		}
+		rows.push_back({ {{TokenKind::Key, "LShift"}, {TokenKind::Key, "LCtrl"}}, "手動ピッチ", cg.manualPitchActive });
+		rows.push_back({ {{TokenKind::Key, "A"}, {TokenKind::Key, "D"}}, "手動ロール", cg.manualRollActive });
+		rows.push_back({ {{TokenKind::Key, "Q"}, {TokenKind::Key, "E"}}, "手動ヨー", cg.manualYawActive });
+		rows.push_back({ {{TokenKind::MouseRmb, ""}}, cg.isZoomed ? "カメラズーム [ON]" : "カメラズーム", cg.isZoomed });
+		rows.push_back({ {{TokenKind::Key, "C"}}, cg.isFreeView ? "フリービュー [ON]" : "フリービュー (周囲確認)", cg.isFreeView });
+		rows.push_back({ {{TokenKind::Key, "N"}}, cg.isNvdActive ? "ナイトビジョン [ON]" : "ナイトビジョン [OFF]", cg.isNvdActive });
+		{
+			char buf[64]{};
+			std::snprintf(buf, sizeof(buf), "エイム/補助 [%s/%s]", cg.mouseAimEnabled ? "ON" : "OFF", cg.instructorEnabled ? "ON" : "OFF");
+			rows.push_back({ {{TokenKind::Key, "M"}, {TokenKind::Key, "I"}}, buf, !cg.mouseAimEnabled || !cg.instructorEnabled });
+		}
+		rows.push_back({ {{TokenKind::Key, "P"}, {TokenKind::Key, "J"}}, "ポーズ / ベイルアウト", false });
+	}
+
+	const float bottomPad = 8.0f * hudScale;
+	const float panelH = headerH + static_cast<float>(rows.size()) * rowStep + bottomPad;
+
+	// 半透明ダークスクリム背景 (モンハン風)
+	DrawRect({ panelX, topY }, { panelW, panelH }, { 0.01f, 0.025f, 0.02f, 0.56f * alpha });
+	DrawRect({ panelX, topY }, { panelW, 1.5f * hudScale }, { 0.42f, 0.84f, 0.58f, 0.65f * alpha });
+	DrawRect({ panelX, topY + panelH - 1.0f * hudScale }, { panelW, 1.0f * hudScale }, { 0.42f, 0.84f, 0.58f, 0.40f * alpha });
+
+	// ヘッダー行
+	const float headerCenterY = topY + headerH * 0.5f;
+	printOutlinedText(
+		isCompact ? "CONTROLS [簡易]" : "CONTROLS [全表示]",
+		panelX + 10.0f * hudScale,
+		headerCenterY,
+		11.5f * hudScale,
+		{ 0.52f, 0.96f, 0.72f, 0.98f * alpha },
+		{ 0.0f, 0.5f });
+
+	const float toggleLabelRight = panelX + panelW - 10.0f * hudScale;
+	printOutlinedText("切替", toggleLabelRight, headerCenterY, 10.5f * hudScale, { 0.80f, 0.88f, 0.84f, 0.92f * alpha }, { 1.0f, 0.5f });
+	const float toggleLabelW = TextRenderer::GetInstance()
+		? TextRenderer::GetInstance()->CalculateTextSize("HackGen", "切替", 10.5f * hudScale).x
+		: 22.0f * hudScale;
+	drawKeyCap(toggleLabelRight - toggleLabelW - 5.0f * hudScale, headerCenterY, "TAB", false, 16.5f * hudScale, 9.5f * hudScale);
+	DrawRect({ panelX + 8.0f * hudScale, topY + headerH - 1.0f * hudScale }, { panelW - 16.0f * hudScale, 1.0f * hudScale }, { 1.0f, 1.0f, 1.0f, 0.16f * alpha });
+
+	// 各操作行の描画
+	for (size_t i = 0; i < rows.size(); ++i) {
+		const auto& row = rows[i];
+		const float rowTop = topY + headerH + static_cast<float>(i) * rowStep;
+		const float cy = rowTop + rowStep * 0.5f;
+
+		// 右から左へアイコン/キーキャップを連結配置
+		float curRight = iconRightX;
+		const bool iconHighlight = row.isActive;
+		for (size_t t = row.tokens.size(); t-- > 0;) {
+			const auto& tok = row.tokens[t];
+			float tokLeft = curRight;
+			switch (tok.kind) {
+			case TokenKind::MouseMove:
+				tokLeft = drawMouseSprite(mouseMoveSprite_.get(), curRight, cy, mouseSize, iconHighlight);
+				break;
+			case TokenKind::MouseLmb:
+				tokLeft = drawMouseSprite(mouseLmbSprite_.get(), curRight, cy, mouseSize, iconHighlight);
+				break;
+			case TokenKind::MouseRmb:
+				tokLeft = drawMouseSprite(mouseRmbSprite_.get(), curRight, cy, mouseSize, iconHighlight);
+				break;
+			case TokenKind::MouseWheel:
+				tokLeft = drawMouseSprite(mouseWheelSprite_.get(), curRight, cy, mouseSize, iconHighlight);
+				break;
+			case TokenKind::Key:
+			default:
+				tokLeft = drawKeyCap(curRight, cy, tok.text, iconHighlight, keyH, keyFont);
+				break;
+			}
+			if (t > 0) {
+				const float slashW = 9.0f * hudScale;
+				printOutlinedText("/", tokLeft - slashW * 0.5f, cy, keyFont, { 0.78f, 0.82f, 0.78f, 0.90f * alpha }, { 0.5f, 0.5f });
+				curRight = tokLeft - slashW;
+			}
+		}
+
+		const Vector4 textCol = row.isActive
+			? Vector4{ 1.00f, 0.92f, 0.34f, 1.00f * alpha }
+			: Vector4{ 0.96f, 0.97f, 0.95f, 0.96f * alpha };
+		printOutlinedText(row.label, labelX, cy, labelFont, textCol, { 0.0f, 0.5f });
+	}
+}
+
 void StageHUD::DrawAlerts() {
 	const float scaleX = hudData_.screenWidth / 1280.0f;
 	const float scaleY = hudData_.screenHeight / 720.0f;
@@ -1118,6 +1412,30 @@ void StageHUD::DrawReticles() {
 	// -----------------------------------------------------------------
 	if (noseVisible) {
 		DrawBoresightReticle(noseScreen, reticleScale, alpha);
+	}
+
+	// -----------------------------------------------------------------
+	// 降着アプローチ / 低高度時 フライトパスマーカー (進行ベクトル記号)
+	// -----------------------------------------------------------------
+	if (hudData_.showFlightPathMarker) {
+		const float velLenSq = Dot(hudData_.aircraftVelocity, hudData_.aircraftVelocity);
+		if (velLenSq > 25.0f) {
+			const Vector3 velDir = Normalize(hudData_.aircraftVelocity);
+			const Vector3 fpmWorld = Add(hudData_.aircraftPosition, Multiply(500.0f, velDir));
+			Vector2 fpmScreen{};
+			if (ProjectToScreen(fpmWorld, hudData_.viewProjectionMatrix, hudData_.screenWidth, hudData_.screenHeight, fpmScreen)) {
+				const float r = 9.0f * reticleScale;
+				const float wingLen = 9.0f * reticleScale;
+				const float tailLen = 7.0f * reticleScale;
+				const Vector4 fpmCol = isWarningMode_
+					? Vector4{ 1.0f, 0.35f, 0.20f, 0.90f * alpha }
+					: Vector4{ 0.48f, 0.95f, 0.62f, 0.90f * alpha };
+				DrawRing(fpmScreen, r, fpmCol, BlendMode::kNormal, 1.5f);
+				DrawLine({ fpmScreen.x - r, fpmScreen.y }, { fpmScreen.x - r - wingLen, fpmScreen.y }, 1.6f, fpmCol, BlendMode::kNormal);
+				DrawLine({ fpmScreen.x + r, fpmScreen.y }, { fpmScreen.x + r + wingLen, fpmScreen.y }, 1.6f, fpmCol, BlendMode::kNormal);
+				DrawLine({ fpmScreen.x, fpmScreen.y - r }, { fpmScreen.x, fpmScreen.y - r - tailLen }, 1.6f, fpmCol, BlendMode::kNormal);
+			}
+		}
 	}
 }
 

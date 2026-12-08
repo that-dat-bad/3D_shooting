@@ -18,6 +18,40 @@ namespace {
 	constexpr float kRedoutOnsetG = -2.0f;       // レッドアウト開始G
 	constexpr float kGEffectBuildRate = 0.1f;     // G効果の増加速度
 	constexpr float kGEffectRecoveryRate = 0.5f;  // G効果の回復速度
+
+	float SmoothStep(float edge0, float edge1, float x) {
+		const float denom = edge1 - edge0;
+		if (std::fabs(denom) < 1e-5f) {
+			return (x >= edge1) ? 1.0f : 0.0f;
+		}
+		const float t = std::clamp((x - edge0) / denom, 0.0f, 1.0f);
+		return t * t * (3.0f - 2.0f * t);
+	}
+
+	MyMath::Quaternion MakeAxisAngleQuat(const MyMath::Vector3& axis, float angle) {
+		const float halfAngle = angle * 0.5f;
+		const float s = std::sin(halfAngle);
+		const float c = std::cos(halfAngle);
+		return { axis.x * s, axis.y * s, axis.z * s, c };
+	}
+
+	MyMath::Quaternion QuatMultiply(const MyMath::Quaternion& a, const MyMath::Quaternion& b) {
+		return {
+			a.w * b.x + a.x * b.w + a.y * b.z - a.z * b.y,
+			a.w * b.y - a.x * b.z + a.y * b.w + a.z * b.x,
+			a.w * b.z + a.x * b.y - a.y * b.x + a.z * b.w,
+			a.w * b.w - a.x * b.x - a.y * b.y - a.z * b.z
+		};
+	}
+
+	MyMath::Quaternion NormalizeQuat(const MyMath::Quaternion& q) {
+		const float len = std::sqrt(q.x * q.x + q.y * q.y + q.z * q.z + q.w * q.w);
+		if (len > 0.0001f) {
+			const float invLen = 1.0f / len;
+			return { q.x * invLen, q.y * invLen, q.z * invLen, q.w * invLen };
+		}
+		return q;
+	}
 }
 
 
@@ -81,7 +115,22 @@ void FlightModel::Initialize(const AirframeData& airframeData, const EngineData&
 	isAutopilot_ = false;
 	groundElevation_ = kDefaultGroundElevation;
 	isOnGround_ = false;
+	isBellyOnGround_ = false;
 	wheelBrakeInput_ = false;
+	gearLegs_.fill(GearLegState{});
+	weightOnWheelsRatio_ = 0.0f;
+	currentGroundAgl_ = 0.0f;
+	frameTouchdownImpulse_ = 0.0f;
+	frameTouchdownLegMask_ = 0;
+	frameBrakeSmokeIntensity_ = 0.0f;
+	frameDirtDustIntensity_ = 0.0f;
+	frameScrapeIntensity_ = 0.0f;
+	frameScrapeWorldPos_ = { 0.0f, 0.0f, 0.0f };
+	frameRollRoughness_ = 0.0f;
+	frameRollSpeed_ = 0.0f;
+	primaryGroundMaterial_ = SurfaceMaterial::DirtGrass;
+	prevDragChuteState_ = DragChuteState::Stowed;
+	justDeployedDragChute_ = false;
 
 	// 入力状態をリセット
 	targetThrottle_ = 0.0f;
@@ -92,35 +141,56 @@ void FlightModel::Initialize(const AirframeData& airframeData, const EngineData&
 
 
 // ===========================================================
-// 毎フレームの更新処理
+// 毎フレームの更新処理（適応物理サブステップ + 3点オレオ + 多点胴体接触）
 // ===========================================================
 void FlightModel::Update(float deltaTime)
 {
+	const float safeDt = std::clamp(deltaTime, 0.0f, 0.05f);
+
 	// 0. ダメージモデルの火災・漏れなどの毎フレーム経過更新
-	airframe_.GetDamageModel().UpdateEffects(deltaTime);
+	airframe_.GetDamageModel().UpdateEffects(safeDt);
 
 	// 1. エンジンの更新
-	engine_.Update(deltaTime, targetThrottle_);
+	engine_.Update(safeDt, targetThrottle_);
 
 	// 2. 燃料消費 + 燃料漏れ
-	float fuelConsumption = engine_.GetFuelConsumptionRate() * deltaTime;
-	float fuelLeak = airframe_.GetFuelLeakRate() * deltaTime;
+	float fuelConsumption = engine_.GetFuelConsumptionRate() * safeDt;
+	float fuelLeak = airframe_.GetFuelLeakRate() * safeDt;
 	airframe_.ConsumeInternalFuel(fuelConsumption + fuelLeak);
 
-	// 3. フラップ・エアブレーキ・ギアの更新
+	// 3. フラップ・エアブレーキ・ギア・ドラッグシュートの更新
 	float speed = MyMath::Length(velocity_);
-	airframe_.UpdateFlap(deltaTime, speed);
-	airframe_.UpdateAirBrake(deltaTime);
-	airframe_.UpdateGear(deltaTime, speed);
+	airframe_.UpdateFlap(safeDt, speed);
+	airframe_.UpdateAirBrake(safeDt);
+	airframe_.UpdateGear(safeDt, speed);
+	airframe_.UpdateDragChute(safeDt, speed, isOnGround_ || isBellyOnGround_, engine_.GetCurrentThrottle());
+	const DragChuteState curChuteState = airframe_.GetDragChuteState();
+	justDeployedDragChute_ = (prevDragChuteState_ == DragChuteState::Stowed &&
+		(curChuteState == DragChuteState::Deploying || curChuteState == DragChuteState::Deployed));
+	prevDragChuteState_ = curChuteState;
 
 	// 4. ペイロードの更新
 	for (auto& payload : payloads_) {
-		payload->Update(deltaTime);
+		payload->Update(safeDt);
 	}
+
+	// フレームイベント用テレメトリをリセット
+	frameTouchdownImpulse_ = 0.0f;
+	frameTouchdownLegMask_ = 0;
+	frameBrakeSmokeIntensity_ = 0.0f;
+	frameDirtDustIntensity_ = 0.0f;
+	frameScrapeIntensity_ = 0.0f;
+	frameScrapeWorldPos_ = position_;
+	frameRollRoughness_ = 0.0f;
+	frameRollSpeed_ = 0.0f;
+
+	const GroundSurfaceSample cgSurf = QueryGroundAt(position_.x, position_.z);
+	currentGroundAgl_ = (std::max)(0.0f, position_.y - cgSurf.heightY);
+	primaryGroundMaterial_ = cgSurf.material;
 
 	// 4.5. オートパイロットモード時のバイパス
 	if (isAutopilot_) {
-		position_ = MyMath::Add(position_, MyMath::Multiply(deltaTime, velocity_));
+		position_ = MyMath::Add(position_, MyMath::Multiply(safeDt, velocity_));
 		currentG_ = 1.0f;
 		currentAoA_ = 0.0f;
 		currentSideslip_ = 0.0f;
@@ -133,82 +203,373 @@ void FlightModel::Update(float deltaTime)
 		return;
 	}
 
-	// 5. AoAと横滑り角の計算
-	currentAoA_ = CalculateAoA();
-	currentSideslip_ = CalculateSideslip();
+	// 適応サブステップ分割（低空・接地時のみ高周波物理を安定積分、高空の敵AIは1ステップ）
+	const bool nearGround = (currentGroundAgl_ < 15.0f) || isOnGround_ || isBellyOnGround_ || inWaterContact_;
+	constexpr float kMaxSubDt = 1.0f / 240.0f;
+	const int subSteps = (nearGround && safeDt > 0.0f)
+		? std::clamp(static_cast<int>(std::ceil(safeDt / kMaxSubDt)), 1, 16)
+		: 1;
+	const float subDt = (subSteps > 0) ? (safeDt / static_cast<float>(subSteps)) : safeDt;
 
-	// 失速判定
-	isStalling_ = std::fabs(currentAoA_) > airframe_.GetCriticalAoA();
+	const float totalMass = (std::max)(100.0f, GetTotalMass());
+	const MyMath::Vector3 inertia = GetEffectiveInertia(totalMass);
+	const MyMath::Vector3 prevVelocity = velocity_;
 
-	// 6. 姿勢の更新
-	UpdateOrientation(deltaTime);
+	bool anyGearOnGroundFrame = false;
+	bool anyBellyOnGroundFrame = false;
+	float maxGearNormalLoadFrame = 0.0f;
+	MyMath::Vector3 scrapePosAccum = { 0.0f, 0.0f, 0.0f };
+	float scrapeWeightAccum = 0.0f;
 
-	// 7. 合力を計算
-	MyMath::Vector3 totalForce = CalculateTotalForce(deltaTime);
+	auto groundQueryFn = [this](float x, float z) {
+		return QueryGroundAt(x, z);
+	};
 
-	// 8. 加速度 = 力 / 質量
-	float totalMass = GetTotalMass();
-	MyMath::Vector3 prevVelocity = velocity_;
+	for (int step = 0; step < subSteps; ++step) {
+		const float curSpeed = MyMath::Length(velocity_);
+		const GroundSurfaceSample stepSurf = QueryGroundAt(position_.x, position_.z);
+		const float stepAgl = (std::max)(0.0f, position_.y - stepSurf.heightY);
 
-	if (totalMass > 0.0f) {
-		float invMass = 1.0f / totalMass;
-		acceleration_ = MyMath::Multiply(invMass, totalForce);
-	}
+		// 5. AoAと横滑り角の計算
+		currentAoA_ = CalculateAoA();
+		currentSideslip_ = CalculateSideslip();
+		isStalling_ = !isOnGround_ && !isBellyOnGround_ && (curSpeed > 15.0f) && (std::fabs(currentAoA_) > airframe_.GetCriticalAoA());
 
-	// 9. 速度の更新
-	velocity_ = MyMath::Add(velocity_, MyMath::Multiply(deltaTime, acceleration_));
+		// 6. 空力合力・ドラッグシュートトルクの計算
+		MyMath::Vector3 aeroLocalTorque = { 0.0f, 0.0f, 0.0f };
+		MyMath::Vector3 totalForce = CalculateTotalForce(subDt, stepAgl, &aeroLocalTorque);
 
-	// 10. 位置の更新
-	position_ = MyMath::Add(position_, MyMath::Multiply(deltaTime, velocity_));
-
-	// 10.5. ギア接地・滑走・地面衝突判定
-	inWaterContact_ = false;
-	if (hasWaterSurface_ && waterDepth_ >= 1.2f) {
-		inWaterContact_ = airframe_.GetDamageModel().ProcessWaterCollision(
-			position_, orientation_, velocity_, angularVelocity_, deltaTime, waterElevation_, waterDepth_, false);
-	}
-	isOnGround_ = false;
-	bool handledGearLanding = false;
-	const float gearFloorY = groundElevation_ + airframe_.GetGearHeight();
-	if (!inWaterContact_ && airframe_.IsGearExtended() && GetUpDirection().y > 0.75f && position_.y <= gearFloorY) {
-		if (velocity_.y > -9.0f && speed < 130.0f) {
-			isOnGround_ = true;
-			handledGearLanding = true;
-			position_.y = gearFloorY;
-			if (velocity_.y < 0.0f) {
-				velocity_.y = 0.0f;
-			}
-			const float frictionRate = wheelBrakeInput_ ? 1.8f : 0.18f;
-			const float horizDamp = std::exp(-frictionRate * deltaTime);
-			velocity_.x *= horizDamp;
-			velocity_.z *= horizDamp;
-			if (wheelBrakeInput_ && std::hypot(velocity_.x, velocity_.z) < 2.0f) {
-				velocity_.x = 0.0f;
-				velocity_.z = 0.0f;
-			}
-			const float rotDamp = std::exp(-6.0f * deltaTime);
-			angularVelocity_.x *= rotDamp;
-			angularVelocity_.z *= rotDamp;
+		// 7. 水面接触判定（深水域）
+		inWaterContact_ = false;
+		if (stepSurf.hasWater && stepSurf.waterDepth >= 1.2f) {
+			inWaterContact_ = airframe_.GetDamageModel().ProcessWaterCollision(
+				position_, orientation_, velocity_, angularVelocity_, subDt, stepSurf.waterY, stepSurf.waterDepth, false);
+		} else if (hasWaterSurface_ && waterDepth_ >= 1.2f) {
+			inWaterContact_ = airframe_.GetDamageModel().ProcessWaterCollision(
+				position_, orientation_, velocity_, angularVelocity_, subDt, waterElevation_, waterDepth_, false);
 		}
-	}
-	if (!handledGearLanding) {
-		airframe_.GetDamageModel().ProcessGroundCollision(position_, orientation_, velocity_, angularVelocity_, deltaTime, groundElevation_);
+
+		// 8. 3点独立オレオ降着装置ソルバ
+		MyMath::Vector3 totalLocalTorque = aeroLocalTorque;
+		bool stepGearOnGround = false;
+		float stepGearNormalLoad = 0.0f;
+		if (!inWaterContact_) {
+			StepLandingGear(subDt, totalMass, totalForce, totalLocalTorque, stepGearOnGround, stepGearNormalLoad);
+		} else {
+			for (auto& leg : gearLegs_) {
+				leg.onGround = false;
+				leg.compression = 0.0f;
+				leg.normalLoadN = 0.0f;
+			}
+		}
+
+		// 9. 常時併用・多点剛体メッシュ接触ソルバ（テールストライク・翼端擦過・胴体着陸を統一処理）
+		MyMath::Vector3 hullWorldForce{};
+		MyMath::Vector3 hullLocalTorque{};
+		DamageModel::GroundContactTelemetry hullTelemetry{};
+		bool stepBellyOnGround = false;
+		if (!inWaterContact_) {
+			stepBellyOnGround = airframe_.GetDamageModel().ProcessGroundCollisionStep(
+				position_, orientation_, velocity_, angularVelocity_, subDt, totalMass,
+				groundQueryFn, hullWorldForce, hullLocalTorque, hullTelemetry);
+			if (stepBellyOnGround) {
+				totalForce = MyMath::Add(totalForce, hullWorldForce);
+				totalLocalTorque = MyMath::Add(totalLocalTorque, hullLocalTorque);
+				if (hullTelemetry.shouldBreakFlaps && airframe_.GetFlapPosition() > 0.1f && !airframe_.IsFlapDamaged()) {
+					airframe_.BreakFlaps();
+				}
+				if (hullTelemetry.maxScrapeSpeed > 1.5f) {
+					const float scrapeInt = std::clamp(hullTelemetry.maxScrapeSpeed / 45.0f, 0.0f, 1.0f);
+					frameScrapeIntensity_ = (std::max)(frameScrapeIntensity_, scrapeInt);
+					scrapePosAccum = MyMath::Add(scrapePosAccum, MyMath::Multiply(scrapeInt, hullTelemetry.scrapeWorldPos));
+					scrapeWeightAccum += scrapeInt;
+				}
+			}
+		}
+
+		isOnGround_ = stepGearOnGround;
+		isBellyOnGround_ = stepBellyOnGround;
+		anyGearOnGroundFrame |= stepGearOnGround;
+		anyBellyOnGroundFrame |= stepBellyOnGround;
+		maxGearNormalLoadFrame = (std::max)(maxGearNormalLoadFrame, stepGearNormalLoad);
+
+		const float stepWoW = std::clamp(stepGearNormalLoad / (totalMass * kGravity), 0.0f, 1.5f);
+		const float groundBlend = stepBellyOnGround ? 1.0f : SmoothStep(0.05f, 0.35f, stepWoW);
+
+		// 10. 姿勢・操縦・外部トルク統合更新
+		UpdateOrientation(subDt, groundBlend, totalLocalTorque, inertia);
+
+		// 11. 並進速度・位置積分
+		const float invMass = 1.0f / totalMass;
+		acceleration_ = MyMath::Multiply(invMass, totalForce);
+		velocity_ = MyMath::Add(velocity_, MyMath::Multiply(subDt, acceleration_));
+		position_ = MyMath::Add(position_, MyMath::Multiply(subDt, velocity_));
 	}
 
-	// 11. G計算
-	if (deltaTime > 0.0001f) {
+	isOnGround_ = anyGearOnGroundFrame;
+	isBellyOnGround_ = anyBellyOnGroundFrame;
+	weightOnWheelsRatio_ = std::clamp(maxGearNormalLoadFrame / (totalMass * kGravity), 0.0f, 1.5f);
+	if (scrapeWeightAccum > 1e-6f) {
+		frameScrapeWorldPos_ = MyMath::Multiply(1.0f / scrapeWeightAccum, scrapePosAccum);
+	}
+
+	// 12. G計算（接地スパイク偽Over-G防止のため50ms LPF適用）
+	if (safeDt > 0.0001f) {
 		MyMath::Vector3 deltaV = MyMath::Subtract(velocity_, prevVelocity);
-		MyMath::Vector3 accelNoGravity = MyMath::Multiply(1.0f / deltaTime, deltaV);
-		// 重力を除外
+		MyMath::Vector3 accelNoGravity = MyMath::Multiply(1.0f / safeDt, deltaV);
 		accelNoGravity = MyMath::Add(accelNoGravity, { 0.0f, kGravity, 0.0f });
 
-		// 機体のUp軸方向のG成分
 		MyMath::Vector3 up = GetUpDirection();
-		currentG_ = MyMath::Dot(accelNoGravity, up) / kGravity;
+		const float rawG = MyMath::Dot(accelNoGravity, up) / kGravity;
+		const float gAlpha = 1.0f - std::exp(-safeDt / 0.05f);
+		currentG_ += (rawG - currentG_) * gAlpha;
 	}
 
-	// 12. G効果の更新
-	UpdateGEffects(deltaTime);
+	// 13. G効果の更新
+	UpdateGEffects(safeDt);
+}
+
+GroundSurfaceSample FlightModel::QueryGroundAt(float worldX, float worldZ) const {
+	if (groundQueryCallback_) {
+		return groundQueryCallback_(worldX, worldZ);
+	}
+	GroundSurfaceSample fallback{};
+	fallback.heightY = groundElevation_;
+	fallback.normal = { 0.0f, 1.0f, 0.0f };
+	fallback.material = SurfaceMaterial::DirtGrass;
+	fallback.roughness = 0.30f;
+	fallback.hasWater = hasWaterSurface_;
+	fallback.waterY = waterElevation_;
+	fallback.waterDepth = waterDepth_;
+	return fallback;
+}
+
+MyMath::Vector3 FlightModel::GetEffectiveInertia(float totalMass) const {
+	constexpr float kRefMass = 7650.0f;
+	const float massScale = std::clamp(totalMass / kRefMass, 0.5f, 2.0f);
+	return {
+		airframe_.GetInertiaPitch() * massScale,
+		airframe_.GetInertiaYaw() * massScale,
+		airframe_.GetInertiaRoll() * massScale
+	};
+}
+
+void FlightModel::StepLandingGear(
+	float subDt,
+	float totalMass,
+	MyMath::Vector3& ioWorldForce,
+	MyMath::Vector3& ioLocalTorque,
+	bool& outAnyGearOnGround,
+	float& outTotalNormalLoad)
+{
+	outAnyGearOnGround = false;
+	outTotalNormalLoad = 0.0f;
+
+	const float gearPos = airframe_.GetGearPosition();
+	const float safeDt = (std::max)(subDt, 1e-4f);
+	const float horizSpeed = std::hypot(velocity_.x, velocity_.z);
+
+	const MyMath::Vector3 right = GetRightDirection();
+	const MyMath::Vector3 up = GetUpDirection();
+	const MyMath::Vector3 forward = GetForwardDirection();
+
+	auto toWorldDir = [&](const MyMath::Vector3& v) -> MyMath::Vector3 {
+		return {
+			right.x * v.x + up.x * v.y + forward.x * v.z,
+			right.y * v.x + up.y * v.y + forward.y * v.z,
+			right.z * v.x + up.z * v.y + forward.z * v.z
+		};
+	};
+	auto toLocalDir = [&](const MyMath::Vector3& v) -> MyMath::Vector3 {
+		return {
+			MyMath::Dot(v, right),
+			MyMath::Dot(v, up),
+			MyMath::Dot(v, forward)
+		};
+	};
+
+	const float ext = SmoothStep(0.20f, 1.0f, gearPos);
+	const float maxTravel = (std::max)(0.10f, airframe_.GetGearMaxTravel());
+
+	for (int i = 0; i < 3; ++i) {
+		const GearLeg legEnum = static_cast<GearLeg>(i);
+		auto& leg = gearLegs_[static_cast<size_t>(i)];
+		leg.broken = airframe_.IsGearLegBroken(legEnum);
+		leg.touchdownImpulse = 0.0f;
+		leg.steerAngleRad = 0.0f;
+
+		if (leg.broken || gearPos <= 0.25f) {
+			leg.onGround = false;
+			leg.compression = 0.0f;
+			leg.normalLoadN = 0.0f;
+			leg.slipRatio = 0.0f;
+			leg.sideSlipSpeed = 0.0f;
+			leg.wheelAngVel *= std::exp(-0.8f * subDt);
+			leg.wheelSpinRad = std::fmod(leg.wheelSpinRad + leg.wheelAngVel * subDt, 6.2831853f);
+			continue;
+		}
+
+		MyMath::Vector3 basePos = (legEnum == GearLeg::Nose)
+			? airframe_.GetNoseGearContactPos()
+			: airframe_.GetMainGearContactPos();
+		if (legEnum == GearLeg::MainL) {
+			basePos.x = -std::fabs(basePos.x);
+		} else if (legEnum == GearLeg::MainR) {
+			basePos.x = std::fabs(basePos.x);
+		}
+		const float wheelRadius = (legEnum == GearLeg::Nose)
+			? airframe_.GetNoseWheelRadius()
+			: airframe_.GetMainWheelRadius();
+
+		const MyMath::Vector3 unloadedLocal = { basePos.x, basePos.y * ext, basePos.z };
+		const MyMath::Vector3 unloadedWorld = MyMath::Add(position_, toWorldDir(unloadedLocal));
+		const GroundSurfaceSample surf = QueryGroundAt(unloadedWorld.x, unloadedWorld.z);
+		leg.surfaceMaterial = surf.material;
+
+		const float rawPen = (surf.heightY - unloadedWorld.y) * surf.normal.y;
+		if (rawPen <= 0.0f) {
+			leg.onGround = false;
+			leg.compression = 0.0f;
+			leg.normalLoadN = 0.0f;
+			leg.slipRatio = 0.0f;
+			leg.sideSlipSpeed = 0.0f;
+			leg.wheelAngVel *= std::exp(-0.8f * subDt);
+			leg.wheelSpinRad = std::fmod(leg.wheelSpinRad + leg.wheelAngVel * subDt, 6.2831853f);
+			continue;
+		}
+
+		// 半展開中の地面接触は脚を破損させる
+		if (gearPos < 0.95f) {
+			if (rawPen > 0.05f && !isInvulnerable_) {
+				airframe_.BreakGearLeg(legEnum);
+				leg.broken = true;
+			}
+			leg.onGround = false;
+			leg.compression = 0.0f;
+			leg.normalLoadN = 0.0f;
+			continue;
+		}
+
+		const float clampedComp = std::clamp(rawPen, 0.0f, maxTravel);
+		const MyMath::Vector3 contactLocal = { unloadedLocal.x, unloadedLocal.y + clampedComp, unloadedLocal.z };
+		const MyMath::Vector3 vPtWorld = MyMath::Add(velocity_, toWorldDir(MyMath::Cross(angularVelocity_, contactLocal)));
+		const float vDotN = MyMath::Dot(vPtWorld, surf.normal);
+		const float vN = -vDotN; // 正: 圧縮方向
+
+		// タイヤ接地面の向き（前輪ステアリング含む）
+		MyMath::Vector3 surfFwd = MyMath::Subtract(forward, MyMath::Multiply(MyMath::Dot(forward, surf.normal), surf.normal));
+		const float sfLen = MyMath::Length(surfFwd);
+		surfFwd = (sfLen > 1e-4f) ? MyMath::Multiply(1.0f / sfLen, surfFwd) : MyMath::Vector3{ 0.0f, 0.0f, 1.0f };
+		MyMath::Vector3 surfRight = MyMath::Normalize(MyMath::Cross(surf.normal, surfFwd));
+
+		if (legEnum == GearLeg::Nose) {
+			const float maxSteer = 0.48f * (1.0f - 0.70f * SmoothStep(15.0f, 65.0f, horizSpeed));
+			leg.steerAngleRad = std::clamp(inputYaw_, -1.0f, 1.0f) * maxSteer;
+			const float cS = std::cos(leg.steerAngleRad);
+			const float sS = std::sin(leg.steerAngleRad);
+			const MyMath::Vector3 newFwd = MyMath::Add(MyMath::Multiply(cS, surfFwd), MyMath::Multiply(sS, surfRight));
+			const MyMath::Vector3 newRight = MyMath::Add(MyMath::Multiply(-sS, surfFwd), MyMath::Multiply(cS, surfRight));
+			surfFwd = newFwd;
+			surfRight = newRight;
+		}
+
+		const float vLong = MyMath::Dot(vPtWorld, surfFwd);
+		const float vLat = MyMath::Dot(vPtWorld, surfRight);
+		leg.sideSlipSpeed = vLat;
+
+		// 脚別の過負荷折損チェック（ハードランディング・横滑り激突）
+		const float maxImpactVn = (legEnum == GearLeg::Nose) ? 6.8f : 9.8f;
+		if (!isInvulnerable_ &&
+			(vN > maxImpactVn || rawPen > maxTravel * 1.48f || (std::fabs(vLat) > 24.0f && vN > 3.5f))) {
+			airframe_.BreakGearLeg(legEnum);
+			leg.broken = true;
+			leg.onGround = false;
+			leg.compression = 0.0f;
+			leg.normalLoadN = 0.0f;
+			continue;
+		}
+
+		// 非対称オレオばね＋ダンパ＋プログレッシブバンプストップ
+		const float kSpring = (legEnum == GearLeg::Nose) ? 145000.0f : 410000.0f;
+		const float cComp = (legEnum == GearLeg::Nose) ? 19500.0f : 55000.0f;
+		const float cReb = (legEnum == GearLeg::Nose) ? 27000.0f : 74000.0f;
+		const float cDamper = (vN >= 0.0f) ? cComp : cReb;
+		float fn = kSpring * rawPen + cDamper * vN;
+		if (rawPen > 0.85f * maxTravel) {
+			fn += kSpring * 3.2f * (rawPen - 0.85f * maxTravel);
+		}
+		if (surf.roughness > 0.05f && std::fabs(vLong) > 3.0f) {
+			const float bumpWave = std::sin(unloadedWorld.x * 1.7f + unloadedWorld.z * 2.3f + static_cast<float>(i) * 1.9f);
+			fn += bumpWave * surf.roughness * std::clamp(std::fabs(vLong) / 40.0f, 0.0f, 1.0f) * 3500.0f;
+		}
+		fn = (std::max)(0.0f, fn);
+
+		// 速度反転を防ぐ安全クランプ
+		const float legMassShare = (legEnum == GearLeg::Nose) ? (totalMass * 0.22f) : (totalMass * 0.45f);
+		const float maxSafeFn = legMassShare * ((rawPen / safeDt) * 0.5f + (std::max)(0.0f, vN) / safeDt + 28.0f);
+		fn = (std::min)(fn, maxSafeFn);
+
+		// 接地瞬間ショック判定
+		if (!leg.onGround && vN > 0.6f) {
+			leg.touchdownImpulse = vN;
+			frameTouchdownLegMask_ |= (1u << static_cast<uint32_t>(i));
+			frameTouchdownImpulse_ = (std::max)(frameTouchdownImpulse_, vN);
+		}
+
+		leg.onGround = true;
+		leg.compression = clampedComp;
+		leg.normalLoadN = fn;
+		leg.contactWorldPos = { unloadedWorld.x, surf.heightY, unloadedWorld.z };
+
+		outAnyGearOnGround = true;
+		outTotalNormalLoad += fn;
+
+		// 荷重比例の前後タイヤ摩擦＋差動ブレーキ（主輪のみブレーキ、高推力ではクリープ滑走）
+		const bool paved = (surf.material == SurfaceMaterial::PavedRunway || surf.material == SurfaceMaterial::Apron);
+		const float muRoll = paved ? 0.020f : 0.11f;
+		const float muBrakeMax = paved ? 0.70f : 0.45f;
+		float brakeFactor = (legEnum != GearLeg::Nose && wheelBrakeInput_) ? 1.0f : 0.0f;
+		if (brakeFactor > 0.0f) {
+			if (legEnum == GearLeg::MainL && inputYaw_ > 0.1f) {
+				brakeFactor *= (1.0f - 0.45f * std::clamp(inputYaw_, 0.0f, 1.0f));
+			} else if (legEnum == GearLeg::MainR && inputYaw_ < -0.1f) {
+				brakeFactor *= (1.0f - 0.45f * std::clamp(-inputYaw_, 0.0f, 1.0f));
+			}
+		}
+		const float muLong = muRoll + (muBrakeMax - muRoll) * brakeFactor;
+		const float fLong = -muLong * fn * std::tanh(vLong / 0.35f);
+
+		// 横方向コーナリングフォース
+		const float muLat = paved ? 0.85f : 0.55f;
+		const float kCorner = paved ? 18000.0f : 11000.0f;
+		const float fLat = -std::clamp(kCorner * vLat, -muLat * fn, muLat * fn);
+
+		const MyMath::Vector3 fLegWorld = MyMath::Add(
+			MyMath::Multiply(fn, surf.normal),
+			MyMath::Add(MyMath::Multiply(fLong, surfFwd), MyMath::Multiply(fLat, surfRight)));
+		ioWorldForce = MyMath::Add(ioWorldForce, fLegWorld);
+		ioLocalTorque = MyMath::Add(ioLocalTorque, MyMath::Cross(contactLocal, toLocalDir(fLegWorld)));
+
+		// 車輪角速度・ブレーキ白煙・未舗装ダスト更新
+		if (brakeFactor > 0.5f) {
+			leg.wheelAngVel *= std::exp(-18.0f * subDt);
+			leg.slipRatio = (std::fabs(vLong) > 0.5f) ? 1.0f : 0.0f;
+			if (std::fabs(vLong) > 1.2f) {
+				frameBrakeSmokeIntensity_ = (std::max)(frameBrakeSmokeIntensity_,
+					std::clamp(std::fabs(vLong) / 25.0f, 0.25f, 1.0f) * brakeFactor);
+			}
+		} else {
+			leg.wheelAngVel = vLong / (std::max)(0.1f, wheelRadius);
+			leg.slipRatio = 0.0f;
+		}
+		leg.wheelSpinRad = std::fmod(leg.wheelSpinRad + leg.wheelAngVel * subDt, 6.2831853f);
+
+		if (!paved && std::fabs(vLong) > 3.0f) {
+			frameDirtDustIntensity_ = (std::max)(frameDirtDustIntensity_, std::clamp(std::fabs(vLong) / 35.0f, 0.1f, 1.0f));
+		}
+		frameRollRoughness_ = (std::max)(frameRollRoughness_, surf.roughness);
+		frameRollSpeed_ = (std::max)(frameRollSpeed_, std::fabs(vLong));
+	}
 }
 
 
@@ -390,9 +751,9 @@ float FlightModel::GetAvailablePositiveG() const
 
 
 // ===========================================================
-// 合力の計算
+// 合力の計算（地面効果・速度垂直揚力・ドラッグシュート含む）
 // ===========================================================
-MyMath::Vector3 FlightModel::CalculateTotalForce(float deltaTime)
+MyMath::Vector3 FlightModel::CalculateTotalForce(float deltaTime, float groundAgl, MyMath::Vector3* outExtraLocalTorque)
 {
 	(void)deltaTime;
 
@@ -407,27 +768,41 @@ MyMath::Vector3 FlightModel::CalculateTotalForce(float deltaTime)
 	float dynamicPressure = 0.5f * airDensity * speed * speed;
 	float wingArea = airframe_.GetWingArea();
 
-
-	// --- 1. 推力 ---
-	float engineDamage = airframe_.GetDamageState(DamageZone::Engine);
-	float thrustMag = engine_.GetThrustAtAltitude(altitude, engineDamage);
+	// --- 1. 推力（エンジン破壊・燃料切れ時は推力0） ---
+	float thrustMag = 0.0f;
+	if (airframe_.GetCurrentInternalFuel() > 0.0f &&
+		!airframe_.GetDamageModel().IsPartDestroyed(DamagePart::Engine1)) {
+		float engineDamage = airframe_.GetDamageState(DamageZone::Engine);
+		thrustMag = engine_.GetThrustAtAltitude(altitude, engineDamage);
+	}
 	MyMath::Vector3 forward = GetForwardDirection();
 	MyMath::Vector3 thrust = MyMath::Multiply(thrustMag, forward);
 	totalForce = MyMath::Add(totalForce, thrust);
-
 
 	// --- 2. 重力 ---
 	float totalMass = GetTotalMass();
 	MyMath::Vector3 gravity = { 0.0f, -kGravity * totalMass, 0.0f };
 	totalForce = MyMath::Add(totalForce, gravity);
 
+	// 地面効果係数 (翼幅 ~7.5m 基準)
+	constexpr float kWingspan = 7.5f;
+	const float hRatio = std::clamp((groundAgl - 0.8f) / kWingspan, 0.02f, 1.0f);
+	float groundEffectLiftBoost = 1.0f;
+	float groundEffectInducedFactor = 1.0f;
+	if (hRatio < 1.0f) {
+		const float invOneMinus = 1.0f - hRatio;
+		groundEffectLiftBoost = 1.0f + 0.12f * invOneMinus * invOneMinus;
+		const float s16 = 16.0f * hRatio;
+		groundEffectInducedFactor = (s16 * s16) / (1.0f + s16 * s16);
+	}
 
-	// --- 3. 揚力 ---
+	// --- 3. 揚力（速度ベクトル垂直方向） ---
 	if (speed > 1.0f) {
 		float cl = CalculateLiftCoefficient(currentAoA_);
 
 		// フラップによるCL増加
 		cl += airframe_.GetFlapPosition() * airframe_.GetFlapLiftBonus();
+		cl *= groundEffectLiftBoost;
 
 		// 翼ダメージ補正
 		float wingDmgL = airframe_.GetDamageState(DamageZone::LeftWing);
@@ -436,43 +811,46 @@ MyMath::Vector3 FlightModel::CalculateTotalForce(float deltaTime)
 		cl *= wingDamageFactor;
 
 		float liftMag = dynamicPressure * cl * wingArea;
+		MyMath::Vector3 velDir = MyMath::Normalize(velocity_);
 		MyMath::Vector3 up = GetUpDirection();
-		MyMath::Vector3 lift = MyMath::Multiply(liftMag, up);
+		MyMath::Vector3 liftAxis = MyMath::Cross(MyMath::Cross(velDir, up), velDir);
+		const float liftLen = MyMath::Length(liftAxis);
+		liftAxis = (liftLen > 1e-4f) ? MyMath::Multiply(1.0f / liftLen, liftAxis) : up;
+		MyMath::Vector3 lift = MyMath::Multiply(liftMag, liftAxis);
 		totalForce = MyMath::Add(totalForce, lift);
 
-
-		// --- 4. 誘導抵抗 ---
+		// --- 4. 誘導抵抗（地面効果で低減） ---
 		float ar = airframe_.GetAspectRatio();
 		float e = airframe_.GetOswaldEfficiency();
 		if (ar > 0.0f && e > 0.0f) {
-			float inducedCd = (cl * cl) / (kPi * ar * e);
+			float inducedCd = ((cl * cl) / (kPi * ar * e)) * groundEffectInducedFactor;
 			float inducedDragMag = dynamicPressure * inducedCd * wingArea;
-			MyMath::Vector3 velDir = MyMath::Normalize(velocity_);
 			MyMath::Vector3 inducedDrag = MyMath::Multiply(-inducedDragMag, velDir);
 			totalForce = MyMath::Add(totalForce, inducedDrag);
 		}
 	}
 
-
-	// --- 5. 寄生抵抗 ---
+	// --- 5. 寄生抵抗 & ドラッグシュート ---
 	if (speed > 0.001f) {
 		float totalCd = airframe_.GetEffectiveBaseDrag();
-
-		// フラップの追加抵抗
 		totalCd += airframe_.GetFlapPosition() * airframe_.GetFlapDragBonus();
-
-		// エアブレーキの追加抵抗
 		totalCd += airframe_.GetAirBrakePosition() * airframe_.GetAirBrakeDragBonus();
-
-		// ランディングギアの追加抵抗
 		totalCd += airframe_.GetGearPosition() * airframe_.GetGearDragBonus();
-
-		// ペイロードの追加抵抗
 		for (const auto& payload : payloads_) {
 			totalCd += payload->GetDragCoeff();
 		}
 
 		float parasiteDragMag = dynamicPressure * totalCd * wingArea;
+		const float chuteRatio = airframe_.GetDragChuteDeployRatio();
+		if (chuteRatio > 0.01f) {
+			const float chuteDragMag = dynamicPressure * airframe_.GetDragChuteArea() * airframe_.GetDragChuteCd() * chuteRatio;
+			parasiteDragMag += chuteDragMag;
+			if (outExtraLocalTorque) {
+				// 尾部上部マウント (y=+0.35, z=-7.8) の減速傘による僅かな機首安定ピッチトルク
+				outExtraLocalTorque->x += chuteDragMag * 0.25f;
+			}
+		}
+
 		MyMath::Vector3 velDir = MyMath::Normalize(velocity_);
 		MyMath::Vector3 parasiteDrag = MyMath::Multiply(-parasiteDragMag, velDir);
 		totalForce = MyMath::Add(totalForce, parasiteDrag);
@@ -480,7 +858,6 @@ MyMath::Vector3 FlightModel::CalculateTotalForce(float deltaTime)
 		// --- 6. 横滑り抵抗 ---
 		MyMath::Vector3 right = GetRightDirection();
 		float sideVel = MyMath::Dot(velocity_, right);
-		// 横滑り速度に対する強力な抵抗をかける
 		float sideDragMag = dynamicPressure * wingArea * 0.5f * (sideVel / speed) * 5.0f;
 		MyMath::Vector3 sideForce = MyMath::Multiply(-sideDragMag, right);
 		totalForce = MyMath::Add(totalForce, sideForce);
@@ -491,9 +868,13 @@ MyMath::Vector3 FlightModel::CalculateTotalForce(float deltaTime)
 
 
 // ===========================================================
-// 姿勢の更新
+// 姿勢の更新（外部剛体トルク＋速度比例空力ダンピング＋連続地上ブレンド）
 // ===========================================================
-void FlightModel::UpdateOrientation(float deltaTime)
+void FlightModel::UpdateOrientation(
+	float deltaTime,
+	float groundBlend,
+	const MyMath::Vector3& externalTorqueLocal,
+	const MyMath::Vector3& inertia)
 {
 	float speed = MyMath::Length(velocity_);
 
@@ -527,25 +908,20 @@ void FlightModel::UpdateOrientation(float deltaTime)
 	const float kInverseInertiaY = 0.00005f;
 	float aerodynamicPitchMoment = totalPitchTorque * kInverseInertiaY;
 
-	// オーバーシュートによる振動防止
 	if (isStalling_ && deltaTime > 0.0001f) {
 		float maxMoment = (stallDepth * 0.5f) / deltaTime;
 		if (aerodynamicPitchMoment > maxMoment) {
 			aerodynamicPitchMoment = maxMoment;
 		}
 	}
-
 	if (currentAoA_ < 0.0f) {
 		aerodynamicPitchMoment = -aerodynamicPitchMoment;
 	}
 
-	// =====================================================
-	// 角加速度の計算
-	// =====================================================
 	// AoAリミッターによるピッチ入力制限
 	float effectivePitchInput = inputPitch_;
 	aoaLimiterActive_ = false;
-	if (aoaLimiterEnabled_ && speed > 25.0f) {
+	if (aoaLimiterEnabled_ && speed > 25.0f && groundBlend < 0.5f) {
 		const float maxAllowedAoA = (std::max)(0.12f, airframe_.GetCriticalAoA() * 0.92f);
 		const float softStartAoA = maxAllowedAoA * 0.84f;
 		const float aoaSpan = (std::max)(0.01f, maxAllowedAoA - softStartAoA);
@@ -575,28 +951,48 @@ void FlightModel::UpdateOrientation(float deltaTime)
 		}
 	}
 
-	// 操舵入力は目標角速度への追従として作用
+	// 1. 空中レート追従制御（groundBlend=0で100%, 接地時は動圧モーメントへ滑らかに移行）
+	const float airWeight = 1.0f - std::clamp(groundBlend, 0.0f, 1.0f);
 	float targetPitchRate = effectivePitchInput * kPitchRate * controlEff;
 	float targetRollRate  = inputRoll_  * kRollRate  * controlEff;
 	float targetYawRate   = inputYaw_   * kYawRate   * controlEff;
 
-	// 空力ダンピング係数
-	float dampingBase = 7.5f;
-	float speedFactor = 1.0f;
-	if (speed > 30.0f) {
-		speedFactor = std::clamp(speed / 150.0f, 0.5f, 2.0f);
-	}
-	float damping = dampingBase * speedFactor;
-
-	// 角速度を目標値に向けて滑らかに追従
-	float smoothT = 1.0f - std::exp(-damping * deltaTime);
+	// 速度比例の空力ダンピング（0m/s時の逆転重ダンピングを廃止し、オレオ/胴体着座を妨げない）
+	const float aeroDampScale = std::clamp(speed / 120.0f, 0.0f, 2.0f);
+	const float damping = 0.25f + 7.25f * aeroDampScale;
+	const float smoothT = (1.0f - std::exp(-damping * deltaTime)) * airWeight;
 
 	angularVelocity_.x += (targetPitchRate - angularVelocity_.x) * smoothT;
 	angularVelocity_.z += (targetRollRate  - angularVelocity_.z) * smoothT;
 	angularVelocity_.y += (targetYawRate   - angularVelocity_.y) * smoothT;
 
-	// 空力静安定: 現在速度の1G釣合い迎え角を基準にデッドバンド外のみ穏やかに復元
-	if (speed > 20.0f) {
+	// 接地時の空力ダンピング＆水平尾翼・ラダー実モーメント（離陸ローテーション・エアロブレーキが物理から創発）
+	if (groundBlend > 0.01f) {
+		const float wingArea = (std::max)(1.0f, airframe_.GetWingArea());
+		const float pitchCtrlDmg = airframe_.GetDamageModel().GetPitchControlFactor();
+		const float yawCtrlDmg = airframe_.GetDamageModel().GetYawControlFactor();
+		// ジェット排気・動圧による水平尾翼モーメント（~32m/s以上で主輪支点の重力を上回り機首上げ可）
+		const float elevTorqueX = effectivePitchInput * dynamicPressure * wingArea * 4.6f * pitchCtrlDmg * groundBlend;
+		const float rudderTorqueY = inputYaw_ * dynamicPressure * wingArea * 1.6f * yawCtrlDmg * groundBlend;
+
+		angularVelocity_.x += (elevTorqueX / (std::max)(1000.0f, inertia.x)) * deltaTime;
+		angularVelocity_.y += (rudderTorqueY / (std::max)(1000.0f, inertia.y)) * deltaTime;
+
+		// 地上動圧ピッチ・ロール・ヨー空力ダンピング
+		const float groundAeroDamp = 0.25f + 3.2f * std::clamp(speed / 90.0f, 0.0f, 1.5f);
+		const float gDampFactor = std::exp(-groundAeroDamp * groundBlend * deltaTime);
+		angularVelocity_.x *= gDampFactor;
+		angularVelocity_.y *= gDampFactor;
+		angularVelocity_.z *= gDampFactor;
+	}
+
+	// 2. 剛体外部トルク（オレオ降着装置 + 多点胴体接触の r × F モーメント）
+	angularVelocity_.x += (externalTorqueLocal.x / (std::max)(1000.0f, inertia.x)) * deltaTime;
+	angularVelocity_.y += (externalTorqueLocal.y / (std::max)(1000.0f, inertia.y)) * deltaTime;
+	angularVelocity_.z += (externalTorqueLocal.z / (std::max)(1000.0f, inertia.z)) * deltaTime;
+
+	// 空力静安定: 空中かつ20m/s以上のみ（地上・胴体接地中は無効）
+	if (groundBlend < 0.1f && speed > 20.0f) {
 		const float aeroSpeedScale = std::clamp(speed / 120.0f, 0.25f, 1.8f);
 		const float wingArea = (std::max)(1.0f, airframe_.GetWingArea());
 		const float maxCL = airframe_.GetMaxLiftCoefficient();
@@ -616,10 +1012,10 @@ void FlightModel::UpdateOrientation(float deltaTime)
 			aoaExcess = aoaDiff + kTrimDeadband;
 		}
 		const float pitchStability = aoaLimiterEnabled_ ? 0.55f : 0.30f;
-		angularVelocity_.x += aoaExcess * pitchStability * aeroSpeedScale * deltaTime;
+		angularVelocity_.x += aoaExcess * pitchStability * aeroSpeedScale * (1.0f - groundBlend * 10.0f) * deltaTime;
 
 		const float yawWeathervane = 2.0f;
-		angularVelocity_.y += currentSideslip_ * yawWeathervane * aeroSpeedScale * deltaTime;
+		angularVelocity_.y += currentSideslip_ * yawWeathervane * aeroSpeedScale * (1.0f - groundBlend * 10.0f) * deltaTime;
 	}
 
 	// 空力ピッチモーメントは角加速度として直接加算
@@ -630,15 +1026,16 @@ void FlightModel::UpdateOrientation(float deltaTime)
 	if (std::fabs(asymRoll) > 0.001f && speed > 5.0f) {
 		float dynamicPress = 0.5f * CalculateAirDensity(position_.y) * speed * speed;
 		float totalWingLift = dynamicPress * airframe_.GetWingArea() * std::fabs(CalculateLiftCoefficient(currentAoA_));
-		float wingArm = 2.5f; // 翼の中心までのモーメントアーム (m)
-		
-		// 右翼揚力 > 左翼揚力 の時、asymRoll > 0 となり、正の角加速度を加算して左へロール
+		float wingArm = 2.5f;
 		float rollTorque = asymRoll * (totalWingLift * 0.5f) * wingArm;
-		const float kInverseInertiaZ = 0.00005f; // 慣性モーメントの逆数
-		float rollAlpha = rollTorque * kInverseInertiaZ;
-		
+		const float rollAlpha = rollTorque / (std::max)(1000.0f, inertia.z);
 		angularVelocity_.z += rollAlpha * deltaTime;
 	}
+
+	// 極端な角速度スパイクに対する安全クランプ
+	angularVelocity_.x = std::clamp(angularVelocity_.x, -8.0f, 8.0f);
+	angularVelocity_.y = std::clamp(angularVelocity_.y, -6.0f, 6.0f);
+	angularVelocity_.z = std::clamp(angularVelocity_.z, -10.0f, 10.0f);
 
 	// =====================================================
 	// 角速度から姿勢を更新
@@ -647,51 +1044,16 @@ void FlightModel::UpdateOrientation(float deltaTime)
 	float rollAngle  = angularVelocity_.z * deltaTime;
 	float yawAngle   = angularVelocity_.y * deltaTime;
 
-	// ローカル軸の取得
 	MyMath::Vector3 right = GetRightDirection();
 	MyMath::Vector3 up = GetUpDirection();
 	MyMath::Vector3 forward = GetForwardDirection();
 
-	// 各軸回りの微小回転クォータニオンを生成して合成
-	auto makeRotation = [](const MyMath::Vector3& axis, float angle) -> MyMath::Quaternion {
-		float halfAngle = angle * 0.5f;
-		float s = std::sin(halfAngle);
-		float c = std::cos(halfAngle);
-		return { axis.x * s, axis.y * s, axis.z * s, c };
-	};
+	MyMath::Quaternion qPitch = MakeAxisAngleQuat(right, pitchAngle);
+	MyMath::Quaternion qYaw = MakeAxisAngleQuat(up, yawAngle);
+	MyMath::Quaternion qRoll = MakeAxisAngleQuat(forward, rollAngle);
 
-	// クォータニオンの乗算
-	auto qMul = [](const MyMath::Quaternion& a, const MyMath::Quaternion& b) -> MyMath::Quaternion {
-		return {
-			a.w * b.x + a.x * b.w + a.y * b.z - a.z * b.y,
-			a.w * b.y - a.x * b.z + a.y * b.w + a.z * b.x,
-			a.w * b.z + a.x * b.y - a.y * b.x + a.z * b.w,
-			a.w * b.w - a.x * b.x - a.y * b.y - a.z * b.z
-		};
-	};
-
-	// ピッチ → ヨー → ロール の順に回転を適用
-	MyMath::Quaternion qPitch = makeRotation(right, pitchAngle);
-	MyMath::Quaternion qYaw = makeRotation(up, yawAngle);
-	MyMath::Quaternion qRoll = makeRotation(forward, rollAngle);
-
-	MyMath::Quaternion combined = qMul(qRoll, qMul(qYaw, qPitch));
-	orientation_ = qMul(combined, orientation_);
-
-	// クォータニオンの正規化
-	float len = std::sqrt(
-		orientation_.x * orientation_.x +
-		orientation_.y * orientation_.y +
-		orientation_.z * orientation_.z +
-		orientation_.w * orientation_.w
-	);
-	if (len > 0.0001f) {
-		float invLen = 1.0f / len;
-		orientation_.x *= invLen;
-		orientation_.y *= invLen;
-		orientation_.z *= invLen;
-		orientation_.w *= invLen;
-	}
+	MyMath::Quaternion combined = QuatMultiply(qRoll, QuatMultiply(qYaw, qPitch));
+	orientation_ = NormalizeQuat(QuatMultiply(combined, orientation_));
 }
 
 

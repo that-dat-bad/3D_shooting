@@ -127,18 +127,24 @@ void StageScene::TriggerGameOver() {
 	Vector3 curVel = flightModel_.GetVelocity();
 	float curSpeed = Length(curVel);
 	Vector3 forward = flightModel_.GetForwardDirection();
-	if (curSpeed < 40.0f) {
-		gameOverVelocity_ = Add(Multiply(70.0f, forward), { 0.0f, -10.0f, 0.0f });
-	} else {
+	const bool onSurface = flightModel_.IsOnGround() || flightModel_.IsBellyOnGround() || flightModel_.GetCurrentGroundAgl() < 3.0f;
+	if (onSurface) {
 		gameOverVelocity_ = curVel;
-	}
+		gameOverTumbleRate_ = { 0.0f, ((rand() % 2) == 0 ? 0.25f : -0.25f), 0.0f };
+	} else {
+		if (curSpeed < 40.0f) {
+			gameOverVelocity_ = Add(Multiply(70.0f, forward), { 0.0f, -10.0f, 0.0f });
+		} else {
+			gameOverVelocity_ = curVel;
+		}
 
-	// エースコンバット風の制御不能きりもみ回転
-	float rollDir = ((rand() % 2) == 0) ? 1.0f : -1.0f;
-	float yawDir = ((rand() % 2) == 0) ? 1.0f : -1.0f;
-	gameOverTumbleRate_.x = -1.1f - (rand() % 60) * 0.01f; // 機首下げピッチ
-	gameOverTumbleRate_.y = yawDir * (0.8f + (rand() % 50) * 0.01f); // ヨー旋回
-	gameOverTumbleRate_.z = rollDir * (4.2f + (rand() % 120) * 0.01f); // 激しい高速ロール
+		// エースコンバット風の制御不能きりもみ回転
+		float rollDir = ((rand() % 2) == 0) ? 1.0f : -1.0f;
+		float yawDir = ((rand() % 2) == 0) ? 1.0f : -1.0f;
+		gameOverTumbleRate_.x = -1.1f - (rand() % 60) * 0.01f; // 機首下げピッチ
+		gameOverTumbleRate_.y = yawDir * (0.8f + (rand() % 50) * 0.01f); // ヨー旋回
+		gameOverTumbleRate_.z = rollDir * (4.2f + (rand() % 120) * 0.01f); // 激しい高速ロール
+	}
 }
 
 void StageScene::TriggerTimeOver() {
@@ -241,6 +247,7 @@ void StageScene::PlayerCollisionBody::OnCollision(ICollisionBody3D* other) {
 		}
 
 		EffectManager::GetInstance()->EmitHitEffect(hitPos);
+		scene_->TriggerImpactFeedback(0.14f, 0.55f);
 
 		// カメラシェイク
 		if (CameraManager::GetInstance()->GetActiveCamera()) {
@@ -272,91 +279,653 @@ void StageScene::PlayerCollisionBody::OnCollision(ICollisionBody3D* other) {
 	}
 }
 
+void StageScene::TriggerImpactFeedback(float duration, float strength) {
+	if (damageFlashTimer_ <= 0.0f) {
+		damageFlashDuration_ = duration;
+		damageFlashStrength_ = strength;
+	} else {
+		damageFlashDuration_ = (std::max)(damageFlashDuration_, duration);
+		damageFlashStrength_ = (std::max)(damageFlashStrength_, strength);
+	}
+	damageFlashTimer_ = (std::max)(damageFlashTimer_, duration);
+}
+
+void StageScene::UpdateBreakSiteTrails(float deltaTime) {
+	if (breakSiteTrails_.empty()) {
+		return;
+	}
+	if (isGameOver_) {
+		breakSiteTrails_.clear();
+		return;
+	}
+
+	GPUParticleManager* gpu = GPUParticleManager::GetInstance();
+	const bool gpuReady = (gpu && gpu->IsInitialized());
+	const Vector3 acPos = flightModel_.GetPosition();
+	const Vector3 acRight = flightModel_.GetRightDirection();
+	const Vector3 acUp = flightModel_.GetUpDirection();
+	const Vector3 acForward = flightModel_.GetForwardDirection();
+	const Vector3 acVel = flightModel_.GetVelocity();
+
+	for (auto it = breakSiteTrails_.begin(); it != breakSiteTrails_.end();) {
+		it->remainingTime -= deltaTime;
+		if (it->remainingTime <= 0.0f) {
+			it = breakSiteTrails_.erase(it);
+			continue;
+		}
+
+		it->emitAccum += deltaTime;
+		if (it->emitAccum >= 0.035f && gpuReady) {
+			it->emitAccum = 0.0f;
+			const Vector3 worldOrigin = Add(
+				acPos,
+				Add(
+					Add(Multiply(it->localOffset.x, acRight), Multiply(it->localOffset.y, acUp)),
+					Multiply(it->localOffset.z, acForward)));
+
+			const float ageSec = it->maxDuration - it->remainingTime;
+			const float lifeRatio = std::clamp(it->remainingTime / (std::max)(0.01f, it->maxDuration), 0.0f, 1.0f);
+			const Vector3 trailBaseVel = Add(Multiply(0.55f, acVel), Multiply(-8.0f, acForward));
+
+			GpuParticleEmitDesc mist{};
+			mist.origin = worldOrigin;
+			mist.randomPositionRange = 0.16f;
+			mist.minVelocity = Add(trailBaseVel, { -1.6f, -1.2f, -1.6f });
+			mist.maxVelocity = Add(trailBaseVel, {  1.6f,  1.4f,  1.6f });
+			if (it->isFuelMist) {
+				mist.minColor = { 0.78f, 0.86f, 0.94f, 0.22f * lifeRatio };
+				mist.maxColor = { 0.94f, 0.98f, 1.00f, 0.38f * lifeRatio };
+				mist.minScale = 0.35f;
+				mist.maxScale = 0.65f;
+				mist.endScale = 2.40f;
+				mist.count = 2u;
+			} else {
+				mist.minColor = { 0.74f, 0.78f, 0.84f, 0.16f * lifeRatio };
+				mist.maxColor = { 0.88f, 0.92f, 0.96f, 0.28f * lifeRatio };
+				mist.minScale = 0.24f;
+				mist.maxScale = 0.45f;
+				mist.endScale = 1.65f;
+				mist.count = 1u;
+			}
+			mist.minLifeTime = 0.35f;
+			mist.maxLifeTime = 0.75f;
+			mist.scaleEasing = 0.55f;
+			mist.flags = GPUParticleFlags::kFadeOut | GPUParticleFlags::kCurlNoise |
+			             GPUParticleFlags::kWakeInteract | GPUParticleFlags::kSoftParticle |
+			             GPUParticleFlags::kWorldUnitsPerSec;
+			mist.shape = GPUParticleShape::VaporMist;
+			mist.drag = 2.2f;
+			mist.curlStrength = 4.2f;
+			mist.curlFrequency = 0.16f;
+			mist.wakeSensitivity = 1.15f;
+			mist.softDistance = 2.0f;
+			gpu->EnqueueRichEmit(mist);
+
+			if (ageSec < 0.85f) {
+				GpuParticleEmitDesc stubSparks{};
+				stubSparks.origin = worldOrigin;
+				stubSparks.randomPositionRange = 0.14f;
+				stubSparks.minVelocity = Add(Multiply(0.45f, acVel), Multiply(-10.0f, acForward));
+				stubSparks.maxVelocity = Add(Multiply(0.55f, acVel), Multiply(-5.0f, acForward));
+				stubSparks.acceleration = { 0.0f, -12.0f, 0.0f };
+				stubSparks.minColor = { 1.0f, 0.72f, 0.28f, 0.95f };
+				stubSparks.maxColor = { 1.0f, 0.95f, 0.65f, 1.00f };
+				stubSparks.minLifeTime = 0.12f;
+				stubSparks.maxLifeTime = 0.26f;
+				stubSparks.minScale = 0.08f;
+				stubSparks.maxScale = 0.16f;
+				stubSparks.endScale = 0.02f;
+				stubSparks.scaleEasing = 0.7f;
+				stubSparks.count = 2u;
+				stubSparks.flags = GPUParticleFlags::kFadeOut | GPUParticleFlags::kAdditive |
+				                   GPUParticleFlags::kBlackbody | GPUParticleFlags::kStretched |
+				                   GPUParticleFlags::kWorldUnitsPerSec;
+				stubSparks.shape = GPUParticleShape::SparkStreak;
+				stubSparks.drag = 0.8f;
+				stubSparks.stretchFactor = 0.05f;
+				stubSparks.minTemperature = 0.85f;
+				stubSparks.maxTemperature = 1.10f;
+				stubSparks.coolingRate = 0.9f;
+				stubSparks.emissiveIntensity = 1.85f;
+				gpu->EnqueueRichEmit(stubSparks);
+			}
+		}
+
+		++it;
+	}
+}
+
 void StageScene::CheckPartDestructionEvents() {
 	const auto& dm = flightModel_.GetDamageModel();
-	constexpr int kMaxDebrisPerFrame = 4;
+	constexpr int kMaxDebrisPerFrame = 10;
 	int spawnedDebrisThisFrame = 0;
 	bool emittedDestroyEffectThisFrame = false;
 	const bool isFatalDestruction = isGameOver_ || flightModel_.GetAirframe().IsDestroyed();
 	GPUParticleManager* gpu = GPUParticleManager::GetInstance();
 	const bool gpuReady = (gpu && gpu->IsInitialized());
+	DebrisManager* debrisMgr = DebrisManager::GetInstance();
 
+	const Vector3 acPos = flightModel_.GetPosition();
+	const Vector3 acRight = flightModel_.GetRightDirection();
+	const Vector3 acUp = flightModel_.GetUpDirection();
+	const Vector3 acForward = flightModel_.GetForwardDirection();
+	const Vector3 baseVelocity = flightModel_.GetVelocity();
+
+	auto registerBreakStubTrail = [&](const Vector3& worldPivot, float duration, bool isFuelMist) {
+		const Vector3 rel = Subtract(worldPivot, acPos);
+		BreakSiteTrail trail{};
+		trail.localOffset = { Dot(rel, acRight), Dot(rel, acUp), Dot(rel, acForward) };
+		trail.remainingTime = duration;
+		trail.maxDuration = duration;
+		trail.emitAccum = 0.035f;
+		trail.isFuelMist = isFuelMist;
+		if (breakSiteTrails_.size() >= 12) {
+			breakSiteTrails_.erase(breakSiteTrails_.begin());
+		}
+		breakSiteTrails_.push_back(trail);
+	};
+
+	auto emitPartShearBurst = [&](const Vector3& origin, const Vector3& shearDir, bool isWingOrHeavy) {
+		if (gpuReady) {
+			// 1. 金属破断の瞬間フラッシュ
+			GpuParticleEmitDesc flash{};
+			flash.origin = origin;
+			flash.randomPositionRange = 0.12f;
+			flash.minVelocity = Multiply(0.5f, baseVelocity);
+			flash.maxVelocity = Multiply(0.5f, baseVelocity);
+			flash.minLifeTime = 0.045f;
+			flash.maxLifeTime = 0.085f;
+			flash.minScale = isWingOrHeavy ? 1.1f : 0.85f;
+			flash.maxScale = isWingOrHeavy ? 1.65f : 1.25f;
+			flash.endScale = 0.20f;
+			flash.scaleEasing = 0.55f;
+			flash.minColor = { 1.00f, 0.72f, 0.30f, 0.90f };
+			flash.maxColor = { 1.00f, 0.95f, 0.70f, 1.00f };
+			flash.count = 2u;
+			flash.flags = GPUParticleFlags::kFadeOut | GPUParticleFlags::kAdditive |
+			              GPUParticleFlags::kSoftParticle | GPUParticleFlags::kWorldUnitsPerSec;
+			flash.shape = GPUParticleShape::FlareCore;
+			flash.drag = 2.0f;
+			flash.softDistance = 1.5f;
+			flash.emissiveIntensity = 2.6f;
+			gpu->EnqueueRichEmit(flash);
+
+			// 2. 黒体放射ストレッチ火花（地面バウンド付き）
+			const Vector3 sparkBaseVel = Add(Multiply(0.45f, baseVelocity), Multiply(0.75f, shearDir));
+			GpuParticleEmitDesc breakSparks{};
+			breakSparks.origin = origin;
+			breakSparks.randomPositionRange = 0.40f;
+			breakSparks.minVelocity = Subtract(sparkBaseVel, { 3.5f, 3.5f, 3.5f });
+			breakSparks.maxVelocity = Add(sparkBaseVel, { 3.5f, 3.5f, 3.5f });
+			breakSparks.minLifeTime = 0.25f;
+			breakSparks.maxLifeTime = 0.65f;
+			breakSparks.minScale = 0.12f;
+			breakSparks.maxScale = 0.28f;
+			breakSparks.endScale = 0.03f;
+			breakSparks.scaleEasing = 0.7f;
+			breakSparks.minColor = { 1.0f, 0.72f, 0.25f, 0.95f };
+			breakSparks.maxColor = { 1.0f, 0.95f, 0.55f, 1.00f };
+			breakSparks.acceleration = { 0.0f, -16.0f, 0.0f };
+			breakSparks.count = isWingOrHeavy ? 28u : 18u;
+			breakSparks.flags = GPUParticleFlags::kFadeOut | GPUParticleFlags::kAdditive |
+			                    GPUParticleFlags::kBlackbody | GPUParticleFlags::kStretched |
+			                    GPUParticleFlags::kFloorBounce | GPUParticleFlags::kSphereEmit |
+			                    GPUParticleFlags::kWorldUnitsPerSec;
+			breakSparks.shape = GPUParticleShape::SparkStreak;
+			breakSparks.radialSpeedMin = 8.0f;
+			breakSparks.radialSpeedMax = 26.0f;
+			breakSparks.drag = 0.75f;
+			breakSparks.stretchFactor = 0.06f;
+			breakSparks.minTemperature = 0.85f;
+			breakSparks.maxTemperature = 1.15f;
+			breakSparks.coolingRate = 0.6f;
+			breakSparks.floorY = flightModel_.GetGroundElevation();
+			breakSparks.restitution = 0.45f;
+			breakSparks.emissiveIntensity = 2.0f;
+			gpu->EnqueueRichEmit(breakSparks);
+
+			// 3. 太陽光を反射して舞うアルミ・外板リベット片
+			const Vector3 scrapBaseVel = Add(Multiply(0.50f, baseVelocity), shearDir);
+			GpuParticleEmitDesc scraps{};
+			scraps.origin = origin;
+			scraps.randomPositionRange = 0.45f;
+			scraps.minVelocity = Subtract(scrapBaseVel, { 6.0f, 5.0f, 6.0f });
+			scraps.maxVelocity = Add(scrapBaseVel, { 6.0f, 5.0f, 6.0f });
+			scraps.acceleration = { 0.0f, -8.5f, 0.0f };
+			scraps.minColor = { 0.72f, 0.78f, 0.86f, 0.90f };
+			scraps.maxColor = { 0.96f, 0.98f, 1.00f, 1.00f };
+			scraps.minLifeTime = 1.2f;
+			scraps.maxLifeTime = 2.6f;
+			scraps.minScale = 0.14f;
+			scraps.maxScale = 0.34f;
+			scraps.endScale = 0.10f;
+			scraps.scaleEasing = 0.9f;
+			scraps.minRotationSpeed = -16.0f;
+			scraps.maxRotationSpeed = 16.0f;
+			scraps.count = isWingOrHeavy ? 32u : 18u;
+			scraps.flags = GPUParticleFlags::kFadeOut | GPUParticleFlags::kCurlNoise |
+			               GPUParticleFlags::kWakeInteract | GPUParticleFlags::kSphereEmit |
+			               GPUParticleFlags::kWorldUnitsPerSec;
+			scraps.shape = GPUParticleShape::ChaffFoil;
+			scraps.radialSpeedMin = 4.0f;
+			scraps.radialSpeedMax = 15.0f;
+			scraps.drag = 2.2f;
+			scraps.curlStrength = 6.0f;
+			scraps.curlFrequency = 0.18f;
+			scraps.emissiveIntensity = 1.35f;
+			scraps.wakeSensitivity = 1.2f;
+			gpu->EnqueueRichEmit(scraps);
+
+			// 4. 油圧・翼面ベイパーパフ
+			GpuParticleEmitDesc vapor{};
+			vapor.origin = origin;
+			vapor.randomPositionRange = 0.35f;
+			vapor.minVelocity = Add(Multiply(0.55f, baseVelocity), { -3.0f, -2.0f, -3.0f });
+			vapor.maxVelocity = Add(Multiply(0.55f, baseVelocity), {  3.0f,  2.5f,  3.0f });
+			vapor.minColor = { 0.78f, 0.84f, 0.92f, 0.28f };
+			vapor.maxColor = { 0.94f, 0.97f, 1.00f, 0.44f };
+			vapor.minLifeTime = 0.45f;
+			vapor.maxLifeTime = 0.95f;
+			vapor.minScale = 0.55f;
+			vapor.maxScale = 1.10f;
+			vapor.endScale = 2.80f;
+			vapor.scaleEasing = 0.55f;
+			vapor.count = 10u;
+			vapor.flags = GPUParticleFlags::kFadeOut | GPUParticleFlags::kCurlNoise |
+			              GPUParticleFlags::kWakeInteract | GPUParticleFlags::kSoftParticle |
+			              GPUParticleFlags::kWorldUnitsPerSec;
+			vapor.shape = GPUParticleShape::VaporMist;
+			vapor.drag = 2.6f;
+			vapor.curlStrength = 4.5f;
+			vapor.curlFrequency = 0.15f;
+			vapor.wakeSensitivity = 1.1f;
+			vapor.softDistance = 2.2f;
+			gpu->EnqueueRichEmit(vapor);
+
+			// 5. 高エネルギー破断時の薄い圧力ショックリング
+			if (isWingOrHeavy) {
+				const float dirLen = Length(shearDir);
+				const Vector3 ringAxis = (dirLen > 1e-4f) ? Multiply(1.0f / dirLen, shearDir) : acRight;
+				GpuParticleEmitDesc ring{};
+				ring.origin = origin;
+				ring.minVelocity = Multiply(0.5f, baseVelocity);
+				ring.maxVelocity = Multiply(0.5f, baseVelocity);
+				ring.minColor = { 0.85f, 0.92f, 1.00f, 0.42f };
+				ring.maxColor = { 1.00f, 0.96f, 0.88f, 0.58f };
+				ring.minLifeTime = 0.16f;
+				ring.maxLifeTime = 0.24f;
+				ring.minScale = 0.40f;
+				ring.maxScale = 0.55f;
+				ring.endScale = 3.60f;
+				ring.scaleEasing = 0.45f;
+				ring.count = 2u;
+				ring.flags = GPUParticleFlags::kFadeOut | GPUParticleFlags::kAdditive |
+				             GPUParticleFlags::kSoftParticle | GPUParticleFlags::kWorldUnitsPerSec;
+				ring.shape = GPUParticleShape::ShockRing;
+				ring.emitAxis = ringAxis;
+				ring.softDistance = 2.0f;
+				ring.emissiveIntensity = 1.45f;
+				gpu->EnqueueRichEmit(ring);
+			}
+		}
+
+		if (PointLight* pLight = Object3dCommon::GetInstance()->GetPointLightData()) {
+			pLight->position = origin;
+			pLight->color = { 1.0f, 0.65f, 0.22f, 1.0f };
+			pLight->intensity = isWingOrHeavy ? 8.5f : 5.5f;
+			pLight->radius = 18.0f;
+			pLight->decay = 2.0f;
+		}
+	};
+
+	Model* primaryModel = aircraftVisualModel_.GetPrimaryModel();
+
+	// 1. ランディングギアの速度超過・過荷重着陸による各脚ごとの個別脱落
+	const auto& airframe = flightModel_.GetAirframe();
+	const bool noseJustBroken = airframe.IsGearLegBroken(GearLeg::Nose) && !aircraftVisualModel_.IsGearLegDetached(0);
+	const bool mainLJustBroken = airframe.IsGearLegBroken(GearLeg::MainL) && !aircraftVisualModel_.IsGearLegDetached(1);
+	const bool mainRJustBroken = airframe.IsGearLegBroken(GearLeg::MainR) && !aircraftVisualModel_.IsGearLegDetached(2);
+	if (noseJustBroken || mainLJustBroken || mainRJustBroken) {
+		bool anyGearSpawned = false;
+		const bool nearGround = flightModel_.IsOnGround() || flightModel_.IsBellyOnGround() || (flightModel_.GetCurrentGroundAgl() < 4.0f);
+		const float upVel = nearGround ? 1.5f : -4.5f;
+		if (primaryModel && debrisMgr && spawnedDebrisThisFrame < kMaxDebrisPerFrame) {
+			auto preBreakState = aircraftVisualModel_.GetControlSurfaceState();
+			preBreakState.gear = airframe.GetGearPositionBeforeBreak();
+			aircraftVisualModel_.ApplyBoneOverrides(primaryModel, preBreakState, false);
+
+			DebrisSpawnOptions gearOpt{};
+			gearOpt.lifetime = 8.0f;
+			gearOpt.drag = 1.0f;
+			gearOpt.spinMin = -9.0f;
+			gearOpt.spinMax = 9.0f;
+			gearOpt.randomVelocitySpread = 2.0f;
+			gearOpt.emitSmoke = true;
+			gearOpt.smokeDuration = 0.7f;
+			gearOpt.lightSmoke = true;
+
+			if (noseJustBroken && aircraftVisualModel_.IsPartVisible(DamagePart::Fuse) && spawnedDebrisThisFrame < kMaxDebrisPerFrame) {
+				Vector3 worldPivot{};
+				const Vector3 eject = Add(Multiply(-10.0f, acForward), Multiply(upVel, acUp));
+				if (debrisMgr->SpawnDetachedPart(
+						primaryModel,
+						aircraftVisualModel_.GetPartWorldMatrix(DamagePart::Fuse),
+						{ "Fuse" },
+						{ "Bone_NoseGear_Strut", "Bone_NoseGear_Oleo", "Bone_NoseGear_Wheel" },
+						{},
+						baseVelocity,
+						eject,
+						gearOpt,
+						&worldPivot)) {
+					emitPartShearBurst(worldPivot, eject, false);
+					registerBreakStubTrail(worldPivot, 1.8f, false);
+					++spawnedDebrisThisFrame;
+					anyGearSpawned = true;
+				}
+			}
+			if (mainLJustBroken && aircraftVisualModel_.IsPartVisible(DamagePart::Wing_L) && spawnedDebrisThisFrame < kMaxDebrisPerFrame) {
+				Vector3 worldPivot{};
+				const Vector3 eject = Add(Add(Multiply(-10.0f, acForward), Multiply(upVel, acUp)), Multiply(-4.5f, acRight));
+				if (debrisMgr->SpawnDetachedPart(
+						primaryModel,
+						aircraftVisualModel_.GetPartWorldMatrix(DamagePart::Wing_L),
+						{ "Wing_L" },
+						{ "Bone_MainGear_L_Strut", "Bone_MainGear_L_Oleo", "Bone_MainGear_L_WheelFork", "Bone_MainGear_L_Wheel", "Bone_MainGear_L_Door_Outer" },
+						{},
+						baseVelocity,
+						eject,
+						gearOpt,
+						&worldPivot)) {
+					emitPartShearBurst(worldPivot, eject, false);
+					registerBreakStubTrail(worldPivot, 1.8f, false);
+					++spawnedDebrisThisFrame;
+					anyGearSpawned = true;
+				}
+			}
+			if (mainRJustBroken && aircraftVisualModel_.IsPartVisible(DamagePart::Wing_R) && spawnedDebrisThisFrame < kMaxDebrisPerFrame) {
+				Vector3 worldPivot{};
+				const Vector3 eject = Add(Add(Multiply(-10.0f, acForward), Multiply(upVel, acUp)), Multiply(4.5f, acRight));
+				if (debrisMgr->SpawnDetachedPart(
+						primaryModel,
+						aircraftVisualModel_.GetPartWorldMatrix(DamagePart::Wing_R),
+						{ "Wing_R" },
+						{ "Bone_MainGear_R_Strut", "Bone_MainGear_R_Oleo", "Bone_MainGear_R_WheelFork", "Bone_MainGear_R_Wheel", "Bone_MainGear_R_Door_Outer" },
+						{},
+						baseVelocity,
+						eject,
+						gearOpt,
+						&worldPivot)) {
+					emitPartShearBurst(worldPivot, eject, false);
+					registerBreakStubTrail(worldPivot, 1.8f, false);
+					++spawnedDebrisThisFrame;
+					anyGearSpawned = true;
+				}
+			}
+		}
+		if (noseJustBroken)  { aircraftVisualModel_.SetGearLegDetached(0, true); }
+		if (mainLJustBroken) { aircraftVisualModel_.SetGearLegDetached(1, true); }
+		if (mainRJustBroken) { aircraftVisualModel_.SetGearLegDetached(2, true); }
+		if (anyGearSpawned) {
+			if (!nearGround) {
+				flightModel_.AddAngularVelocityImpulse({ 0.14f, 0.0f, 0.06f });
+			}
+			GameSound::GetInstance()->PlayPartBreak(false);
+			if (CameraManager::GetInstance()->GetActiveCamera()) {
+				CameraManager::GetInstance()->GetActiveCamera()->Shake(0.28f, 0.65f);
+			}
+			TriggerImpactFeedback(0.24f, 0.90f);
+			MissionManager::GetInstance().PushSystemLog("WRN", "LANDING GEAR SHEARED OFF", false);
+		}
+	}
+
+	// 2. フラップの速度超過による脱落
+	if (flightModel_.IsFlapDamaged() && !aircraftVisualModel_.AreFlapsDetached()) {
+		bool anyFlapSpawned = false;
+		if (primaryModel && debrisMgr && spawnedDebrisThisFrame < kMaxDebrisPerFrame) {
+			auto preBreakState = aircraftVisualModel_.GetControlSurfaceState();
+			preBreakState.flap = flightModel_.GetAirframe().GetFlapPositionBeforeBreak();
+			aircraftVisualModel_.ApplyBoneOverrides(primaryModel, preBreakState, false);
+
+			DebrisSpawnOptions flapOpt{};
+			flapOpt.lifetime = 7.0f;
+			flapOpt.drag = 1.45f;
+			flapOpt.spinMin = -12.0f;
+			flapOpt.spinMax = 12.0f;
+			flapOpt.randomVelocitySpread = 2.0f;
+			flapOpt.emitSmoke = true;
+			flapOpt.smokeDuration = 0.55f;
+			flapOpt.lightSmoke = true;
+
+			if (aircraftVisualModel_.IsPartVisible(DamagePart::Wing_L) && spawnedDebrisThisFrame < kMaxDebrisPerFrame) {
+				Vector3 worldPivot{};
+				const Vector3 eject = Add(Add(Multiply(-14.0f, acForward), Multiply(-3.0f, acUp)), Multiply(-4.5f, acRight));
+				if (debrisMgr->SpawnDetachedPart(
+						primaryModel,
+						aircraftVisualModel_.GetPartWorldMatrix(DamagePart::Wing_L),
+						{ "Wing_L" },
+						{ "Bone_Flap_L" },
+						{},
+						baseVelocity,
+						eject,
+						flapOpt,
+						&worldPivot)) {
+					emitPartShearBurst(worldPivot, eject, false);
+					registerBreakStubTrail(worldPivot, 1.5f, false);
+					++spawnedDebrisThisFrame;
+					anyFlapSpawned = true;
+				}
+			}
+			if (aircraftVisualModel_.IsPartVisible(DamagePart::Wing_R) && spawnedDebrisThisFrame < kMaxDebrisPerFrame) {
+				Vector3 worldPivot{};
+				const Vector3 eject = Add(Add(Multiply(-14.0f, acForward), Multiply(-3.0f, acUp)), Multiply(4.5f, acRight));
+				if (debrisMgr->SpawnDetachedPart(
+						primaryModel,
+						aircraftVisualModel_.GetPartWorldMatrix(DamagePart::Wing_R),
+						{ "Wing_R" },
+						{ "Bone_Flap_R" },
+						{},
+						baseVelocity,
+						eject,
+						flapOpt,
+						&worldPivot)) {
+					emitPartShearBurst(worldPivot, eject, false);
+					registerBreakStubTrail(worldPivot, 1.5f, false);
+					++spawnedDebrisThisFrame;
+					anyFlapSpawned = true;
+				}
+			}
+		}
+		if (anyFlapSpawned) {
+			flightModel_.AddAngularVelocityImpulse({ 0.22f, 0.0f, 0.0f });
+			GameSound::GetInstance()->PlayPartBreak(false);
+			if (CameraManager::GetInstance()->GetActiveCamera()) {
+				CameraManager::GetInstance()->GetActiveCamera()->Shake(0.22f, 0.45f);
+			}
+			TriggerImpactFeedback(0.20f, 0.75f);
+			MissionManager::GetInstance().PushSystemLog("WRN", "FLAPS TORN OFF [OVERSPEED]", false);
+		}
+		aircraftVisualModel_.SetFlapsDetached(true);
+	}
+
+	// 3. 左右エルロン単独破壊時の脱落
+	for (bool isLeft : { true, false }) {
+		const DamagePart aileronPart = isLeft ? DamagePart::Aileron_L : DamagePart::Aileron_R;
+		const DamagePart parentWingPart = isLeft ? DamagePart::Wing1_L : DamagePart::Wing1_R;
+		if (dm.IsPartDestroyed(aileronPart) && !aircraftVisualModel_.IsAileronDetached(isLeft)) {
+			if (aircraftVisualModel_.IsPartVisible(parentWingPart) && primaryModel && debrisMgr && spawnedDebrisThisFrame < kMaxDebrisPerFrame) {
+				aircraftVisualModel_.ApplyBoneOverrides(primaryModel, aircraftVisualModel_.GetControlSurfaceState(), false);
+				DebrisSpawnOptions aileronOpt{};
+				aileronOpt.lifetime = 7.0f;
+				aileronOpt.drag = 1.45f;
+				aileronOpt.spinMin = -12.0f;
+				aileronOpt.spinMax = 12.0f;
+				aileronOpt.randomVelocitySpread = 2.0f;
+				aileronOpt.emitSmoke = true;
+				aileronOpt.smokeDuration = 0.55f;
+				aileronOpt.lightSmoke = true;
+
+				Vector3 worldPivot{};
+				const float sideSign = isLeft ? -1.0f : 1.0f;
+				const Vector3 eject = Add(Add(Multiply(-12.0f, acForward), Multiply(2.0f, acUp)), Multiply(6.5f * sideSign, acRight));
+				if (debrisMgr->SpawnDetachedPart(
+						primaryModel,
+						aircraftVisualModel_.GetPartWorldMatrix(parentWingPart),
+						{ isLeft ? "Wing1_L" : "Wing1_R" },
+						{ isLeft ? "Bone_Aileron_L" : "Bone_Aileron_R" },
+						{},
+						baseVelocity,
+						eject,
+						aileronOpt,
+						&worldPivot)) {
+					emitPartShearBurst(worldPivot, eject, false);
+					registerBreakStubTrail(worldPivot, 1.4f, false);
+					flightModel_.AddAngularVelocityImpulse({ 0.0f, 0.0f, isLeft ? 0.25f : -0.25f });
+					GameSound::GetInstance()->PlayPartBreak(false);
+					if (CameraManager::GetInstance()->GetActiveCamera()) {
+						CameraManager::GetInstance()->GetActiveCamera()->Shake(0.18f, 0.35f);
+					}
+					TriggerImpactFeedback(0.16f, 0.65f);
+					MissionManager::GetInstance().PushSystemLog("WRN", isLeft ? "PORT AILERON LOST" : "STBD AILERON LOST", false);
+					++spawnedDebrisThisFrame;
+				}
+			}
+			aircraftVisualModel_.SetAileronDetached(isLeft, true);
+		}
+	}
+
+	// 4. 翼端・主翼・尾翼・動翼などの部位破壊イベント
+	const auto detachedBones = aircraftVisualModel_.GetDetachedBoneNames();
 	for (int i = 0; i < DamageModel::kPartCount; ++i) {
 		DamagePart part = static_cast<DamagePart>(i);
 
-		if (dm.IsPartDestroyed(part)) {
-			if (aircraftVisualModel_.IsPartVisible(part)) {
-				// 1. ビジュアル側を非表示化
-				aircraftVisualModel_.SetPartVisible(part, false);
+		if (dm.IsPartDestroyed(part) && aircraftVisualModel_.IsPartVisible(part)) {
+			// ビジュアル側を非表示化
+			aircraftVisualModel_.SetPartVisible(part, false);
 
-				// 2. 切断破片を生成しワールドへ放出して物理運動（1フレーム上限付き）
-				if (spawnedDebrisThisFrame < kMaxDebrisPerFrame) {
-					Matrix4x4 partWorldMatrix = aircraftVisualModel_.GetPartWorldMatrix(part);
-					Vector3 baseVelocity = flightModel_.GetVelocity();
-					Vector3 ejectForce = Multiply(6.0f, flightModel_.GetRightDirection());
-					if (part == DamagePart::Wing_L || part == DamagePart::Wing1_L || part == DamagePart::Wing2_L) {
-						ejectForce = Multiply(-6.0f, flightModel_.GetRightDirection());
-					}
+			const Matrix4x4 partWorldMatrix = aircraftVisualModel_.GetPartWorldMatrix(part);
+			Vector3 fxPos = aircraftVisualModel_.GetPartWorldPosition(part);
 
-					Model* mainModel = ModelManager::GetInstance()->FindModel("Resources/models/m21.gltf");
-					if (!mainModel) {
-						mainModel = ModelManager::GetInstance()->FindModel("Resources/models/m21_wg.gltf");
-					}
-					static const std::unordered_map<DamagePart, std::string> kPartNodeNameMap = {
-						{ DamagePart::Fuse, "Fuse" },
-						{ DamagePart::Wing_L, "Wing_L" },
-						{ DamagePart::Wing1_L, "Wing1_L" },
-						{ DamagePart::Wing2_L, "Wing2_L" },
-						{ DamagePart::Wing_R, "Wing_R" },
-						{ DamagePart::Wing1_R, "Wing1_R" },
-						{ DamagePart::Wing2_R, "Wing2_R" },
-						{ DamagePart::Tail, "Tail" },
-					};
+			const bool isWingTip = (part == DamagePart::Wing2_L || part == DamagePart::Wing2_R);
+			const bool isControlSurface = (part == DamagePart::Rudder || part == DamagePart::Elevator0 || part == DamagePart::Elevator1);
+			const bool isLeftSide = (part == DamagePart::Wing_L || part == DamagePart::Wing1_L || part == DamagePart::Wing2_L || part == DamagePart::Elevator0);
+			const bool isRightSide = (part == DamagePart::Wing_R || part == DamagePart::Wing1_R || part == DamagePart::Wing2_R || part == DamagePart::Elevator1);
 
-					std::string nodeName = "";
-					auto itMap = kPartNodeNameMap.find(part);
-					if (itMap != kPartNodeNameMap.end()) {
-						nodeName = itMap->second;
-					}
-
-					DebrisManager::GetInstance()->SpawnDebris(mainModel, partWorldMatrix, baseVelocity, ejectForce, nodeName);
-					++spawnedDebrisThisFrame;
+			Vector3 ejectForce = Multiply(-8.0f, acForward);
+			if (isLeftSide) {
+				ejectForce = Add(ejectForce, Multiply(-8.5f, acRight));
+			} else if (isRightSide) {
+				ejectForce = Add(ejectForce, Multiply(8.5f, acRight));
+			}
+			if (isWingTip || isControlSurface) {
+				ejectForce = Add(ejectForce, Multiply(3.5f, acUp));
+				if (isControlSurface) {
+					ejectForce = Add(ejectForce, Multiply(-3.0f, acForward));
 				}
+			} else {
+				ejectForce = Add(ejectForce, Multiply(2.0f, acUp));
+			}
 
-				// 3. 切断面からの破片発煙・火花エフェクト（同フレームの多重フル爆発を抑止）
-				Vector3 partPos = aircraftVisualModel_.GetPartWorldPosition(part);
+			DebrisSpawnOptions partOpt{};
+			if (isWingTip) {
+				partOpt.lifetime = 8.0f;
+				partOpt.drag = 1.0f;
+				partOpt.spinMin = -10.0f;
+				partOpt.spinMax = 10.0f;
+				partOpt.randomVelocitySpread = 2.5f;
+				partOpt.emitSmoke = true;
+				partOpt.smokeDuration = 1.5f;
+				partOpt.lightSmoke = true;
+			} else if (isControlSurface) {
+				partOpt.lifetime = 7.5f;
+				partOpt.drag = 1.1f;
+				partOpt.spinMin = -10.0f;
+				partOpt.spinMax = 10.0f;
+				partOpt.randomVelocitySpread = 2.5f;
+				partOpt.emitSmoke = true;
+				partOpt.smokeDuration = 1.5f;
+				partOpt.lightSmoke = true;
+			} else {
+				partOpt.lifetime = 6.5f;
+				partOpt.drag = 0.65f;
+				partOpt.spinMin = -6.0f;
+				partOpt.spinMax = 6.0f;
+				partOpt.randomVelocitySpread = 3.0f;
+				partOpt.emitSmoke = true;
+				partOpt.smokeDuration = 6.0f;
+				partOpt.lightSmoke = false;
+			}
+
+			// 切断破片を生成しワールドへ放出（CPUベイク＋重心中心化）
+			if (spawnedDebrisThisFrame < kMaxDebrisPerFrame && debrisMgr) {
+				Model* partModel = aircraftVisualModel_.GetPartModel(part);
+				std::vector<std::string> nodeNames = aircraftVisualModel_.GetPartNodeNames(part);
+				if (partModel && !nodeNames.empty()) {
+					aircraftVisualModel_.ApplyBoneOverrides(partModel, aircraftVisualModel_.GetControlSurfaceState(), false);
+					Vector3 worldPivot{};
+					if (debrisMgr->SpawnDetachedPart(
+							partModel,
+							partWorldMatrix,
+							nodeNames,
+							{},
+							detachedBones,
+							baseVelocity,
+							ejectForce,
+							partOpt,
+							&worldPivot)) {
+						fxPos = worldPivot;
+						++spawnedDebrisThisFrame;
+					}
+				}
+			}
+
+			// 切断面からの破片発煙・火花・金属片・衝撃・オーディオ演出
+			if (isWingTip) {
+				const bool isLeftTip = (part == DamagePart::Wing2_L);
+				emitPartShearBurst(fxPos, ejectForce, true);
+				registerBreakStubTrail(fxPos, 4.5f, true);
+				flightModel_.AddAngularVelocityImpulse({ 0.08f, isLeftTip ? -0.12f : 0.12f, isLeftTip ? 0.55f : -0.55f });
+				GameSound::GetInstance()->PlayPartBreak(true);
+				if (CameraManager::GetInstance()->GetActiveCamera()) {
+					CameraManager::GetInstance()->GetActiveCamera()->Shake(0.30f, 0.70f);
+				}
+				TriggerImpactFeedback(0.28f, 1.00f);
+				MissionManager::GetInstance().PushSystemLog("ALR", isLeftTip ? "PORT WINGTIP SHEARED OFF" : "STBD WINGTIP SHEARED OFF", false);
+			} else if (isControlSurface) {
+				emitPartShearBurst(fxPos, ejectForce, false);
+				registerBreakStubTrail(fxPos, 1.6f, false);
+				GameSound::GetInstance()->PlayPartBreak(false);
+				if (CameraManager::GetInstance()->GetActiveCamera()) {
+					CameraManager::GetInstance()->GetActiveCamera()->Shake(0.22f, 0.45f);
+				}
+				TriggerImpactFeedback(0.20f, 0.75f);
+				const char* msg = (part == DamagePart::Rudder) ? "RUDDER SHEARED OFF"
+					: ((part == DamagePart::Elevator0) ? "PORT ELEVATOR LOST" : "STBD ELEVATOR LOST");
+				MissionManager::GetInstance().PushSystemLog("ALR", msg, false);
+			} else {
+				const bool isMajorPart = (part == DamagePart::Wing_L || part == DamagePart::Wing1_L ||
+					part == DamagePart::Wing_R || part == DamagePart::Wing1_R || part == DamagePart::Tail);
+				emitPartShearBurst(fxPos, ejectForce, true);
+				if (isMajorPart) {
+					registerBreakStubTrail(fxPos, 5.0f, true);
+					if (isLeftSide || isRightSide) {
+						flightModel_.AddAngularVelocityImpulse({ 0.14f, isLeftSide ? -0.22f : 0.22f, isLeftSide ? 0.85f : -0.85f });
+					} else if (part == DamagePart::Tail) {
+						flightModel_.AddAngularVelocityImpulse({ 0.70f, 0.20f, 0.0f });
+					}
+					GameSound::GetInstance()->PlayPartBreak(true);
+					if (CameraManager::GetInstance()->GetActiveCamera()) {
+						CameraManager::GetInstance()->GetActiveCamera()->Shake(0.45f, 1.15f);
+					}
+					TriggerImpactFeedback(0.36f, 1.25f);
+					const char* msg = isLeftSide ? "PORT WING STRUCTURAL FAILURE"
+						: (isRightSide ? "STBD WING STRUCTURAL FAILURE" : "EMPENNAGE STRUCTURAL FAILURE");
+					MissionManager::GetInstance().PushSystemLog("ALR", msg, false);
+				}
 				if (!isFatalDestruction && !emittedDestroyEffectThisFrame) {
 					if (EffectManager::GetInstance()) {
-						EffectManager::GetInstance()->EmitDestroyEffect(partPos);
+						EffectManager::GetInstance()->EmitDestroyEffect(fxPos);
 					}
 					emittedDestroyEffectThisFrame = true;
-				} else if (gpuReady) {
-					GpuParticleEmitDesc breakSparks{};
-					breakSparks.origin = partPos;
-					breakSparks.randomPositionRange = 0.6f;
-					breakSparks.minLifeTime = 0.25f;
-					breakSparks.maxLifeTime = 0.60f;
-					breakSparks.minScale = 0.14f;
-					breakSparks.maxScale = 0.30f;
-					breakSparks.endScale = 0.03f;
-					breakSparks.scaleEasing = 0.7f;
-					breakSparks.minColor = { 1.0f, 0.72f, 0.25f, 0.95f };
-					breakSparks.maxColor = { 1.0f, 0.95f, 0.55f, 1.00f };
-					breakSparks.acceleration = { 0.0f, -14.0f, 0.0f };
-					breakSparks.count = 16u;
-					breakSparks.flags = GPUParticleFlags::kFadeOut | GPUParticleFlags::kAdditive |
-					                    GPUParticleFlags::kBlackbody | GPUParticleFlags::kStretched |
-					                    GPUParticleFlags::kSphereEmit | GPUParticleFlags::kWorldUnitsPerSec;
-					breakSparks.shape = GPUParticleShape::SparkStreak;
-					breakSparks.radialSpeedMin = 8.0f;
-					breakSparks.radialSpeedMax = 24.0f;
-					breakSparks.drag = 0.7f;
-					breakSparks.stretchFactor = 0.06f;
-					breakSparks.minTemperature = 0.85f;
-					breakSparks.maxTemperature = 1.15f;
-					breakSparks.coolingRate = 0.6f;
-					breakSparks.emissiveIntensity = 1.9f;
-					gpu->EnqueueRichEmit(breakSparks);
 				}
 			}
 		}
@@ -397,10 +966,21 @@ void StageScene::UpdateEndSequence(float dt) {
 
 		Vector3 curPos = flightModel_.GetPosition();
 		Vector3 newPos = Add(curPos, Multiply(dt, gameOverVelocity_));
-		const float crashFloorY = flightModel_.GetGroundElevation();
-		if (newPos.y < crashFloorY) {
+		const GroundSurfaceSample crashSurface = flightModel_.QueryGroundAt(newPos.x, newPos.z);
+		const float crashFloorY = crashSurface.heightY + 0.95f;
+		const bool hitCrashGround = (newPos.y <= crashFloorY);
+		if (hitCrashGround) {
 			newPos.y = crashFloorY;
-			gameOverVelocity_.y = 0.0f;
+			if (gameOverVelocity_.y < 0.0f) {
+				gameOverVelocity_.y = 0.0f;
+			}
+			const float slideDecay = std::exp(-2.2f * dt);
+			gameOverVelocity_.x *= slideDecay;
+			gameOverVelocity_.z *= slideDecay;
+			const float tumbleDecay = std::exp(-3.5f * dt);
+			gameOverTumbleRate_.x *= tumbleDecay;
+			gameOverTumbleRate_.y *= tumbleDecay;
+			gameOverTumbleRate_.z *= tumbleDecay;
 		}
 		flightModel_.SetPosition(newPos);
 		flightModel_.SetVelocity(gameOverVelocity_);

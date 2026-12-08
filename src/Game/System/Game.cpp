@@ -21,6 +21,8 @@ void Game::Initialize() {
 	winApp->Initialize(L"Dawn", L"1.0");
 	DirectXCommon::GetInstance()->Initialize(winApp.get());
 	Input::GetInstance()->Initialize(GetModuleHandle(nullptr), winApp->GetHwnd());
+	// アプリ層からWinキー誤爆防止（DISCL_NOWINKEY）を有効にしたい場合は以下を呼ぶ
+	// Input::GetInstance()->SetWinKeyDisabled(true);
 
 	srvManager = std::make_unique<SrvManager>();
 	srvManager->Initialize(DirectXCommon::GetInstance());

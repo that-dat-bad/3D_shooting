@@ -172,13 +172,94 @@ void AircraftVisualModel::ResetAllPartsVisible() {
 	for (auto& [part, node] : partNodes_) {
 		node.isVisible = true;
 	}
+	flapsDetached_ = false;
+	gearDetached_ = false;
+	gearLegsDetached_ = { false, false, false };
+	aileronLeftDetached_ = false;
+	aileronRightDetached_ = false;
 }
 
 void AircraftVisualModel::Clear() {
 	partNodes_.clear();
 	isGearExtendedRestPose_ = false;
+	flapsDetached_ = false;
+	gearDetached_ = false;
+	gearLegsDetached_ = { false, false, false };
+	aileronLeftDetached_ = false;
+	aileronRightDetached_ = false;
 	targetControlState_ = {};
 	currentControlState_ = {};
+}
+
+void AircraftVisualModel::SetAileronDetached(bool isLeft, bool detached) {
+	if (isLeft) {
+		aileronLeftDetached_ = detached;
+	} else {
+		aileronRightDetached_ = detached;
+	}
+}
+
+bool AircraftVisualModel::IsAileronDetached(bool isLeft) const {
+	return isLeft ? aileronLeftDetached_ : aileronRightDetached_;
+}
+
+std::unordered_set<std::string> AircraftVisualModel::GetDetachedBoneNames() const {
+	std::unordered_set<std::string> bones;
+	if (flapsDetached_) {
+		bones.insert("Bone_Flap_L");
+		bones.insert("Bone_Flap_R");
+	}
+	if (gearLegsDetached_[0] || gearDetached_) {
+		bones.insert("Bone_NoseGear_Strut");
+		bones.insert("Bone_NoseGear_Oleo");
+		bones.insert("Bone_NoseGear_Wheel");
+	}
+	if (gearLegsDetached_[1] || gearDetached_) {
+		bones.insert("Bone_MainGear_L_Strut");
+		bones.insert("Bone_MainGear_L_Oleo");
+		bones.insert("Bone_MainGear_L_WheelFork");
+		bones.insert("Bone_MainGear_L_Wheel");
+		bones.insert("Bone_MainGear_L_Door_Outer");
+	}
+	if (gearLegsDetached_[2] || gearDetached_) {
+		bones.insert("Bone_MainGear_R_Strut");
+		bones.insert("Bone_MainGear_R_Oleo");
+		bones.insert("Bone_MainGear_R_WheelFork");
+		bones.insert("Bone_MainGear_R_Wheel");
+		bones.insert("Bone_MainGear_R_Door_Outer");
+	}
+	if (aileronLeftDetached_) {
+		bones.insert("Bone_Aileron_L");
+	}
+	if (aileronRightDetached_) {
+		bones.insert("Bone_Aileron_R");
+	}
+	return bones;
+}
+
+Model* AircraftVisualModel::GetPrimaryModel() const {
+	for (const auto& [part, node] : partNodes_) {
+		if (node.object && node.object->GetModel()) {
+			return node.object->GetModel();
+		}
+	}
+	return nullptr;
+}
+
+Model* AircraftVisualModel::GetPartModel(DamagePart part) const {
+	auto it = partNodes_.find(part);
+	if (it != partNodes_.end() && it->second.object) {
+		return it->second.object->GetModel();
+	}
+	return nullptr;
+}
+
+std::vector<std::string> AircraftVisualModel::GetPartNodeNames(DamagePart part) const {
+	auto it = partNodes_.find(part);
+	if (it != partNodes_.end() && it->second.object) {
+		return it->second.object->GetTargetNodeNames();
+	}
+	return {};
 }
 
 bool AircraftVisualModel::HasPart(DamagePart part) const {
@@ -208,6 +289,20 @@ void AircraftVisualModel::Update(const Matrix4x4& parentWorldMatrix, float delta
 	currentControlState_.canopy = std::clamp(targetControlState_.canopy, 0.0f, 1.0f);
 	currentControlState_.throttle = std::clamp(targetControlState_.throttle, 0.0f, 2.0f);
 	currentControlState_.wheelSpinRad = targetControlState_.wheelSpinRad;
+	for (int i = 0; i < 3; ++i) {
+		currentControlState_.wheelSpinRadLegs[i] = targetControlState_.wheelSpinRadLegs[i];
+		const float targetComp = std::clamp(targetControlState_.oleoCompression[i], 0.0f, 0.28f);
+		if (deltaTime > 0.0f) {
+			currentControlState_.oleoCompression[i] += (targetComp - currentControlState_.oleoCompression[i]) * (1.0f - std::exp(-24.0f * deltaTime));
+		} else {
+			currentControlState_.oleoCompression[i] = targetComp;
+		}
+	}
+	if (deltaTime > 0.0f) {
+		currentControlState_.noseSteerRad += (targetControlState_.noseSteerRad - currentControlState_.noseSteerRad) * (1.0f - std::exp(-18.0f * deltaTime));
+	} else {
+		currentControlState_.noseSteerRad = targetControlState_.noseSteerRad;
+	}
 	currentControlState_.mach = (std::max)(0.0f, targetControlState_.mach);
 
 	// プロペラ回転角の更新
@@ -240,77 +335,148 @@ void AircraftVisualModel::Update(const Matrix4x4& parentWorldMatrix, float delta
 	}
 }
 
-void AircraftVisualModel::Draw() {
-	Model* primaryModel = nullptr;
-	for (const auto& [part, node] : partNodes_) {
-		if (node.object && node.object->GetModel()) {
-			primaryModel = node.object->GetModel();
-			break;
-		}
+void AircraftVisualModel::ApplyBoneOverrides(Model* primaryModel, const ControlSurfaceState& state, bool applyDetachedHiding) const {
+	if (!primaryModel || !primaryModel->HasBones()) {
+		return;
 	}
 
+	primaryModel->ClearBoneOverrides();
+
+	// 1. フラップ・エルロン・スタビレーター・ラダー・エアブレーキ
+	primaryModel->SetBoneLocalRotation("Bone_Flap_L", MakeBoneRotY(42.0f * kDegToRad * state.flap));
+	primaryModel->SetBoneLocalRotation("Bone_Flap_R", MakeBoneRotY(42.0f * kDegToRad * state.flap));
+
+	primaryModel->SetBoneLocalRotation("Bone_Aileron_L", MakeBoneRotY(22.0f * kDegToRad * state.roll));
+	primaryModel->SetBoneLocalRotation("Bone_Aileron_R", MakeBoneRotY(-22.0f * kDegToRad * state.roll));
+
+	primaryModel->SetBoneLocalRotation("Bone_Elevator_L", MakeBoneRotY(20.0f * kDegToRad * state.pitch));
+	primaryModel->SetBoneLocalRotation("Bone_Elevator_R", MakeBoneRotY(20.0f * kDegToRad * state.pitch));
+
+	primaryModel->SetBoneLocalRotation("Bone_Rudder", MakeBoneRotY(24.0f * kDegToRad * state.yaw));
+
+	const float brakeAng = 38.0f * kDegToRad * state.airBrake;
+	primaryModel->SetBoneLocalRotation("Bone_Airbrake_FL", MakeBoneRotY(brakeAng));
+	primaryModel->SetBoneLocalRotation("Bone_Airbrake_FR", MakeBoneRotY(brakeAng));
+	primaryModel->SetBoneLocalRotation("Bone_Airbrake_Rear", MakeBoneRotY(brakeAng));
+
+	// 2. キャノピー開閉・ショックコーン（マッハ連動）・可変排気ノズルペタル
+	primaryModel->SetBoneLocalRotation("Bone_Canopy", MakeBoneRotY(72.0f * kDegToRad * state.canopy));
+
+	const float coneT = std::clamp((state.mach - 0.8f) / 0.8f, 0.0f, 1.0f);
+	primaryModel->SetBoneLocalTransform("Bone_ShockCone", { 0.0f, 0.18f * coneT, 0.0f }, { 0.0f, 0.0f, 0.0f, 1.0f });
+
+	const float thT = std::clamp(state.throttle * 0.5f, 0.0f, 1.0f);
+	const float nozzleAng = (6.0f + (-14.0f - 6.0f) * thT) * kDegToRad;
+	for (int k = 0; k < 8; ++k) {
+		primaryModel->SetBoneLocalRotation("Bone_Nozzle_Petal_" + std::to_string(k), MakeBoneRotY(nozzleAng));
+	}
+
+	// 3. ランディングギア（展開アニメーション＋接地オレオ縮み・前輪操舵）
+	const float g = state.gear;
+	const float doorT = SmoothStep01(g / 0.35f);
+	const float legT = SmoothStep01((g - 0.20f) / 0.80f);
+	const float oleoBlend = isGearExtendedRestPose_ ? 1.0f : SmoothStep01((g - 0.78f) / 0.22f);
+
+	if (!isGearExtendedRestPose_) {
+		primaryModel->SetBoneLocalRotation("Bone_NoseGear_Strut", MakeBoneRotY(-94.0f * kDegToRad * legT));
+		primaryModel->SetBoneLocalRotation("Bone_NoseGear_Door_L", MakeBoneRotY(88.0f * kDegToRad * doorT));
+		primaryModel->SetBoneLocalRotation("Bone_NoseGear_Door_R", MakeBoneRotY(88.0f * kDegToRad * doorT));
+
+		primaryModel->SetBoneLocalRotation("Bone_MainGear_L_Strut", MakeBoneRotY(88.0f * kDegToRad * legT));
+		primaryModel->SetBoneLocalRotation("Bone_MainGear_L_WheelFork", MakeBoneRotY(-88.0f * kDegToRad * legT));
+		primaryModel->SetBoneLocalRotation("Bone_MainGear_L_Door_Inner", MakeBoneRotY(-88.0f * kDegToRad * doorT));
+		primaryModel->SetBoneLocalRotation("Bone_MainGear_L_Door_Outer", MakeBoneRotY(89.0f * kDegToRad * doorT));
+
+		primaryModel->SetBoneLocalRotation("Bone_MainGear_R_Strut", MakeBoneRotY(88.0f * kDegToRad * legT));
+		primaryModel->SetBoneLocalRotation("Bone_MainGear_R_WheelFork", MakeBoneRotY(-88.0f * kDegToRad * legT));
+		primaryModel->SetBoneLocalRotation("Bone_MainGear_R_Door_Inner", MakeBoneRotY(-88.0f * kDegToRad * doorT));
+		primaryModel->SetBoneLocalRotation("Bone_MainGear_R_Door_Outer", MakeBoneRotY(89.0f * kDegToRad * doorT));
+	}
+
+	const float baseNoseOleoY = isGearExtendedRestPose_ ? 0.0f : (0.42f * legT);
+	const float baseMainOleoY = isGearExtendedRestPose_ ? 0.0f : (0.40f * legT);
+	const float noseComp = std::clamp(state.oleoCompression[0], 0.0f, 0.28f) * oleoBlend;
+	const float mainLComp = std::clamp(state.oleoCompression[1], 0.0f, 0.28f) * oleoBlend;
+	const float mainRComp = std::clamp(state.oleoCompression[2], 0.0f, 0.28f) * oleoBlend;
+
+	primaryModel->SetBoneLocalTransform(
+		"Bone_NoseGear_Oleo",
+		{ 0.0f, baseNoseOleoY - noseComp, 0.0f },
+		MakeBoneRotY(state.noseSteerRad * oleoBlend));
+	primaryModel->SetBoneLocalTransform(
+		"Bone_MainGear_L_Oleo",
+		{ 0.0f, baseMainOleoY - mainLComp, 0.0f },
+		{ 0.0f, 0.0f, 0.0f, 1.0f });
+	primaryModel->SetBoneLocalTransform(
+		"Bone_MainGear_R_Oleo",
+		{ 0.0f, baseMainOleoY - mainRComp, 0.0f },
+		{ 0.0f, 0.0f, 0.0f, 1.0f });
+
+	// 4. 各脚独立・正方向車輪回転 (-Y軸回転で前進方向転がり)
+	const bool usePerLegSpin =
+		(std::fabs(state.wheelSpinRadLegs[0]) > 1e-5f) ||
+		(std::fabs(state.wheelSpinRadLegs[1]) > 1e-5f) ||
+		(std::fabs(state.wheelSpinRadLegs[2]) > 1e-5f);
+	const float noseSpin = usePerLegSpin ? state.wheelSpinRadLegs[0] : state.wheelSpinRad;
+	const float mainLSpin = usePerLegSpin ? state.wheelSpinRadLegs[1] : state.wheelSpinRad;
+	const float mainRSpin = usePerLegSpin ? state.wheelSpinRadLegs[2] : state.wheelSpinRad;
+	primaryModel->SetBoneLocalRotation("Bone_NoseGear_Wheel", MakeBoneRotY(-noseSpin));
+	primaryModel->SetBoneLocalRotation("Bone_MainGear_L_Wheel", MakeBoneRotY(-mainLSpin));
+	primaryModel->SetBoneLocalRotation("Bone_MainGear_R_Wheel", MakeBoneRotY(-mainRSpin));
+
+	// 5. 脱落・破損した部位の非表示化（ゼロスケール）
+	if (applyDetachedHiding) {
+		auto hideBone = [&](const char* name) {
+			primaryModel->SetBoneLocalTransform(name, { 0.0f, 0.0f, 0.0f }, { 0.0f, 0.0f, 0.0f, 1.0f }, { 0.0f, 0.0f, 0.0f });
+		};
+		if (flapsDetached_) {
+			hideBone("Bone_Flap_L");
+			hideBone("Bone_Flap_R");
+		}
+		constexpr float kTornDoorT = 0.30f;
+		if (gearLegsDetached_[0] || gearDetached_) {
+			hideBone("Bone_NoseGear_Strut");
+			hideBone("Bone_NoseGear_Oleo");
+			hideBone("Bone_NoseGear_Wheel");
+			if (!isGearExtendedRestPose_) {
+				primaryModel->SetBoneLocalRotation("Bone_NoseGear_Door_L", MakeBoneRotY(88.0f * kDegToRad * kTornDoorT));
+				primaryModel->SetBoneLocalRotation("Bone_NoseGear_Door_R", MakeBoneRotY(88.0f * kDegToRad * kTornDoorT));
+			}
+		}
+		if (gearLegsDetached_[1] || gearDetached_) {
+			hideBone("Bone_MainGear_L_Strut");
+			hideBone("Bone_MainGear_L_Oleo");
+			hideBone("Bone_MainGear_L_WheelFork");
+			hideBone("Bone_MainGear_L_Wheel");
+			hideBone("Bone_MainGear_L_Door_Outer");
+			if (!isGearExtendedRestPose_) {
+				primaryModel->SetBoneLocalRotation("Bone_MainGear_L_Door_Inner", MakeBoneRotY(-88.0f * kDegToRad * kTornDoorT));
+			}
+		}
+		if (gearLegsDetached_[2] || gearDetached_) {
+			hideBone("Bone_MainGear_R_Strut");
+			hideBone("Bone_MainGear_R_Oleo");
+			hideBone("Bone_MainGear_R_WheelFork");
+			hideBone("Bone_MainGear_R_Wheel");
+			hideBone("Bone_MainGear_R_Door_Outer");
+			if (!isGearExtendedRestPose_) {
+				primaryModel->SetBoneLocalRotation("Bone_MainGear_R_Door_Inner", MakeBoneRotY(-88.0f * kDegToRad * kTornDoorT));
+			}
+		}
+		if (aileronLeftDetached_) {
+			hideBone("Bone_Aileron_L");
+		}
+		if (aileronRightDetached_) {
+			hideBone("Bone_Aileron_R");
+		}
+	}
+}
+
+void AircraftVisualModel::Draw() {
+	Model* primaryModel = GetPrimaryModel();
+
 	if (primaryModel && primaryModel->HasBones()) {
-		primaryModel->ClearBoneOverrides();
-
-		// 1. フラップ・エルロン・スタビレーター・ラダー・エアブレーキ
-		primaryModel->SetBoneLocalRotation("Bone_Flap_L", MakeBoneRotY(42.0f * kDegToRad * currentControlState_.flap));
-		primaryModel->SetBoneLocalRotation("Bone_Flap_R", MakeBoneRotY(42.0f * kDegToRad * currentControlState_.flap));
-
-		primaryModel->SetBoneLocalRotation("Bone_Aileron_L", MakeBoneRotY(22.0f * kDegToRad * currentControlState_.roll));
-		primaryModel->SetBoneLocalRotation("Bone_Aileron_R", MakeBoneRotY(-22.0f * kDegToRad * currentControlState_.roll));
-
-		primaryModel->SetBoneLocalRotation("Bone_Elevator_L", MakeBoneRotY(20.0f * kDegToRad * currentControlState_.pitch));
-		primaryModel->SetBoneLocalRotation("Bone_Elevator_R", MakeBoneRotY(20.0f * kDegToRad * currentControlState_.pitch));
-
-		primaryModel->SetBoneLocalRotation("Bone_Rudder", MakeBoneRotY(24.0f * kDegToRad * currentControlState_.yaw));
-
-		const float brakeAng = 38.0f * kDegToRad * currentControlState_.airBrake;
-		primaryModel->SetBoneLocalRotation("Bone_Airbrake_FL", MakeBoneRotY(brakeAng));
-		primaryModel->SetBoneLocalRotation("Bone_Airbrake_FR", MakeBoneRotY(brakeAng));
-		primaryModel->SetBoneLocalRotation("Bone_Airbrake_Rear", MakeBoneRotY(brakeAng));
-
-		// 2. キャノピー開閉・ショックコーン（マッハ連動）・可変排気ノズルペタル
-		primaryModel->SetBoneLocalRotation("Bone_Canopy", MakeBoneRotY(72.0f * kDegToRad * currentControlState_.canopy));
-
-		const float coneT = std::clamp((currentControlState_.mach - 0.8f) / 0.8f, 0.0f, 1.0f);
-		primaryModel->SetBoneLocalTransform("Bone_ShockCone", { 0.0f, 0.18f * coneT, 0.0f }, { 0.0f, 0.0f, 0.0f, 1.0f });
-
-		const float thT = std::clamp(currentControlState_.throttle * 0.5f, 0.0f, 1.0f);
-		const float nozzleAng = (6.0f + (-14.0f - 6.0f) * thT) * kDegToRad;
-		for (int k = 0; k < 8; ++k) {
-			primaryModel->SetBoneLocalRotation("Bone_Nozzle_Petal_" + std::to_string(k), MakeBoneRotY(nozzleAng));
-		}
-
-		// 3. ランディングギア（格納休止姿勢のモデルのみ展開アニメーションを適用）
-		if (!isGearExtendedRestPose_) {
-			const float g = currentControlState_.gear;
-			const float doorT = SmoothStep01(g / 0.35f);
-			const float legT = SmoothStep01((g - 0.20f) / 0.80f);
-
-			primaryModel->SetBoneLocalRotation("Bone_NoseGear_Strut", MakeBoneRotY(-94.0f * kDegToRad * legT));
-			primaryModel->SetBoneLocalTransform("Bone_NoseGear_Oleo", { 0.0f, 0.42f * legT, 0.0f }, { 0.0f, 0.0f, 0.0f, 1.0f });
-			primaryModel->SetBoneLocalRotation("Bone_NoseGear_Door_L", MakeBoneRotY(88.0f * kDegToRad * doorT));
-			primaryModel->SetBoneLocalRotation("Bone_NoseGear_Door_R", MakeBoneRotY(88.0f * kDegToRad * doorT));
-
-			primaryModel->SetBoneLocalRotation("Bone_MainGear_L_Strut", MakeBoneRotY(88.0f * kDegToRad * legT));
-			primaryModel->SetBoneLocalTransform("Bone_MainGear_L_Oleo", { 0.0f, 0.40f * legT, 0.0f }, { 0.0f, 0.0f, 0.0f, 1.0f });
-			primaryModel->SetBoneLocalRotation("Bone_MainGear_L_WheelFork", MakeBoneRotY(-88.0f * kDegToRad * legT));
-			primaryModel->SetBoneLocalRotation("Bone_MainGear_L_Door_Inner", MakeBoneRotY(-88.0f * kDegToRad * doorT));
-			primaryModel->SetBoneLocalRotation("Bone_MainGear_L_Door_Outer", MakeBoneRotY(89.0f * kDegToRad * doorT));
-
-			primaryModel->SetBoneLocalRotation("Bone_MainGear_R_Strut", MakeBoneRotY(88.0f * kDegToRad * legT));
-			primaryModel->SetBoneLocalTransform("Bone_MainGear_R_Oleo", { 0.0f, 0.40f * legT, 0.0f }, { 0.0f, 0.0f, 0.0f, 1.0f });
-			primaryModel->SetBoneLocalRotation("Bone_MainGear_R_WheelFork", MakeBoneRotY(-88.0f * kDegToRad * legT));
-			primaryModel->SetBoneLocalRotation("Bone_MainGear_R_Door_Inner", MakeBoneRotY(-88.0f * kDegToRad * doorT));
-			primaryModel->SetBoneLocalRotation("Bone_MainGear_R_Door_Outer", MakeBoneRotY(89.0f * kDegToRad * doorT));
-		}
-
-		// 4. 車輪回転
-		const Quaternion wheelRot = MakeBoneRotY(currentControlState_.wheelSpinRad);
-		primaryModel->SetBoneLocalRotation("Bone_NoseGear_Wheel", wheelRot);
-		primaryModel->SetBoneLocalRotation("Bone_MainGear_L_Wheel", wheelRot);
-		primaryModel->SetBoneLocalRotation("Bone_MainGear_R_Wheel", wheelRot);
-
+		ApplyBoneOverrides(primaryModel, currentControlState_, true);
 		primaryModel->UpdateBoneMatrices();
 	}
 

@@ -44,7 +44,7 @@ void Player::Initialize(FlightModel* flightModel, const GunPodData& gunpodData, 
 	manualYawSmoothed_ = 0.0f;
 }
 
-void Player::ResetForSortie(float initialThrottle, const Vector3& initialForward) {
+void Player::ResetForSortie(float initialThrottle, const Vector3& initialForward, bool startOnGround) {
 	throttle_ = initialThrottle;
 	wepDetentTimer_ = 0.0f;
 	controlMode_ = ControlMode::Manual;
@@ -60,7 +60,11 @@ void Player::ResetForSortie(float initialThrottle, const Vector3& initialForward
 		flightModel_->SetThrottleInput(throttle_);
 		flightModel_->SetFlapMode(FlapMode::Raised);
 		flightModel_->SetAirBrakeInput(false);
-		flightModel_->SetGearDesired(false);
+		if (startOnGround) {
+			flightModel_->ForceGearExtended();
+		} else {
+			flightModel_->SetGearDesired(false);
+		}
 		flightModel_->SetWheelBrakeInput(false);
 		flightModel_->SetAoALimiterEnabled(true);
 	}
@@ -131,7 +135,8 @@ Player::Command Player::CollectInput() const {
 	cmd.cycleFlaps = input->TriggerKey(DIK_F);
 	cmd.toggleAirBrake = input->TriggerKey(DIK_H);
 	cmd.toggleGear = input->TriggerKey(DIK_G);
-	cmd.wheelBrake = input->PushKey(DIK_S);
+	cmd.toggleDragChute = input->TriggerKey(DIK_K);
+	cmd.wheelBrake = input->PushKey(DIK_B);
 
 	cmd.fireGun = input->PushMouse(0);
 	cmd.fireMissile = input->TriggerMouse(0);
@@ -212,6 +217,9 @@ Player::FrameEvents Player::UpdateControls(
 		}
 		if (cmd.toggleGear) {
 			flightModel_->ToggleGear();
+		}
+		if (cmd.toggleDragChute) {
+			flightModel_->ToggleDragChute();
 		}
 		if (cmd.toggleAoALimiter) {
 			flightModel_->ToggleAoALimiter();
@@ -321,6 +329,11 @@ Player::FrameEvents Player::UpdateControls(
 			controlState.controlEfficiency = flightModel_->GetCurrentControlEfficiency();
 			controlState.aoaLimiterEnabled = flightModel_->IsAoALimiterEnabled();
 			controlState.maxAllowedAoA = (std::max)(0.12f, flightModel_->GetAirframe().GetCriticalAoA() * 0.92f);
+			controlState.isOnGround = flightModel_->IsOnGround() || flightModel_->IsBellyOnGround();
+			controlState.isBellyOnGround = flightModel_->IsBellyOnGround();
+			controlState.isGearExtended = flightModel_->IsGearDesired();
+			controlState.agl = flightModel_->GetCurrentGroundAgl();
+			controlState.weightOnWheelsRatio = flightModel_->GetWeightOnWheelsRatio();
 
 			mouseAimController_.CalculateSteeringInput(
 				flightModel_->GetOrientation(),
@@ -354,7 +367,8 @@ Player::FrameEvents Player::UpdateControls(
 			flightInstructor_.ApplyCorrection(
 				manualPitchSmoothed_, manualRollSmoothed_, manualYawSmoothed_,
 				flightModel_->GetOrientation(),
-				finalPitch, finalRoll, finalYaw
+				finalPitch, finalRoll, finalYaw,
+				flightModel_->IsOnGround() || flightModel_->IsBellyOnGround()
 			);
 		}
 	} else {
@@ -367,15 +381,16 @@ Player::FrameEvents Player::UpdateControls(
 		flightInstructor_.ApplyCorrection(
 			0.0f, 0.0f, 0.0f,
 			flightModel_->GetOrientation(),
-			finalPitch, finalRoll, finalYaw
+			finalPitch, finalRoll, finalYaw,
+			flightModel_->IsOnGround() || flightModel_->IsBellyOnGround()
 		);
 	}
 
 	flightModel_->SetControlInput(finalPitch, finalRoll, finalYaw);
 
-	// --- ホイールブレーキ ---
+	// --- ホイールブレーキ (B専用 / Sアイドル補助; Hエアブレーキとは非連動) ---
 	const bool brakeActive = perms.allowThrottle && flightModel_->IsOnGround() &&
-		((cmd.wheelBrake && throttle_ <= 0.05f) || flightModel_->IsAirBrakeDesired());
+		(cmd.wheelBrake || (cmd.throttleDown && throttle_ <= 0.05f));
 	flightModel_->SetWheelBrakeInput(brakeActive);
 
 	return events;

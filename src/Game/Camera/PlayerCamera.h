@@ -2,6 +2,7 @@
 #include <memory>
 #include <cmath>
 #include <algorithm>
+#include <functional>
 #include "../FlightModel/FlightModel.h"
 #include "../FlightModel/MouseAimController.h"
 
@@ -17,7 +18,11 @@ public:
     // 位置と注視点の同期
     void SnapTo(const MyMath::Vector3& pos, const MyMath::Vector3& lookTarget);
 
+    using GroundHeightQuery = std::function<float(float, float)>;
+    void SetGroundHeightQuery(GroundHeightQuery query) { groundHeightQuery_ = std::move(query); }
+
     bool& GetFreeViewActive() { return freeViewActive_; }
+    bool IsZoomed() const { return isZoomed_; }
     float* GetCameraDistancePtr() { return &cameraDistance_; }
     float* GetCameraHeightPtr() { return &cameraHeight_; }
     float* GetCameraPosLagPtr() { return &cameraPosLag_; }
@@ -60,4 +65,6 @@ private:
 
     MyMath::Vector3 LookAtRotation(const MyMath::Vector3& from, const MyMath::Vector3& to) const;
     static MyMath::Vector3 BasisToEuler(const MyMath::Vector3& right, const MyMath::Vector3& up, const MyMath::Vector3& forward);
+    GroundHeightQuery groundHeightQuery_;
+    void ClampAboveGround();
 };

@@ -340,6 +340,20 @@ void AircraftEditorScene::DrawAirframeTab() {
 		ImGui::SliderFloat("Airbrake Drag Bonus", &af.airBrakeDragBonus, 0.0f, 1.0f, "%.3f");
 		ImGui::SliderFloat("Airbrake Deploy Speed (1/s)", &af.airBrakeDeploySpeed, 0.5f, 10.0f);
 	}
+
+	if (ImGui::CollapsingHeader("Landing Gear & Drag Chute", ImGuiTreeNodeFlags_DefaultOpen)) {
+		ImGui::DragFloat("Gear Height (m)", &af.gearHeight, 0.02f, 0.5f, 5.0f, "%.2f m");
+		ImGui::DragFloat("Gear Max Travel (m)", &af.gearMaxTravel, 0.01f, 0.05f, 1.0f, "%.2f m");
+		ImGui::DragFloat("Gear Max Speed (m/s)", &af.gearMaxSpeed, 1.0f, 50.0f, 300.0f, "%.0f m/s");
+		ImGui::SliderFloat("Gear Deploy Speed (1/s)", &af.gearDeploySpeed, 0.1f, 3.0f);
+		ImGui::Checkbox("Has Drag Chute", &af.hasDragChute);
+		if (af.hasDragChute) {
+			ImGui::DragFloat("Chute Area (m^2)", &af.dragChuteArea, 0.5f, 2.0f, 60.0f, "%.1f m^2");
+			ImGui::SliderFloat("Chute Cd", &af.dragChuteCd, 0.2f, 3.0f);
+			ImGui::DragFloat("Chute Max Speed (m/s)", &af.dragChuteMaxSpeed, 1.0f, 30.0f, 200.0f, "%.0f m/s");
+			ImGui::DragFloat("Chute Auto Cut Speed (m/s)", &af.dragChuteAutoCutSpeed, 0.5f, 0.0f, 50.0f, "%.1f m/s");
+		}
+	}
 }
 
 void AircraftEditorScene::DrawEngineAndAfterburnerTab() {

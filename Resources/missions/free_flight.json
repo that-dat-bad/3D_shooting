@@ -1,14 +1,62 @@
 {
     "name": "Free Flight",
-    "description": "Unrestricted flight operations over Sector 07. Enjoy aerobatics and scenic cruising without combat threats or time limits.",
+    "aliasName": "FREE FLIGHT",
+    "subTitle": "フリーフライト・アクション検証",
+    "difficulty": "FREE",
+    "areaName": "PROVING GROUND // FREE FLIGHT",
+    "description": "地上駐機・ギア展開状態から開始し、離着陸・空力デバイス・機関砲・IRミサイル・チャフ/フレア・カメラ/暗視ゴーグルを自由に検証できるフリーフライト。",
     "playerHP": 100.0,
     "playerPosition": {
         "x": 0.0,
-        "y": 150.0,
+        "y": 0.0,
         "z": 0.0
     },
+    "playerYawDeg": 0.0,
+    "playerStartOnGround": true,
     "timeLimit": 0.0,
-    "enemies": [],
+    "minAmmoReserve": 250,
+    "autoReplenishMissiles": true,
+    "autoReplenishCountermeasures": true,
+    "showControlGuide": true,
+    "disableGenericRadio": true,
+    "enemies": [
+        {
+            "position": {
+                "x": 0.0,
+                "y": 170.0,
+                "z": 1250.0
+            },
+            "modelPath": "Resources/models/barrage_balloon.gltf",
+            "health": 40.0,
+            "aiType": "BarrageBalloon",
+            "waypointPathName": "",
+            "respawnDelaySec": 10.0
+        },
+        {
+            "position": {
+                "x": -240.0,
+                "y": 220.0,
+                "z": 1650.0
+            },
+            "modelPath": "Resources/models/barrage_balloon.gltf",
+            "health": 40.0,
+            "aiType": "BarrageBalloon",
+            "waypointPathName": "",
+            "respawnDelaySec": 10.0
+        },
+        {
+            "position": {
+                "x": 240.0,
+                "y": 200.0,
+                "z": 1650.0
+            },
+            "modelPath": "Resources/models/barrage_balloon.gltf",
+            "health": 40.0,
+            "aiType": "BarrageBalloon",
+            "waypointPathName": "",
+            "respawnDelaySec": 10.0
+        }
+    ],
     "groundEnemies": [],
     "objectives": [],
     "triggers": [],

@@ -29,14 +29,15 @@ public:
 	void ApplyCorrection(
 		float rawPitch, float rawRoll, float rawYaw,
 		const MyMath::Quaternion& orientation,
-		float& outPitch, float& outRoll, float& outYaw
+		float& outPitch, float& outRoll, float& outYaw,
+		bool isOnGround = false
 	) const;
 
 private:
 	bool  enabled_ = true;
 	float correctionStrength_ = 0.5f; // 補正の強さ
 
-	// クォータニオンからUp方向を取得するヘルパー
+	MyMath::Vector3 GetRightFromOrientation(const MyMath::Quaternion& q) const;
 	MyMath::Vector3 GetUpFromOrientation(const MyMath::Quaternion& q) const;
 	MyMath::Vector3 GetForwardFromOrientation(const MyMath::Quaternion& q) const;
 };

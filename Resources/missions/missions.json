@@ -7,7 +7,7 @@
             "title": "AIRSPACE DEFENSE",
             "aliasName": "OP: IRON SHIELD",
             "subTitle": "沿岸防空スクランブル要撃作戦",
-            "isLocked": false
+            "isLocked": true
         },
         {
             "id": "[02]",
@@ -15,7 +15,7 @@
             "title": "CLEAR DEMO -自動クリア演出-",
             "aliasName": "DEMO 01",
             "subTitle": "クリア画面自動実演デモ",
-            "isLocked": false
+            "isLocked": true
         }
     ]
 }
