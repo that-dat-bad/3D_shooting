@@ -588,7 +588,7 @@ void StageScene::ResetGameplayState() {
 	frameActionTelemetry_ = {};
 	controlGuideMode_ = StageHUDControlGuideMode::Full;
 
-	endSequence_ = StageEndSequence::None;
+	ChangeEndSequenceState(std::make_unique<StageEndNoneState>());
 	endSeqTimer_ = 0.0f;
 
 	GameResult::GetInstance().flightTrajectory.clear();
@@ -728,7 +728,7 @@ void StageScene::Update() {
 	}
 
 	// 飛行・エンジン・シーカー・地上音・警告オーディオ更新
-	if (!isGameOver_ && !isMissionCleared_ && endSequence_ == StageEndSequence::None) {
+	if (!isGameOver_ && !isMissionCleared_ && GetEndSequence() == StageEndSequence::None) {
 		const bool engineAlive =
 			!flightModel_.GetAirframe().GetDamageModel().IsPartDestroyed(DamagePart::Engine1) &&
 			flightModel_.GetAirframe().GetCurrentInternalFuel() > 0.0f;
@@ -1021,7 +1021,7 @@ void StageScene::DrawUI() {
 	// 2. 戦闘HUD描画
 	float hudThreshold = combatBootSequence_.IsQuickMode() ? sortieIntroDuration_ : 4.00f;
 	if (sortieIntroTimer_ >= hudThreshold) {
-		if (endSequence_ == StageEndSequence::None && !isMissionCleared_ && !isMissionFailed_ && !isGameOver_) {
+		if (GetEndSequence() == StageEndSequence::None && !isMissionCleared_ && !isMissionFailed_ && !isGameOver_) {
 			hud_.Draw();
 			infoUI_.Draw();
 			const float screenW = static_cast<float>(WinApp::kClientWidth);
@@ -1121,7 +1121,7 @@ bool StageScene::IsGameplayActive() const {
 	        !isGameOver_ &&
 	        !isMissionFailed_ &&
 	        !isMissionCleared_ &&
-	        endSequence_ == StageEndSequence::None &&
+	        GetEndSequence() == StageEndSequence::None &&
 	        sceneID == SCENE::STAGE);
 }
 

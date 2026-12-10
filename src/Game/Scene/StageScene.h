@@ -1,5 +1,6 @@
 #pragma once
 #include "IScene.h"
+#include "StageEndSequenceState.h"
 #include <memory>
 #include "../../engine/base/Math/Vector2.h"
 #include "StageHUD.h"
@@ -157,24 +158,34 @@ private:
 	PlayerCollisionBody playerBody_;
 
 	// ============================
-	// ゲームオーバー / クリア演出シーケンス
+	// ゲームオーバー / クリア演出シーケンス (State Pattern)
 	// ============================
-	enum class StageEndSequence {
-		None,
-		// ゲームオーバー演出
-		GameOver_Critical,      // HUD赤反転、警告点滅
-		GameOver_SignalLost,    // シグナルロスト演出
-		GameOver_CrtShutdown,   // CRT電源切断演出
-		// 時間切れ離脱演出
-		TimeOver_Abort,         // 離脱指示
-		TimeOver_Withdraw,      // 急上昇加速離脱
-		// ステージクリア演出
-		Clear_HudShutdown,      // HUD順次消去
-		Clear_AutopilotReturn,  // オートパイロット離脱
-		Clear_TacticalMapZoom   // 戦術マップ演出
-	};
-	StageEndSequence endSequence_ = StageEndSequence::None;
+	using StageEndSequence = ::StageEndSequence;
+
+	friend class StageEndNoneState;
+	friend class StageGameOverBaseState;
+	friend class StageGameOverCriticalState;
+	friend class StageGameOverSignalLostState;
+	friend class StageGameOverCrtShutdownState;
+	friend class StageTimeOverAbortState;
+	friend class StageTimeOverWithdrawState;
+	friend class StageClearHudShutdownState;
+	friend class StageClearAutopilotReturnState;
+	friend class StageClearTacticalMapZoomState;
+
+	std::unique_ptr<IStageEndSequenceState> endSequenceState_;
+	std::unique_ptr<IStageEndSequenceState> pendingEndSequenceState_;
+	bool isUpdatingEndSequence_ = false;
 	float endSeqTimer_ = 0.0f;
+
+	void ChangeEndSequenceState(std::unique_ptr<IStageEndSequenceState> nextState);
+	void ApplyEndSequenceStateChange(std::unique_ptr<IStageEndSequenceState> nextState);
+	StageEndSequence GetEndSequence() const {
+		return endSequenceState_ ? endSequenceState_->GetSequenceId() : StageEndSequence::None;
+	}
+	void DrawEndSeqSolidRect(const Vector2& pos, const Vector2& size, const MyMath::Vector4& color, BlendMode blend = BlendMode::kNormal);
+	void DrawEndSeqHollowBorder(const Vector2& pos, const Vector2& size, const MyMath::Vector4& color, float thickness);
+	void DrawTimeOverBanner();
 
 	// クリア・離脱演出用パラメータ
 	MyMath::Quaternion clearStartOrientation_{ 0.0f, 0.0f, 0.0f, 1.0f };

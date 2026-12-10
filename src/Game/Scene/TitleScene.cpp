@@ -251,7 +251,7 @@ void TitleScene::Update() {
 	animTimer_ += dt;
 	stateTimer_ += dt;
 
-	if (state_ != TitleState::SortieSequence) {
+	if (!currentState_ || currentState_->ShouldPlayTitleBgm()) {
 		GameSound::GetInstance()->StartTitleBgm();
 	}
 
@@ -277,45 +277,23 @@ void TitleScene::Update() {
 		if (transitionTimer_ < 0.0f) { transitionTimer_ = 0.0f; }
 	}
 
-	if (state_ == TitleState::DroneView) {
-		cutTimer_ += dt;
-		// 一定時間ごとに次のロケーションへカット切替
-		if (!lockLocation_ && cutTimer_ > kCutDuration) {
-			ChangeLocation((currentLocationIndex_ + 1) % static_cast<int>(locations_.size()));
-		}
-	}
-
 	LocationData& loc = CurrentLocation();
 
-	if (state_ == TitleState::DroneView || state_ == TitleState::WindowClose || state_ == TitleState::ConsoleBoot) {
-		UpdateLocationCamera(loc, dt, false);
-	} else if (state_ == TitleState::Menu) {
-		UpdateLocationCamera(loc, dt, true);
+	if (currentState_) {
+		currentState_->UpdatePre3D(*this, dt);
 	}
 
 	// 現在ロケーションの機体・残骸・背景・パーティクルを更新
 	UpdateLocations3D(dt);
 
-	// 各ステートごとの更新ロジック
-	switch (state_) {
-	case TitleState::DroneView:
-		UpdateDroneViewState(dt);
-		break;
-	case TitleState::WindowClose:
-		UpdateWindowCloseState(dt);
-		break;
-	case TitleState::ConsoleBoot:
-		UpdateConsoleBootState(dt);
-		break;
-	case TitleState::ReAuthentication:
-		UpdateReAuthState(dt);
-		break;
-	case TitleState::Menu:
-		UpdateMenuState(dt);
-		break;
-	case TitleState::SortieSequence:
-		UpdateSortieState(dt);
-		break;
+	// 各ステートごとの更新ロジック (State Pattern)
+	if (currentState_) {
+		isUpdatingState_ = true;
+		currentState_->Update(*this, dt);
+		isUpdatingState_ = false;
+		if (pendingState_) {
+			ApplyStateChange(std::move(pendingState_));
+		}
 	}
 
 	// 環境切り替え
@@ -327,7 +305,7 @@ void TitleScene::Update() {
 
 #ifdef USE_IMGUI
 	ImGui::Begin("TITLE SCENE DEBUG");
-	ImGui::Text("State: %s", state_ == TitleState::DroneView ? "DroneView" : "Menu");
+	ImGui::Text("State: %s", currentState_ ? currentState_->GetName() : "None");
 	ImGui::Checkbox("Lock Location", &lockLocation_);
 	ImGui::SameLine();
 	ImGui::Checkbox("A/B Editor", &showAfterburnerEditor_);
@@ -409,7 +387,7 @@ void TitleScene::Update() {
 }
 
 void TitleScene::Draw() {
-	if (state_ == TitleState::ConsoleBoot) {
+	if (currentState_ && currentState_->ShouldSkip3DDraw()) {
 		// コンソールブート時のみ3D描画をスキップ
 		return;
 	}
@@ -418,7 +396,7 @@ void TitleScene::Draw() {
 	Camera* titleCamera = CameraManager::GetInstance()->GetActiveCamera();
 
 	// 墜落現場のドローン視点用ノイズ背景
-	if (loc.id == TitleLocation::CrashedForest && state_ == TitleState::DroneView) {
+	if (loc.id == TitleLocation::CrashedForest && currentState_ && currentState_->UsesCrashedNoiseSkyOnly()) {
 		if (skybox_) {
 			skybox_->SetColor({ 0.18f, 0.18f, 0.20f, 1.0f });
 			SkyboxCommon::GetInstance()->SetupCommonState();
@@ -525,40 +503,15 @@ void TitleScene::Draw() {
 void TitleScene::DrawUI() {
 	pseudoOS_.ResetSpritePool();
 
-	if (state_ == TitleState::DroneView) {
-		DrawOSD();
-		// 操作案内テキストの半透明ダーク帯を描画
-		if (pressSpaceBannerBg_) {
-			pressSpaceBannerBg_->Draw();
-		}
-		for (auto& sp : pressSpaceBorders_) {
-			sp->Draw();
-		}
-		pressSpaceText_.Draw();
-		DrawTransitionGlitch();
-	} else if (state_ == TitleState::WindowClose) {
-		DrawWindowClose();
-	} else if (state_ == TitleState::ConsoleBoot) {
-		DrawConsoleBoot();
-	} else if (state_ == TitleState::ReAuthentication) {
-		DrawReAuthentication();
-	} else if (state_ == TitleState::Menu) {
-		// 背景オーバーレイ
-		backgroundPanel_.Draw();
-
-		// メニュー移行トランジション
-		if (menuEnterTimer_ > 0.0f) {
-			DrawTransitionGlitch();
-		}
-
-		// フルOSデスクトップ環境
-		DrawOSDesktop();
-	} else if (state_ == TitleState::SortieSequence) {
-		DrawSortieSequence();
+	if (currentState_) {
+		currentState_->DrawUI(*this);
 	}
 }
 
 void TitleScene::Finalize() {
+	currentState_.reset();
+	pendingState_.reset();
+	isUpdatingState_ = false;
 	GameSound::GetInstance()->StopTitleBgm();
 	SetCursorVisible(false); // ゲーム画面へ遷移するためOSカーソルを確実に非表示
 	UITextRegistry::GetInstance()->Clear();

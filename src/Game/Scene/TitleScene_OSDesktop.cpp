@@ -397,15 +397,7 @@ void TitleScene::UpdateOSDesktop(float dt, const Vector2& mousePos, bool isLDown
 					activeWindowId_ = 0;
 				}
 			} else if (pendingStartMenuAction_ == 4) {
-				state_ = TitleState::ConsoleBoot;
-				consoleBootTimer_ = 0.0f;
-				consoleExitTimer_ = 0.0f;
-				loadingProgress_ = 0.0f;
-				isLoadingComplete_ = false;
-				completeHoldTimer_ = 0.0f;
-				prewarmPhase_ = 0;
-				isTitleCamerasPrewarmed_ = false;
-				loadingPhaseText_ = "INITIALIZING OPTICAL CAMERAS...";
+				ChangeState(std::make_unique<TitleConsoleBootState>());
 			} else if (pendingStartMenuAction_ == 5) {
 				PostQuitMessage(0);
 			}
@@ -583,21 +575,11 @@ void TitleScene::UpdateOSDesktop(float dt, const Vector2& mousePos, bool isLDown
 								activeSysDetailTab_ = b;
 							} else if (selIdx == 3) {
 								if (b == 0) {
-									state_ = TitleState::DroneView;
-									stateTimer_ = 0.0f;
-									SetCursorVisible(false);
+									ChangeState(std::make_unique<TitleDroneViewState>());
 								} else if (b == 1) {
 									::PostQuitMessage(0);
 								} else if (b == 2) {
-									state_ = TitleState::ConsoleBoot;
-									consoleBootTimer_ = 0.0f;
-									consoleExitTimer_ = 0.0f;
-									loadingProgress_ = 0.0f;
-									isLoadingComplete_ = false;
-									completeHoldTimer_ = 0.0f;
-									prewarmPhase_ = 0;
-									isTitleCamerasPrewarmed_ = false;
-									loadingPhaseText_ = "INITIALIZING OPTICAL CAMERAS...";
+									ChangeState(std::make_unique<TitleConsoleBootState>());
 								}
 							}
 							break;

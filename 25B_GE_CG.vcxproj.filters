@@ -302,6 +302,9 @@
     <ClInclude Include="src\Game\Scene\StageScene.h">
       <Filter>ヘッダー ファイル</Filter>
     </ClInclude>
+    <ClInclude Include="src\Game\Scene\StageEndSequenceState.h">
+      <Filter>ヘッダー ファイル</Filter>
+    </ClInclude>
     <ClInclude Include="src\Game\Scene\StageSceneInternal.h">
       <Filter>ヘッダー ファイル</Filter>
     </ClInclude>
@@ -315,6 +318,9 @@
       <Filter>ヘッダー ファイル</Filter>
     </ClInclude>
     <ClInclude Include="src\Game\Scene\TitleScene.h">
+      <Filter>ヘッダー ファイル</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Game\Scene\TitleSceneState.h">
       <Filter>ヘッダー ファイル</Filter>
     </ClInclude>
     <ClInclude Include="src\Game\Scene\TitleSceneInternal.h">
@@ -407,6 +413,9 @@
     <ClInclude Include="src\engine\Graphics\UI\UIButton.h">
       <Filter>ヘッダー ファイル</Filter>
     </ClInclude>
+    <ClInclude Include="src\engine\Graphics\UI\UIButtonState.h">
+      <Filter>ヘッダー ファイル</Filter>
+    </ClInclude>
     <ClInclude Include="src\engine\Graphics\UI\UIText.h">
       <Filter>ヘッダー ファイル</Filter>
     </ClInclude>
@@ -450,6 +459,9 @@
       <Filter>ヘッダー ファイル</Filter>
     </ClInclude>
     <ClInclude Include="src\engine\Graphics\UI\UISelectionManager.h">
+      <Filter>ヘッダー ファイル</Filter>
+    </ClInclude>
+    <ClInclude Include="src\engine\Graphics\UI\UIInputModeState.h">
       <Filter>ヘッダー ファイル</Filter>
     </ClInclude>
     <ClInclude Include="src\engine\Graphics\UI\UITextRegistry.h">
