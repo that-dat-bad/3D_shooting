@@ -112,12 +112,14 @@ PixelShaderOutput main(VaporVSOutput input) {
         layerWeight = lerp(0.92f, 0.45f, layer);
     }
 
-    // 視線角フェード（メッシュ端の板ポリ感を消しつつ、アーチドームで全方向から厚み維持）
+    // 視線角フェード（メッシュ端の板ポリ感を消しつつ、翼上面シートの裏面透けを抑制）
     float3 V    = normalize(gParams.cameraPosition - input.worldPos);
     float3 geomN = normalize(input.worldNormal);
-    float3 faceN = (dot(geomN, V) < 0.0f) ? -geomN : geomN;
+    float  rawNdotV = dot(geomN, V);
+    float3 faceN = (rawNdotV < 0.0f) ? -geomN : geomN;
     float  ndotv = abs(dot(faceN, V));
-    float  viewFade = pow(smoothstep(0.06f, 0.52f, ndotv), gParams.fresnelPower);
+    float  upperSideFade = (gParams.mode == 0u) ? smoothstep(0.05f, 0.28f, rawNdotV) : 1.0f;
+    float  viewFade = pow(smoothstep(0.06f, 0.52f, ndotv), gParams.fresnelPower) * upperSideFade;
 
     // 機体胴体・主翼・キャノピーとの交差境界のみをソフトフェード
     float depthFade = ComputeDepthSoftFade(

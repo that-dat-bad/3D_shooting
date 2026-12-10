@@ -267,6 +267,7 @@ copy "$(WindowsSdkDir)bin\$(TargetPlatformVersion)\x64\dxil.dll" "$(TargetDir)dx
     <ClInclude Include="src\Game\FlightModel\Engine.h" />
     <ClInclude Include="src\Game\FlightModel\AirFrame.h" />
     <ClInclude Include="src\Game\FlightModel\FlightModel.h" />
+    <ClInclude Include="src\Game\FlightModel\GroundSurface.h" />
     <ClInclude Include="src\Game\Player\Player.h" />
     <ClInclude Include="src\engine\Debug\Dump.h" />
     <ClInclude Include="src\engine\Graphics\Model\PrimitiveGenerator.h" />
@@ -337,11 +338,13 @@ copy "$(WindowsSdkDir)bin\$(TargetPlatformVersion)\x64\dxil.dll" "$(TargetDir)dx
     <ClInclude Include="src\Game\Scene\SceneFactory.h" />
     <ClInclude Include="src\Game\Scene\MissionEditorScene.h" />
     <ClInclude Include="src\Game\Scene\StageScene.h" />
+    <ClInclude Include="src\Game\Scene\StageEndSequenceState.h" />
     <ClInclude Include="src\Game\Scene\StageSceneInternal.h" />
     <ClInclude Include="src\Game\Scene\StageHUD.h" />
     <ClInclude Include="src\Game\Scene\CombatBootSequence.h" />
     <ClInclude Include="src\Game\Camera\PlayerCamera.h" />
     <ClInclude Include="src\Game\Scene\TitleScene.h" />
+    <ClInclude Include="src\Game\Scene\TitleSceneState.h" />
     <ClInclude Include="src\Game\Scene\TitleSceneInternal.h" />
     <ClInclude Include="src\engine\base\Math\Quaternion.h" />
     <ClInclude Include="src\engine\Graphics\System\BlendMode.h" />
@@ -372,6 +375,7 @@ copy "$(WindowsSdkDir)bin\$(TargetPlatformVersion)\x64\dxil.dll" "$(TargetDir)dx
     <ClInclude Include="src\Game\Graphics\DebrisManager.h" />
     <ClInclude Include="src\engine\Graphics\UI\UIElement.h" />
     <ClInclude Include="src\engine\Graphics\UI\UIButton.h" />
+    <ClInclude Include="src\engine\Graphics\UI\UIButtonState.h" />
     <ClInclude Include="src\engine\Graphics\UI\UIText.h" />
     <ClInclude Include="src\engine\Graphics\UI\UIPanel.h" />
     <ClInclude Include="src\engine\Graphics\UI\PseudoOS.h" />
@@ -380,11 +384,14 @@ copy "$(WindowsSdkDir)bin\$(TargetPlatformVersion)\x64\dxil.dll" "$(TargetDir)dx
     <ClInclude Include="src\engine\io\MCPClient.h" />
     <ClInclude Include="src\engine\io\ConfigFile.h" />
     <ClInclude Include="src\Game\FlightModel\AircraftConfig.h" />
+    <ClInclude Include="src\Game\Environment\AirfieldDefinition.h" />
+    <ClInclude Include="src\Game\Environment\AirfieldManager.h" />
     <ClInclude Include="src\Game\Environment\TerrainSyncManager.h" />
     <ClInclude Include="src\Game\Environment\TerrainChunkManager.h" />
     <ClInclude Include="src\Game\Environment\TerrainPackage.h" />
     <ClInclude Include="src\Game\Environment\TerrainLodGenerator.h" />
     <ClInclude Include="src\engine\Graphics\UI\UISelectionManager.h" />
+    <ClInclude Include="src\engine\Graphics\UI\UIInputModeState.h" />
     <ClInclude Include="src\engine\Graphics\UI\UITextRegistry.h" />
     <ClInclude Include="src\Game\System\AsyncPreloadManager.h" />
     <ClInclude Include="src\Game\UI\RadioCommunicator.h" />
@@ -538,6 +545,7 @@ copy "$(WindowsSdkDir)bin\$(TargetPlatformVersion)\x64\dxil.dll" "$(TargetDir)dx
     <ClCompile Include="src\engine\io\MCPClient.cpp" />
     <ClCompile Include="src\engine\io\ConfigFile.cpp" />
     <ClCompile Include="src\Game\FlightModel\AircraftConfig.cpp" />
+    <ClCompile Include="src\Game\Environment\AirfieldManager.cpp" />
     <ClCompile Include="src\Game\Environment\TerrainSyncManager.cpp" />
     <ClCompile Include="src\Game\Environment\TerrainChunkManager.cpp" />
     <ClCompile Include="src\Game\Environment\TerrainPackage.cpp" />

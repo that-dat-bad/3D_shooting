@@ -51,9 +51,11 @@ float Engine::GetThrustAtAltitude(float altitude, float engineDamageFactor) cons
 	float altFactor = 1.0f - altitudeThrottleFactor_ * altitude;
 	altFactor = (std::max)(altFactor, 0.1f); // 最低10%は維持
 
-	// エンジンダメージで推力低下
-	float damageFactor = 1.0f - engineDamageFactor * 0.9f;
-	damageFactor = (std::max)(damageFactor, 0.1f);
+	// エンジンダメージで推力低下（完全破壊時は推力0）
+	if (engineDamageFactor >= 0.999f) {
+		return 0.0f;
+	}
+	float damageFactor = std::clamp(1.0f - engineDamageFactor * 0.95f, 0.0f, 1.0f);
 
 	return baseThrust_ * currentThrottle_ * altFactor * damageFactor;
 }

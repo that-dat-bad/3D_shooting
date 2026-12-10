@@ -50,6 +50,7 @@ public:
 		bool cycleFlaps = false;
 		bool toggleAirBrake = false;
 		bool toggleGear = false;
+		bool toggleDragChute = false;
 		bool wheelBrake = false;
 		bool fireGun = false;
 		bool fireMissile = false;
@@ -77,7 +78,7 @@ public:
 	};
 
 	void Initialize(FlightModel* flightModel, const GunPodData& gunpodData, int maxCountermeasures = 60);
-	void ResetForSortie(float initialThrottle, const MyMath::Vector3& initialForward);
+	void ResetForSortie(float initialThrottle, const MyMath::Vector3& initialForward, bool startOnGround = false);
 
 	void SetControlMode(ControlMode mode);
 	ControlMode GetControlMode() const { return controlMode_; }

@@ -92,12 +92,37 @@ namespace {
 		return false;
 	}
 
+	bool IsMovableAppendageBone(const std::string& boneName) {
+		return boneName.find("Gear") != std::string::npos ||
+		       boneName.find("Flap") != std::string::npos ||
+		       boneName.find("Airbrake") != std::string::npos;
+	}
+
+	bool IsMovableAppendageVertex(const Model::VertexData& v, const std::vector<bool>& movableBones) {
+		if (movableBones.empty()) {
+			return false;
+		}
+		int bestIdx = -1;
+		float bestWeight = 0.0f;
+		const float weights[4] = { v.weight.x, v.weight.y, v.weight.z, v.weight.w };
+		for (int k = 0; k < 4; ++k) {
+			if (weights[k] > bestWeight && v.indices[k] >= 0 &&
+				static_cast<size_t>(v.indices[k]) < movableBones.size()) {
+				bestWeight = weights[k];
+				bestIdx = v.indices[k];
+			}
+		}
+		return (bestIdx >= 0 && bestWeight > 0.25f && movableBones[static_cast<size_t>(bestIdx)]);
+	}
+
 	void CollectTrianglesRecursive(
 		const Model::Node& node,
 		DamagePart currentPart,
 		const Model::ModelData& modelData,
 		const Matrix4x4& baseRotMatrix,
-		std::unordered_map<DamagePart, std::vector<MeshTriangle>>& outPartTriangles)
+		const std::vector<bool>& movableBones,
+		std::unordered_map<DamagePart, std::vector<MeshTriangle>>& outPartTriangles,
+		std::unordered_map<DamagePart, std::vector<Vector3>>& outHullPoints)
 	{
 		DamagePart nodePart = currentPart;
 		DamagePart matched{};
@@ -106,6 +131,7 @@ namespace {
 		}
 
 		auto& tris = outPartTriangles[nodePart];
+		auto& hullPts = outHullPoints[nodePart];
 		for (const auto& mesh : node.meshes) {
 			for (uint32_t i = 0; i + 2 < mesh.indexCount; i += 3) {
 				const size_t i0 = static_cast<size_t>(mesh.indexOffset) + i;
@@ -123,13 +149,13 @@ namespace {
 					continue;
 				}
 
-				const auto& rv0 = modelData.vertices[idx0].position;
-				const auto& rv1 = modelData.vertices[idx1].position;
-				const auto& rv2 = modelData.vertices[idx2].position;
+				const auto& vd0 = modelData.vertices[idx0];
+				const auto& vd1 = modelData.vertices[idx1];
+				const auto& vd2 = modelData.vertices[idx2];
 
-				const Vector3 v0 = TransformV3({ rv0.x, rv0.y, rv0.z }, baseRotMatrix);
-				const Vector3 v1 = TransformV3({ rv1.x, rv1.y, rv1.z }, baseRotMatrix);
-				const Vector3 v2 = TransformV3({ rv2.x, rv2.y, rv2.z }, baseRotMatrix);
+				const Vector3 v0 = TransformV3({ vd0.position.x, vd0.position.y, vd0.position.z }, baseRotMatrix);
+				const Vector3 v1 = TransformV3({ vd1.position.x, vd1.position.y, vd1.position.z }, baseRotMatrix);
+				const Vector3 v2 = TransformV3({ vd2.position.x, vd2.position.y, vd2.position.z }, baseRotMatrix);
 
 				const Vector3 crossN = Cross(Subtract(v1, v0), Subtract(v2, v0));
 				if (Dot(crossN, crossN) < 1e-10f) {
@@ -137,11 +163,14 @@ namespace {
 				}
 
 				tris.push_back({ v0, v1, v2 });
+				if (!IsMovableAppendageVertex(vd0, movableBones)) { hullPts.push_back(v0); }
+				if (!IsMovableAppendageVertex(vd1, movableBones)) { hullPts.push_back(v1); }
+				if (!IsMovableAppendageVertex(vd2, movableBones)) { hullPts.push_back(v2); }
 			}
 		}
 
 		for (const auto& child : node.children) {
-			CollectTrianglesRecursive(child, nodePart, modelData, baseRotMatrix, outPartTriangles);
+			CollectTrianglesRecursive(child, nodePart, modelData, baseRotMatrix, movableBones, outPartTriangles, outHullPoints);
 		}
 	}
 
@@ -185,8 +214,14 @@ bool AircraftMeshCollider::BuildFromModel(const Model* model, const Vector3& bas
 		Vector3{ baseRotation.x, baseRotation.y, baseRotation.z },
 		Vector3{ 0.0f, 0.0f, 0.0f });
 
+	std::vector<bool> movableBones(modelData.bones.size(), false);
+	for (size_t bi = 0; bi < modelData.bones.size(); ++bi) {
+		movableBones[bi] = IsMovableAppendageBone(modelData.bones[bi].name);
+	}
+
 	std::unordered_map<DamagePart, std::vector<MeshTriangle>> partTriMap;
-	CollectTrianglesRecursive(modelData.rootNode, DamagePart::Fuse, modelData, baseRotMatrix, partTriMap);
+	std::unordered_map<DamagePart, std::vector<Vector3>> partHullMap;
+	CollectTrianglesRecursive(modelData.rootNode, DamagePart::Fuse, modelData, baseRotMatrix, movableBones, partTriMap, partHullMap);
 
 	if (partTriMap.empty()) {
 		return false;
@@ -228,6 +263,86 @@ bool AircraftMeshCollider::BuildFromModel(const Model* model, const Vector3& bas
 				const QuantizedEdgeKey key = MakeEdgeKey(ea, eb);
 				if (uniqueEdges.insert(key).second) {
 					partCol.wireEdges.push_back({ ea, eb });
+				}
+			}
+		}
+
+		// 接地判定用の代表メッシュ頂点を事前抽出（ギア/フラップ/エアブレーキ等の可動頂点を除外し、約36〜48点へ軽量化）
+		{
+			const auto hullIt = partHullMap.find(part);
+			const auto& hullPts = (hullIt != partHullMap.end() && !hullIt->second.empty())
+				? hullIt->second
+				: std::vector<Vector3>{};
+			if (!hullPts.empty()) {
+				std::vector<Vector3> candidates;
+				candidates.reserve(24);
+
+				const Vector3 dirs[10] = {
+					{  0.0f, -1.0f,  0.0f },
+					{  0.0f,  1.0f,  0.0f },
+					{ -1.0f,  0.0f,  0.0f },
+					{  1.0f,  0.0f,  0.0f },
+					{  0.0f,  0.0f, -1.0f },
+					{  0.0f,  0.0f,  1.0f },
+					{ -1.0f, -1.0f,  0.0f },
+					{  1.0f, -1.0f,  0.0f },
+					{  0.0f, -1.0f, -1.0f },
+					{  0.0f, -1.0f,  1.0f }
+				};
+				Vector3 dirBestPts[10]{};
+				float dirBestProj[10]{};
+				for (int d = 0; d < 10; ++d) {
+					dirBestProj[d] = -1e9f;
+				}
+
+				const int sliceCount = (part == DamagePart::Fuse || part == DamagePart::Tail) ? 6 : 2;
+				const float zMin = partCol.localBounds.min.z;
+				const float zSpan = (std::max)(1e-4f, partCol.localBounds.max.z - zMin);
+				bool sliceHasPt[6]{};
+				Vector3 sliceMinY[6]{};
+
+				for (const auto& pt : hullPts) {
+					for (int d = 0; d < 10; ++d) {
+						const float proj = pt.x * dirs[d].x + pt.y * dirs[d].y + pt.z * dirs[d].z;
+						if (proj > dirBestProj[d]) {
+							dirBestProj[d] = proj;
+							dirBestPts[d] = pt;
+						}
+					}
+					const int slice = std::clamp(
+						static_cast<int>(((pt.z - zMin) / zSpan) * static_cast<float>(sliceCount)),
+						0,
+						sliceCount - 1);
+					if (!sliceHasPt[slice] || pt.y < sliceMinY[slice].y) {
+						sliceHasPt[slice] = true;
+						sliceMinY[slice] = pt;
+					}
+				}
+
+				for (int d = 0; d < 10; ++d) {
+					if (dirBestProj[d] > -1e8f) {
+						candidates.push_back(dirBestPts[d]);
+					}
+				}
+				for (int s = 0; s < sliceCount; ++s) {
+					if (sliceHasPt[s]) {
+						candidates.push_back(sliceMinY[s]);
+					}
+				}
+
+				constexpr float kMinPointSpacingSq = 0.45f * 0.45f;
+				for (const auto& c : candidates) {
+					bool duplicate = false;
+					for (const auto& existing : partCol.groundContactPoints) {
+						const Vector3 diff = Subtract(c, existing);
+						if (Dot(diff, diff) < kMinPointSpacingSq) {
+							duplicate = true;
+							break;
+						}
+					}
+					if (!duplicate) {
+						partCol.groundContactPoints.push_back(c);
+					}
 				}
 			}
 		}

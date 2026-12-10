@@ -458,6 +458,20 @@ bool TerrainChunkManager::BuildRuntimeFromPackageData(
 
 	if (pkgData.water.hasWaterSection) {
 		ApplyWaterData(pkgData.water, baseDir);
+		terrainAirfields_.clear();
+		if (!chunkJsonPath_.empty() && std::filesystem::exists(chunkJsonPath_)) {
+			std::ifstream afFile(chunkJsonPath_);
+			if (afFile.is_open()) {
+				try {
+					json j;
+					afFile >> j;
+					if (j.contains("airfields") && j["airfields"].is_array()) {
+						terrainAirfields_ = j["airfields"].get<std::vector<AirfieldDefinition>>();
+					}
+				} catch (...) {
+				}
+			}
+		}
 	} else if (!chunkJsonPath_.empty() && std::filesystem::exists(chunkJsonPath_)) {
 		LoadWaterFromJson(chunkJsonPath_);
 	}
@@ -483,6 +497,19 @@ bool TerrainChunkManager::LoadFromPackage(const std::string& packagePath) {
 	}
 
 	auto startTime = std::chrono::high_resolution_clock::now();
+
+	// chunks_info.json が .terrain より新しい場合は再ロード＆再パッケージする
+	std::error_code ec;
+	if (!chunkJsonPath_.empty() && std::filesystem::exists(chunkJsonPath_, ec) && std::filesystem::exists(packagePath, ec)) {
+		auto jsonTime = std::filesystem::last_write_time(chunkJsonPath_, ec);
+		auto pkgTime = std::filesystem::last_write_time(packagePath, ec);
+		if (!ec && jsonTime > pkgTime) {
+			Benchmark::Log("[TerrainChunkManager] chunks_info.json is newer than chunks.terrain. Rebuilding package...");
+			LoadChunked(chunkJsonPath_);
+			return isLoaded_;
+		}
+	}
+
 	if (LoadPackage(packagePath)) {
 		auto endTime = std::chrono::high_resolution_clock::now();
 		lastLoadTimeMs_ = std::chrono::duration<double, std::milli>(endTime - startTime).count();
@@ -658,6 +685,7 @@ bool TerrainChunkManager::ParseWaterFromJson(const std::string& jsonPath, Terrai
 			}
 		}
 	}
+
 	return true;
 }
 
@@ -727,6 +755,19 @@ void TerrainChunkManager::LoadWaterFromJson(const std::string& jsonPath) {
 	}
 	const std::string baseDir = std::filesystem::path(jsonPath).parent_path().generic_string();
 	ApplyWaterData(waterData, baseDir);
+
+	terrainAirfields_.clear();
+	std::ifstream file(jsonPath);
+	if (file.is_open()) {
+		try {
+			json j;
+			file >> j;
+			if (j.contains("airfields") && j["airfields"].is_array()) {
+				terrainAirfields_ = j["airfields"].get<std::vector<AirfieldDefinition>>();
+			}
+		} catch (...) {
+		}
+	}
 }
 
 void TerrainChunkManager::LoadChunked(const std::string& jsonPath) {
@@ -1237,6 +1278,9 @@ void TerrainChunkManager::Finalize() {
 	rivers_.clear();
 	hasWaterLevel_ = false;
 	hasWaterTick_ = false;
+	terrainAirfields_.clear();
+	appliedGradingAirfields_.clear();
+	hasAppliedAirfieldGrading_ = false;
 	isLoaded_ = false;
 	appliedDebugLodColors_ = false;
 	maxLodCount_ = 1;
@@ -1329,24 +1373,170 @@ void TerrainChunkManager::BuildChunkHeightGrid(TerrainChunk& chunk, const Model*
 	}
 }
 
-float TerrainChunkManager::GetTerrainHeightAt(float worldX, float worldZ, float fallbackY) const {
-	using namespace TerrainHeightDefaults;
-	if (!isLoaded_ || chunks_.empty()) {
-		return fallbackY;
+namespace {
+	void RecomputeTerrainChunkNormals(
+		std::vector<Model::VertexData>& vertices,
+		const std::vector<uint32_t>& indices) {
+		std::vector<Vector3> accum(vertices.size(), { 0.0f, 0.0f, 0.0f });
+		const size_t triCount = indices.size() / 3;
+		for (size_t t = 0; t < triCount; ++t) {
+			const uint32_t i0 = indices[t * 3 + 0];
+			const uint32_t i1 = indices[t * 3 + 1];
+			const uint32_t i2 = indices[t * 3 + 2];
+			if (i0 >= vertices.size() || i1 >= vertices.size() || i2 >= vertices.size()) {
+				continue;
+			}
+			const auto& p0 = vertices[i0].position;
+			const auto& p1 = vertices[i1].position;
+			const auto& p2 = vertices[i2].position;
+			const float e1x = p1.x - p0.x, e1y = p1.y - p0.y, e1z = p1.z - p0.z;
+			const float e2x = p2.x - p0.x, e2y = p2.y - p0.y, e2z = p2.z - p0.z;
+			float nx = e1y * e2z - e1z * e2y;
+			float ny = e1z * e2x - e1x * e2z;
+			float nz = e1x * e2y - e1y * e2x;
+			if (ny < 0.0f) {
+				nx = -nx;
+				ny = -ny;
+				nz = -nz;
+			}
+			accum[i0].x += nx; accum[i0].y += ny; accum[i0].z += nz;
+			accum[i1].x += nx; accum[i1].y += ny; accum[i1].z += nz;
+			accum[i2].x += nx; accum[i2].y += ny; accum[i2].z += nz;
+		}
+		for (size_t i = 0; i < vertices.size(); ++i) {
+			const float len = std::sqrt(accum[i].x * accum[i].x + accum[i].y * accum[i].y + accum[i].z * accum[i].z);
+			if (len > 1e-5f) {
+				const float inv = 1.0f / len;
+				vertices[i].normal = { accum[i].x * inv, accum[i].y * inv, accum[i].z * inv };
+			} else {
+				vertices[i].normal = { 0.0f, 1.0f, 0.0f };
+			}
+		}
+	}
+}
+
+void TerrainChunkManager::ApplyAirfieldGrading(const std::vector<AirfieldDefinition>& airfields) {
+	if (!isLoaded_ || mode_ != TerrainMode::Chunked || chunks_.empty()) {
+		return;
+	}
+	if (hasAppliedAirfieldGrading_ && airfields == appliedGradingAirfields_) {
+		return;
+	}
+	appliedGradingAirfields_ = airfields;
+	hasAppliedAirfieldGrading_ = true;
+
+	std::vector<const AirfieldDefinition*> activeAfs;
+	activeAfs.reserve(airfields.size());
+	for (const auto& af : airfields) {
+		if (af.deformTerrain) {
+			activeAfs.push_back(&af);
+		}
 	}
 
-	for (const auto& chunk : chunks_) {
-		if (worldX < chunk.minX || worldX > chunk.maxX ||
-		    worldZ < chunk.minZ || worldZ > chunk.maxZ) {
+	for (auto& chunk : chunks_) {
+		if (!chunk.isLoaded || chunk.lodMeshes.empty()) {
 			continue;
 		}
+
+		bool overlapsAny = false;
+		for (const AirfieldDefinition* af : activeAfs) {
+			const float ext = af->GetExpandedGradingHalfExtent();
+			if (chunk.maxX >= (af->position.x - ext) && chunk.minX <= (af->position.x + ext) &&
+			    chunk.maxZ >= (af->position.z - ext) && chunk.minZ <= (af->position.z + ext)) {
+				overlapsAny = true;
+				break;
+			}
+		}
+
+		if (!overlapsAny) {
+			if (chunk.isGradedByAirfield && chunk.baseLodVertices.size() == chunk.lodMeshes.size()) {
+				for (size_t li = 0; li < chunk.lodMeshes.size(); ++li) {
+					if (chunk.lodMeshes[li].model && !chunk.baseLodVertices[li].empty()) {
+						chunk.lodMeshes[li].model->UpdateVertices(chunk.baseLodVertices[li]);
+					}
+				}
+				chunk.isGradedByAirfield = false;
+				BuildChunkHeightGrid(chunk, chunk.lodMeshes[0].model);
+			}
+			continue;
+		}
+
+		if (chunk.baseLodVertices.size() != chunk.lodMeshes.size()) {
+			chunk.baseLodVertices.clear();
+			chunk.baseLodVertices.resize(chunk.lodMeshes.size());
+			for (size_t li = 0; li < chunk.lodMeshes.size(); ++li) {
+				if (chunk.lodMeshes[li].model) {
+					chunk.baseLodVertices[li] = chunk.lodMeshes[li].model->GetModelDataRef().vertices;
+				}
+			}
+		}
+
+		for (size_t li = 0; li < chunk.lodMeshes.size(); ++li) {
+			Model* lodModel = chunk.lodMeshes[li].model;
+			const auto& baseVerts = chunk.baseLodVertices[li];
+			if (!lodModel || baseVerts.empty()) {
+				continue;
+			}
+
+			std::vector<Model::VertexData> gradedVerts = baseVerts;
+			for (auto& v : gradedVerts) {
+				float weightSum = 0.0f;
+				float targetSum = 0.0f;
+				float maxWeight = 0.0f;
+				for (const AirfieldDefinition* af : activeAfs) {
+					const float w = af->ComputeGradingWeight(v.position.x, v.position.z);
+					if (w > 0.0f) {
+						weightSum += w;
+						targetSum += w * af->position.y;
+						if (w > maxWeight) {
+							maxWeight = w;
+						}
+					}
+				}
+				if (weightSum > 1e-5f) {
+					const float targetY = targetSum / weightSum;
+					const float alpha = std::clamp(maxWeight, 0.0f, 1.0f);
+					v.position.y = v.position.y + (targetY - v.position.y) * alpha;
+				}
+			}
+
+			RecomputeTerrainChunkNormals(gradedVerts, lodModel->GetModelDataRef().indices);
+			lodModel->UpdateVertices(gradedVerts);
+		}
+
+		chunk.isGradedByAirfield = true;
+		BuildChunkHeightGrid(chunk, chunk.lodMeshes[0].model);
+	}
+}
+
+float TerrainChunkManager::GetTerrainHeightAt(float worldX, float worldZ, float fallbackY) const {
+	return QuerySurfaceSample(worldX, worldZ, fallbackY).heightY;
+}
+
+GroundSurfaceSample TerrainChunkManager::QuerySurfaceSample(float worldX, float worldZ, float fallbackY) const {
+	using namespace TerrainHeightDefaults;
+	GroundSurfaceSample sample{};
+	sample.heightY = fallbackY;
+	sample.normal = { 0.0f, 1.0f, 0.0f };
+	sample.material = SurfaceMaterial::DirtGrass;
+	sample.roughness = 0.30f;
+
+	if (!isLoaded_ || chunks_.empty()) {
+		return sample;
+	}
+
+	auto sampleChunk = [&](const TerrainChunk& chunk) -> bool {
+		if (worldX < chunk.minX || worldX > chunk.maxX ||
+		    worldZ < chunk.minZ || worldZ > chunk.maxZ) {
+			return false;
+		}
 		if (chunk.heightSamples.size() != kTotalGridSamples) {
-			return fallbackY;
+			return true;
 		}
 		const float spanX = chunk.maxX - chunk.minX;
 		const float spanZ = chunk.maxZ - chunk.minZ;
 		if (spanX <= kMinSpanEpsilon || spanZ <= kMinSpanEpsilon) {
-			return fallbackY;
+			return true;
 		}
 
 		const float fx = std::clamp((worldX - chunk.minX) / spanX, kZero, kUnit) * static_cast<float>(kMaxCellIndex);
@@ -1367,10 +1557,47 @@ float TerrainChunkManager::GetTerrainHeightAt(float worldX, float worldZ, float 
 
 		const float hx0 = h00 + (h10 - h00) * tx;
 		const float hx1 = h01 + (h11 - h01) * tx;
-		return hx0 + (hx1 - hx0) * tz;
+		sample.heightY = hx0 + (hx1 - hx0) * tz;
+
+		const float cellX = spanX / static_cast<float>(kMaxCellIndex);
+		const float cellZ = spanZ / static_cast<float>(kMaxCellIndex);
+		const float dhdx = ((h10 - h00) * (1.0f - tz) + (h11 - h01) * tz) / cellX;
+		const float dhdz = ((h01 - h00) * (1.0f - tx) + (h11 - h10) * tx) / cellZ;
+		const MyMath::Vector3 n = { -dhdx, 1.0f, -dhdz };
+		const float nLen = std::sqrt(n.x * n.x + n.y * n.y + n.z * n.z);
+		if (nLen > 1e-5f) {
+			sample.normal = { n.x / nLen, n.y / nLen, n.z / nLen };
+		}
+		return true;
+	};
+
+	bool hitChunk = false;
+	if (lastHitChunkIndex_ >= 0 && lastHitChunkIndex_ < static_cast<int>(chunks_.size())) {
+		hitChunk = sampleChunk(chunks_[static_cast<size_t>(lastHitChunkIndex_)]);
+	}
+	if (!hitChunk) {
+		for (int i = 0; i < static_cast<int>(chunks_.size()); ++i) {
+			if (i == lastHitChunkIndex_) { continue; }
+			if (sampleChunk(chunks_[static_cast<size_t>(i)])) {
+				lastHitChunkIndex_ = i;
+				hitChunk = true;
+				break;
+			}
+		}
 	}
 
-	return fallbackY;
+	float wy = 0.0f;
+	if (GetWaterSurfaceHeightAt(worldX, worldZ, wy, nullptr) && wy > sample.heightY) {
+		sample.hasWater = true;
+		sample.waterY = wy;
+		sample.waterDepth = wy - sample.heightY;
+	} else {
+		sample.hasWater = false;
+		sample.waterY = sample.heightY;
+		sample.waterDepth = 0.0f;
+	}
+
+	return sample;
 }
 
 bool TerrainChunkManager::GetWaterSurfaceHeightAt(float worldX, float worldZ, float& outWaterY, bool* outIsRiver) const {

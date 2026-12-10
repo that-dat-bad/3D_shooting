@@ -40,6 +40,21 @@ void Airframe::Initialize(const AirframeData& data) {
 	gearMaxSpeed_ = data.gearMaxSpeed;
 	gearDeploySpeed_ = data.gearDeploySpeed;
 	gearHeight_ = data.gearHeight;
+	gearMaxTravel_ = data.gearMaxTravel;
+	noseGearContactPos_ = data.noseGearContactPos;
+	noseWheelRadius_ = data.noseWheelRadius;
+	mainGearContactPos_ = data.mainGearContactPos;
+	mainWheelRadius_ = data.mainWheelRadius;
+	inertiaPitch_ = (std::max)(1000.0f, data.inertiaPitch);
+	inertiaRoll_ = (std::max)(1000.0f, data.inertiaRoll);
+	inertiaYaw_ = (std::max)(1000.0f, data.inertiaYaw);
+
+	// --- ドラッグシュート ---
+	hasDragChute_ = data.hasDragChute;
+	dragChuteArea_ = data.dragChuteArea;
+	dragChuteCd_ = data.dragChuteCd;
+	dragChuteMaxSpeed_ = data.dragChuteMaxSpeed;
+	dragChuteAutoCutSpeed_ = data.dragChuteAutoCutSpeed;
 
 	// --- 状態の初期化 ---
 	currentInternalFuel_ = maxInternalFuel_; // 初期状態では満タン
@@ -50,12 +65,18 @@ void Airframe::Initialize(const AirframeData& data) {
 	flapMode_ = FlapMode::Raised;
 	flapOverspeedTimer_ = 0.0f;
 	flapDamaged_ = false;
+	flapPositionBeforeBreak_ = 0.0f;
 	airBrakePosition_ = 0.0f;
 	airBrakeDesired_ = false;
 	gearPosition_ = 0.0f;
 	gearDesired_ = false;
 	gearOverspeedTimer_ = 0.0f;
 	gearDamaged_ = false;
+	gearPositionBeforeBreak_ = 0.0f;
+	gearLegBroken_ = { false, false, false };
+	dragChuteState_ = DragChuteState::Stowed;
+	dragChuteDeployRatio_ = 0.0f;
+	dragChuteLowSpeedTimer_ = 0.0f;
 
 	for (int i = 0; i < static_cast<int>(DamageZone::Count); ++i) {
 		damageState_[i] = 0.0f;
@@ -139,6 +160,19 @@ bool Airframe::IsFlapOverspeed(float speed) const {
 	return speed > GetFlapSpeedLimit();
 }
 
+void Airframe::BreakFlaps(float visualPosOverride) {
+	if (flapDamaged_) {
+		return;
+	}
+	flapPositionBeforeBreak_ = (visualPosOverride >= 0.0f)
+		? std::clamp(visualPosOverride, 0.0f, 1.0f)
+		: flapPosition_;
+	flapDamaged_ = true;
+	flapPosition_ = 0.0f;
+	flapMode_ = FlapMode::Raised;
+	flapDesired_ = false;
+}
+
 void Airframe::UpdateFlap(float deltaTime, float speed) {
 	if (flapDamaged_) {
 		flapPosition_ = 0.0f;
@@ -150,10 +184,7 @@ void Airframe::UpdateFlap(float deltaTime, float speed) {
 	if (IsFlapOverspeed(speed)) {
 		flapOverspeedTimer_ += deltaTime;
 		if (flapOverspeedTimer_ >= 2.5f) {
-			flapDamaged_ = true;
-			flapPosition_ = 0.0f;
-			flapMode_ = FlapMode::Raised;
-			flapDesired_ = false;
+			BreakFlaps();
 			return;
 		}
 	} else {
@@ -188,7 +219,7 @@ void Airframe::UpdateAirBrake(float deltaTime) {
 // ランディングギアの更新
 // ===========================================================
 void Airframe::SetGearDesired(bool desired) {
-	if (gearDamaged_) {
+	if (AreAllGearBroken()) {
 		gearDesired_ = false;
 		return;
 	}
@@ -200,7 +231,7 @@ void Airframe::ToggleGear() {
 }
 
 bool Airframe::IsGearOverspeed(float speed) const {
-	if (gearDamaged_) {
+	if (AreAllGearBroken()) {
 		return false;
 	}
 	if (!gearDesired_ && gearPosition_ <= 0.05f) {
@@ -209,8 +240,39 @@ bool Airframe::IsGearOverspeed(float speed) const {
 	return speed > gearMaxSpeed_;
 }
 
+void Airframe::BreakGearLeg(GearLeg leg, float visualPosOverride) {
+	const size_t idx = static_cast<size_t>(leg);
+	if (idx >= gearLegBroken_.size() || gearLegBroken_[idx]) {
+		return;
+	}
+	if (!gearDamaged_) {
+		gearPositionBeforeBreak_ = (visualPosOverride >= 0.0f)
+			? std::clamp(visualPosOverride, 0.0f, 1.0f)
+			: gearPosition_;
+	}
+	gearLegBroken_[idx] = true;
+	gearDamaged_ = true;
+	if (AreAllGearBroken()) {
+		gearPosition_ = 0.0f;
+		gearDesired_ = false;
+	}
+}
+
+void Airframe::BreakGear(float visualPosOverride) {
+	if (AreAllGearBroken()) {
+		return;
+	}
+	gearPositionBeforeBreak_ = (visualPosOverride >= 0.0f)
+		? std::clamp(visualPosOverride, 0.0f, 1.0f)
+		: gearPosition_;
+	gearLegBroken_ = { true, true, true };
+	gearDamaged_ = true;
+	gearPosition_ = 0.0f;
+	gearDesired_ = false;
+}
+
 void Airframe::UpdateGear(float deltaTime, float speed) {
-	if (gearDamaged_) {
+	if (AreAllGearBroken()) {
 		gearPosition_ = 0.0f;
 		gearDesired_ = false;
 		return;
@@ -219,9 +281,7 @@ void Airframe::UpdateGear(float deltaTime, float speed) {
 	if (IsGearOverspeed(speed)) {
 		gearOverspeedTimer_ += deltaTime;
 		if (gearOverspeedTimer_ >= 2.5f) {
-			gearDamaged_ = true;
-			gearPosition_ = 0.0f;
-			gearDesired_ = false;
+			BreakGear();
 			return;
 		}
 	} else {
@@ -233,6 +293,62 @@ void Airframe::UpdateGear(float deltaTime, float speed) {
 		gearPosition_ = (std::min)(gearPosition_ + step, 1.0f);
 	} else {
 		gearPosition_ = (std::max)(gearPosition_ - step, 0.0f);
+	}
+}
+
+bool Airframe::CanDeployDragChute(float speed, bool nearOrOnGround) const {
+	return hasDragChute_ &&
+		dragChuteState_ == DragChuteState::Stowed &&
+		nearOrOnGround &&
+		speed > 18.0f &&
+		speed <= dragChuteMaxSpeed_;
+}
+
+void Airframe::ToggleDragChute(float speed, bool nearOrOnGround) {
+	if (!hasDragChute_) {
+		return;
+	}
+	if (dragChuteState_ == DragChuteState::Stowed) {
+		if (nearOrOnGround && speed > 18.0f) {
+			dragChuteState_ = DragChuteState::Deploying;
+			dragChuteDeployRatio_ = 0.05f;
+			dragChuteLowSpeedTimer_ = 0.0f;
+		}
+	} else if (dragChuteState_ == DragChuteState::Deploying || dragChuteState_ == DragChuteState::Deployed) {
+		JettisonDragChute();
+	}
+}
+
+void Airframe::JettisonDragChute() {
+	if (dragChuteState_ == DragChuteState::Deploying || dragChuteState_ == DragChuteState::Deployed) {
+		dragChuteState_ = DragChuteState::Jettisoned;
+		dragChuteDeployRatio_ = 0.0f;
+		dragChuteLowSpeedTimer_ = 0.0f;
+	}
+}
+
+void Airframe::UpdateDragChute(float deltaTime, float speed, bool onGroundOrBelly, float currentThrottle) {
+	if (dragChuteState_ != DragChuteState::Deploying && dragChuteState_ != DragChuteState::Deployed) {
+		dragChuteDeployRatio_ = 0.0f;
+		return;
+	}
+	if (speed > dragChuteMaxSpeed_ || (onGroundOrBelly && currentThrottle > 0.75f)) {
+		JettisonDragChute();
+		return;
+	}
+	if (dragChuteState_ == DragChuteState::Deploying) {
+		dragChuteDeployRatio_ = (std::min)(1.0f, dragChuteDeployRatio_ + 1.8f * deltaTime);
+		if (dragChuteDeployRatio_ >= 1.0f) {
+			dragChuteState_ = DragChuteState::Deployed;
+		}
+	}
+	if (onGroundOrBelly && speed < dragChuteAutoCutSpeed_) {
+		dragChuteLowSpeedTimer_ += deltaTime;
+		if (dragChuteLowSpeedTimer_ >= 0.8f) {
+			JettisonDragChute();
+		}
+	} else {
+		dragChuteLowSpeedTimer_ = 0.0f;
 	}
 }
 

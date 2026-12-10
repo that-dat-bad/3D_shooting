@@ -1,5 +1,7 @@
 #pragma once
 
+#include <array>
+#include <functional>
 #include <vector>
 #include <memory>
 #include "math/MyMath.h"
@@ -7,6 +9,7 @@
 #include "AirFrame.h"
 #include "DamageModel.h"
 #include "Engine.h"
+#include "GroundSurface.h"
 #include "Payload/IPayload.h"
 
 
@@ -47,16 +50,44 @@ public:
 	void ToggleAirBrake() { airframe_.ToggleAirBrake(); }
 	bool IsAirBrakeDesired() const { return airframe_.IsAirBrakeDesired(); }
 
-	void SetGearDesired(bool deploy) { airframe_.SetGearDesired(deploy); }
-	void ToggleGear() { airframe_.ToggleGear(); }
+	void SetGearDesired(bool deploy) {
+		if ((isOnGround_ || isBellyOnGround_) && deploy) {
+			if (isBellyOnGround_) {
+				return;
+			}
+		}
+		if (isOnGround_ && !deploy) {
+			return;
+		}
+		airframe_.SetGearDesired(deploy);
+	}
+	void ToggleGear() {
+		if (isOnGround_ && airframe_.IsGearDesired()) {
+			return;
+		}
+		if (isBellyOnGround_ && !airframe_.IsGearDesired()) {
+			return;
+		}
+		airframe_.ToggleGear();
+	}
+	void ForceGearExtended() { airframe_.ForceGearExtended(); }
 	bool IsGearDesired() const { return airframe_.IsGearDesired(); }
 	float GetGearPosition() const { return airframe_.GetGearPosition(); }
 	bool IsGearExtended() const { return airframe_.IsGearExtended(); }
 	bool IsGearOverspeed() const { return airframe_.IsGearOverspeed(GetSpeed()); }
 	bool IsGearDamaged() const { return airframe_.IsGearDamaged(); }
+	bool IsGearLegBroken(GearLeg leg) const { return airframe_.IsGearLegBroken(leg); }
 	void SetWheelBrakeInput(bool brake) { wheelBrakeInput_ = brake; }
 	bool IsWheelBrakeActive() const { return isOnGround_ && wheelBrakeInput_; }
 	bool IsOnGround() const { return isOnGround_; }
+	bool IsBellyOnGround() const { return isBellyOnGround_; }
+
+	// ドラッグシュート制御
+	void ToggleDragChute() {
+		airframe_.ToggleDragChute(GetSpeed(), isOnGround_ || isBellyOnGround_ || currentGroundAgl_ < 18.0f);
+	}
+	DragChuteState GetDragChuteState() const { return airframe_.GetDragChuteState(); }
+	float GetDragChuteDeployRatio() const { return airframe_.GetDragChuteDeployRatio(); }
 
 
 	// -- getter --
@@ -152,10 +183,45 @@ public:
 	// 外部から位置・姿勢・速度をセットする
 	void SetPosition(const MyMath::Vector3& pos) { position_ = pos; }
 	void SetOrientation(const MyMath::Quaternion& ori) { orientation_ = ori; }
+	void AddAngularVelocityImpulse(const MyMath::Vector3& localImpulse) {
+		angularVelocity_ = MyMath::Add(angularVelocity_, localImpulse);
+	}
 	static constexpr float kDefaultGroundElevation = 0.0f;
 	void SetVelocity(const MyMath::Vector3& vel) { velocity_ = vel; }
 	void SetGroundElevation(float groundY) { groundElevation_ = groundY; }
 	float GetGroundElevation() const { return groundElevation_; }
+	using GroundQueryCallback = std::function<GroundSurfaceSample(float, float)>;
+	void SetGroundQueryCallback(GroundQueryCallback cb) { groundQueryCallback_ = std::move(cb); }
+	GroundSurfaceSample QueryGroundAt(float worldX, float worldZ) const;
+	float GetCurrentGroundAgl() const { return currentGroundAgl_; }
+	float GetWeightOnWheelsRatio() const { return weightOnWheelsRatio_; }
+
+	// 各脚ランタイム状態・VFX/Audio用フレームテレメトリ
+	struct GearLegState {
+		bool broken = false;
+		bool onGround = false;
+		float compression = 0.0f;
+		float normalLoadN = 0.0f;
+		float wheelSpinRad = 0.0f;
+		float wheelAngVel = 0.0f;
+		float slipRatio = 0.0f;
+		float sideSlipSpeed = 0.0f;
+		float touchdownImpulse = 0.0f;
+		float steerAngleRad = 0.0f;
+		MyMath::Vector3 contactWorldPos = { 0.0f, 0.0f, 0.0f };
+		SurfaceMaterial surfaceMaterial = SurfaceMaterial::DirtGrass;
+	};
+	const GearLegState& GetGearLegState(GearLeg leg) const { return gearLegs_[static_cast<size_t>(leg)]; }
+	float GetFrameTouchdownImpulse() const { return frameTouchdownImpulse_; }
+	uint32_t GetFrameTouchdownLegMask() const { return frameTouchdownLegMask_; }
+	float GetFrameBrakeSmokeIntensity() const { return frameBrakeSmokeIntensity_; }
+	float GetFrameDirtDustIntensity() const { return frameDirtDustIntensity_; }
+	float GetFrameScrapeIntensity() const { return frameScrapeIntensity_; }
+	const MyMath::Vector3& GetFrameScrapeWorldPos() const { return frameScrapeWorldPos_; }
+	float GetFrameRollRoughness() const { return frameRollRoughness_; }
+	float GetFrameRollSpeed() const { return frameRollSpeed_; }
+	SurfaceMaterial GetPrimaryGroundMaterial() const { return primaryGroundMaterial_; }
+	bool WasDragChuteJustDeployed() const { return justDeployedDragChute_; }
 	void SetWaterSurface(bool hasWater, float waterY, float waterDepth) {
 		hasWaterSurface_ = hasWater;
 		waterElevation_ = waterY;
@@ -210,7 +276,23 @@ private:
 	float waterDepth_ = 0.0f;
 	bool  inWaterContact_ = false;
 	bool  isOnGround_ = false;
+	bool  isBellyOnGround_ = false;
 	bool  wheelBrakeInput_ = false;
+	GroundQueryCallback groundQueryCallback_{};
+	std::array<GearLegState, 3> gearLegs_{};
+	float weightOnWheelsRatio_ = 0.0f;
+	float currentGroundAgl_ = 0.0f;
+	float frameTouchdownImpulse_ = 0.0f;
+	uint32_t frameTouchdownLegMask_ = 0;
+	float frameBrakeSmokeIntensity_ = 0.0f;
+	float frameDirtDustIntensity_ = 0.0f;
+	float frameScrapeIntensity_ = 0.0f;
+	MyMath::Vector3 frameScrapeWorldPos_ = { 0.0f, 0.0f, 0.0f };
+	float frameRollRoughness_ = 0.0f;
+	float frameRollSpeed_ = 0.0f;
+	SurfaceMaterial primaryGroundMaterial_ = SurfaceMaterial::DirtGrass;
+	DragChuteState prevDragChuteState_ = DragChuteState::Stowed;
+	bool justDeployedDragChute_ = false;
 
 	// プレイヤーからの入力状態
 	float targetThrottle_;  // 目標スロットル
@@ -220,8 +302,16 @@ private:
 
 
 	// ヘルパー関数
-	MyMath::Vector3 CalculateTotalForce(float deltaTime);
-	void UpdateOrientation(float deltaTime);
+	MyMath::Vector3 CalculateTotalForce(float deltaTime, float groundAgl = 100.0f, MyMath::Vector3* outExtraLocalTorque = nullptr);
+	void UpdateOrientation(float deltaTime, float groundBlend = 0.0f, const MyMath::Vector3& externalTorqueLocal = { 0.0f, 0.0f, 0.0f }, const MyMath::Vector3& inertia = { 75000.0f, 85000.0f, 16000.0f });
+	void StepLandingGear(
+		float subDt,
+		float totalMass,
+		MyMath::Vector3& ioWorldForce,
+		MyMath::Vector3& ioLocalTorque,
+		bool& outAnyGearOnGround,
+		float& outTotalNormalLoad);
+	MyMath::Vector3 GetEffectiveInertia(float totalMass) const;
 	float CalculateAirDensity(float altitude) const;
 	float CalculateAoA() const;
 	float CalculateSideslip() const;

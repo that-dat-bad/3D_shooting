@@ -6,7 +6,9 @@
 #endif
 #include <memory>
 #include <vector>
+#include <array>
 #include <unordered_map>
+#include <unordered_set>
 #include <string>
 #include "../FlightModel/DamageModel.h"
 #include "../../engine/Graphics/Model/Object3d.h"
@@ -72,6 +74,34 @@ public:
 	// 指定パーツの最新ワールド座標を取得
 	Vector3 GetPartWorldPosition(DamagePart part) const;
 
+	// モデルおよびノード参照アクセッサ
+	Model* GetPrimaryModel() const;
+	Model* GetPartModel(DamagePart part) const;
+	std::vector<std::string> GetPartNodeNames(DamagePart part) const;
+
+	// 破損・脱落したボーン部位の非表示制御
+	void SetFlapsDetached(bool detached) { flapsDetached_ = detached; }
+	bool AreFlapsDetached() const { return flapsDetached_; }
+	void SetGearDetached(bool detached) {
+		gearDetached_ = detached;
+		gearLegsDetached_[0] = detached;
+		gearLegsDetached_[1] = detached;
+		gearLegsDetached_[2] = detached;
+	}
+	bool IsGearDetached() const { return gearDetached_; }
+	void SetGearLegDetached(int legIndex, bool detached) {
+		if (legIndex >= 0 && legIndex < 3) {
+			gearLegsDetached_[legIndex] = detached;
+			gearDetached_ = gearLegsDetached_[0] && gearLegsDetached_[1] && gearLegsDetached_[2];
+		}
+	}
+	bool IsGearLegDetached(int legIndex) const {
+		return (legIndex >= 0 && legIndex < 3) ? gearLegsDetached_[legIndex] : false;
+	}
+	void SetAileronDetached(bool isLeft, bool detached);
+	bool IsAileronDetached(bool isLeft) const;
+	std::unordered_set<std::string> GetDetachedBoneNames() const;
+
 	// 全パーツのマテリアルパラメータを設定
 	void SetMaterialProperties(float shininess, float specularIntensity, float envCoefficient);
 
@@ -103,11 +133,15 @@ public:
 		float gear = 0.0f;         // 0.0(収納) ~ 1.0(展開)
 		float canopy = 0.0f;       // 0.0(閉)   ~ 1.0(開)
 		float throttle = 0.0f;     // 0.0 ~ 2.0(WEP)
-		float wheelSpinRad = 0.0f; // 車輪回転角 (rad)
+		float wheelSpinRad = 0.0f; // 車輪回転角 (rad・フォールバック用)
+		float wheelSpinRadLegs[3] = { 0.0f, 0.0f, 0.0f }; // 脚別車輪回転角 [Nose, MainL, MainR]
+		float oleoCompression[3] = { 0.0f, 0.0f, 0.0f };  // 脚別オレオ沈み込み (m) [Nose, MainL, MainR]
+		float noseSteerRad = 0.0f; // 前輪操舵角 (rad)
 		float mach = 0.0f;         // マッハ数（ショックコーン制御用）
 	};
 	void SetControlSurfaceState(const ControlSurfaceState& state) { targetControlState_ = state; }
 	const ControlSurfaceState& GetControlSurfaceState() const { return currentControlState_; }
+	void ApplyBoneOverrides(Model* primaryModel, const ControlSurfaceState& state, bool applyDetachedHiding) const;
 
 private:
 	struct PartNode {
@@ -125,6 +159,11 @@ private:
 	float propellerAngle_ = 0.0f;
 	float propellerRpm_ = 2000.0f; // デフォルトRPM
 	bool isGearExtendedRestPose_ = false;
+	bool flapsDetached_ = false;
+	bool gearDetached_ = false;
+	std::array<bool, 3> gearLegsDetached_ = { false, false, false };
+	bool aileronLeftDetached_ = false;
+	bool aileronRightDetached_ = false;
 	ControlSurfaceState targetControlState_{};
 	ControlSurfaceState currentControlState_{};
 };

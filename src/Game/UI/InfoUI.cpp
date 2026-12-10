@@ -50,6 +50,9 @@ void InfoUI::Initialize(SpriteCommon* spriteCommon) {
 
 	SetupTextElement(labelAoALimiter_, "姿勢制御");
 	SetupTextElement(valAoALimiter_, "FBW");
+
+	SetupTextElement(labelDragChute_, "シュート");
+	SetupTextElement(valDragChute_, "待機");
 }
 
 void InfoUI::SetVisible(bool visible) {
@@ -74,6 +77,8 @@ void InfoUI::SetVisible(bool visible) {
 	valGear_.SetVisible(visible);
 	labelAoALimiter_.SetVisible(visible);
 	valAoALimiter_.SetVisible(visible);
+	labelDragChute_.SetVisible(visible);
+	valDragChute_.SetVisible(visible);
 }
 
 void InfoUI::Update(float dt, const FlightInfoUIData& data) {
@@ -175,8 +180,12 @@ void InfoUI::Update(float dt, const FlightInfoUIData& data) {
 	// -------------------------------------------------------------
 	{
 		const int raltM = static_cast<int>(std::round((std::max)(0.0f, data_.relativeAltitude)));
-		char valBuf[32];
-		std::snprintf(valBuf, sizeof(valBuf), "%d m", raltM);
+		char valBuf[48];
+		if (!data_.isOnGround && !data_.isBellyOnGround && raltM < 500 && std::fabs(data_.verticalSpeedMps) > 0.4f) {
+			std::snprintf(valBuf, sizeof(valBuf), "%d m (%+.1f m/s)", raltM, data_.verticalSpeedMps);
+		} else {
+			std::snprintf(valBuf, sizeof(valBuf), "%d m", raltM);
+		}
 
 		labelRalt_.SetPosition({ baseX, currentY });
 		labelRalt_.SetFontSize(fontSize);
@@ -309,8 +318,19 @@ void InfoUI::Update(float dt, const FlightInfoUIData& data) {
 	{
 		const char* gearText = "収納";
 		Vector4 gearCol = baseTextColor;
-		if (data_.gearDamaged) {
-			gearText = "破損";
+		const int brokenCount =
+			(data_.gearLegBroken[0] ? 1 : 0) +
+			(data_.gearLegBroken[1] ? 1 : 0) +
+			(data_.gearLegBroken[2] ? 1 : 0);
+		if (data_.isBellyOnGround) {
+			gearText = data_.gearDamaged ? "胴体接地 (破損)" : "胴体接地";
+			gearCol = warningDeviceCol;
+		} else if (data_.gearDamaged || brokenCount >= 3) {
+			if (brokenCount > 0 && brokenCount < 3) {
+				gearText = "一部破損";
+			} else {
+				gearText = "破損";
+			}
 			gearCol = warningDeviceCol;
 		} else if (data_.gearOverspeed) {
 			gearText = "速度超過";
@@ -334,6 +354,31 @@ void InfoUI::Update(float dt, const FlightInfoUIData& data) {
 		valGear_.SetPosition({ valueX, currentY });
 		valGear_.SetFontSize(fontSize);
 		valGear_.SetColor(gearCol);
+
+		currentY += lineSpacing;
+	}
+	{
+		const char* chuteText = "待機";
+		Vector4 chuteCol = baseTextColor;
+		if (data_.dragChuteState == 1) {
+			chuteText = "展開中";
+			chuteCol = activeDeviceCol;
+		} else if (data_.dragChuteState == 2) {
+			chuteText = "展開";
+			chuteCol = activeWeaponCol;
+		} else if (data_.dragChuteState == 3) {
+			chuteText = "切離済";
+			chuteCol = { 0.72f, 0.76f, 0.80f, 0.80f * currentAlpha };
+		}
+
+		labelDragChute_.SetPosition({ baseX, currentY });
+		labelDragChute_.SetFontSize(fontSize);
+		labelDragChute_.SetColor(baseTextColor);
+
+		valDragChute_.SetText(chuteText);
+		valDragChute_.SetPosition({ valueX, currentY });
+		valDragChute_.SetFontSize(fontSize);
+		valDragChute_.SetColor(chuteCol);
 
 		currentY += lineSpacing;
 	}
@@ -378,6 +423,8 @@ void InfoUI::Update(float dt, const FlightInfoUIData& data) {
 	valAirBrake_.Update();
 	labelGear_.Update();
 	valGear_.Update();
+	labelDragChute_.Update();
+	valDragChute_.Update();
 	labelAoALimiter_.Update();
 	valAoALimiter_.Update();
 }
@@ -414,6 +461,9 @@ void InfoUI::Draw() {
 
 	labelGear_.Draw();
 	valGear_.Draw();
+
+	labelDragChute_.Draw();
+	valDragChute_.Draw();
 
 	labelAoALimiter_.Draw();
 	valAoALimiter_.Draw();

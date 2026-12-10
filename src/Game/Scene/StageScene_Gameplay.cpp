@@ -29,7 +29,8 @@ void StageScene::UpdateFlightControls(float gameDeltaTime) {
 	// ============================
 	if (sortieIntroTimer_ < sortieIntroDuration_) {
 		flightModel_.SetControlInput(0.0f, 0.0f, 0.0f);
-		if (isFreeFlightMode_) {
+		const bool startOnGround = MissionManager::GetInstance().GetCurrentMission().playerStartOnGround;
+		if (isFreeFlightMode_ && !startOnGround) {
 			player_.ApplyThrottleImmediate(player_.GetThrottle());
 		} else {
 			flightModel_.SetThrottleInput(0.0f);
@@ -38,7 +39,7 @@ void StageScene::UpdateFlightControls(float gameDeltaTime) {
 	}
 
 	// ゲームオーバー中・クリア演出中・終了シーケンス中は操作遮断
-	if (isGameOver_ || isMissionCleared_ || endSequence_ != StageEndSequence::None) {
+	if (isGameOver_ || isMissionCleared_ || GetEndSequence() != StageEndSequence::None) {
 		flightModel_.SetControlInput(0.0f, 0.0f, 0.0f);
 		return;
 	}
@@ -64,6 +65,18 @@ void StageScene::UpdateFlightControls(float gameDeltaTime) {
 		if (player_.GetCountermeasures().GetRemainingAmmo() < prevCountermeasureAmmo) {
 			GameSound::GetInstance()->PlayFlarePop();
 		}
+
+		frameActionTelemetry_.manualControlActive =
+			(std::fabs(currentPlayerCmd_.manualPitch) > 0.01f ||
+			 std::fabs(currentPlayerCmd_.manualRoll) > 0.01f ||
+			 std::fabs(currentPlayerCmd_.manualYaw) > 0.01f);
+		frameActionTelemetry_.flapCycled = perms.allowThrottle && currentPlayerCmd_.cycleFlaps;
+		frameActionTelemetry_.airBrakeToggled = perms.allowThrottle && currentPlayerCmd_.toggleAirBrake;
+		frameActionTelemetry_.gearToggled = perms.allowThrottle && currentPlayerCmd_.toggleGear;
+		frameActionTelemetry_.aoaLimiterToggled = perms.allowThrottle && currentPlayerCmd_.toggleAoALimiter;
+		frameActionTelemetry_.countermeasureTriggered =
+			(player_.GetCountermeasures().GetRemainingAmmo() < prevCountermeasureAmmo);
+		frameActionTelemetry_.nvdToggled = events.nvdToggled;
 
 		if (events.pauseRequested) {
 			SetPaused(true);
@@ -120,6 +133,11 @@ void StageScene::UpdateCombatFiring(float gameDeltaTime) {
 	if (weaponEvents.firedMissileThisFrame) {
 		GameSound::GetInstance()->PlayMissileLaunch();
 	}
+
+	frameActionTelemetry_.weaponSwitched = (player_.IsMissileSelected() != prevMissileSelected);
+	frameActionTelemetry_.isMissileSelected = player_.IsMissileSelected();
+	frameActionTelemetry_.firedGun = weaponEvents.firedGunThisFrame;
+	frameActionTelemetry_.firedMissile = weaponEvents.firedMissileThisFrame;
 }
 
 // ============================================================
@@ -194,9 +212,14 @@ void StageScene::UpdateFlightAndEffects(float gameDeltaTime) {
 		flightModel_.SetWaterSurface(false, 0.0f, 0.0f);
 	} else if (terrainChunkManager_ && terrainChunkManager_->IsLoaded()) {
 		const auto surf = terrainChunkManager_->QuerySurfaceAt(curPos.x, curPos.z, -485.0f);
-		flightModel_.SetGroundElevation(surf.landY);
+		float deckY = 0.0f;
+		float effectiveLandY = surf.landY;
+		if (airfieldManager_.QueryDeckHeightAt(curPos.x, curPos.z, deckY)) {
+			effectiveLandY = (std::max)(effectiveLandY, deckY);
+		}
+		flightModel_.SetGroundElevation(effectiveLandY);
 		flightModel_.SetWaterSurface(
-			surf.type == TerrainChunkManager::SurfaceType::Water,
+			surf.type == TerrainChunkManager::SurfaceType::Water && effectiveLandY < surf.waterY,
 			surf.waterY,
 			surf.waterDepth);
 
@@ -238,7 +261,8 @@ void StageScene::UpdateFlightAndEffects(float gameDeltaTime) {
 	}
 	if (wasInSortieIntro_ && sortieIntroTimer_ >= sortieIntroDuration_) {
 		wasInSortieIntro_ = false;
-		if (isFreeFlightMode_) {
+		const bool startOnGround = MissionManager::GetInstance().GetCurrentMission().playerStartOnGround;
+		if (isFreeFlightMode_ && !startOnGround) {
 			constexpr float kFreeFlightInitialSpeed = 400.0f / 3.6f;
 			flightModel_.SetVelocity(Multiply(kFreeFlightInitialSpeed, flightModel_.GetForwardDirection()));
 			player_.ApplyThrottleImmediate(player_.GetThrottle());
@@ -252,16 +276,19 @@ void StageScene::UpdateFlightAndEffects(float gameDeltaTime) {
 		flightModel_.Update(gameDeltaTime);
 	}
 
+	// 現フレームの姿勢を先にビジュアルへ同期し、切断破片の位置・姿勢ズレを防ぐ
+	aircraftVisualModel_.Update(flightModel_.GetWorldMatrix(), 0.0f);
+
 	// 部位破壊イベントのチェックと破片放出
 	CheckPartDestructionEvents();
 
 	// ビジュアルモデルの動翼・フラップ・エアブレーキ・降着装置ボーン状態を同期
 	{
-		static float sWheelSpinRad = 0.0f;
-		if (flightModel_.IsOnGround() && flightModel_.IsGearExtended()) {
-			const float groundSpeed = flightModel_.GetSpeed();
-			sWheelSpinRad = std::fmod(sWheelSpinRad + (groundSpeed / 0.34f) * gameDeltaTime, 6.2831853f);
-		}
+		const auto& af = flightModel_.GetAirframe();
+		const auto& noseLeg = flightModel_.GetGearLegState(GearLeg::Nose);
+		const auto& mainLLeg = flightModel_.GetGearLegState(GearLeg::MainL);
+		const auto& mainRLeg = flightModel_.GetGearLegState(GearLeg::MainR);
+
 		AircraftVisualModel::ControlSurfaceState ctrlState{};
 		ctrlState.pitch = flightModel_.GetPitchInput();
 		ctrlState.roll = flightModel_.GetRollInput();
@@ -271,9 +298,174 @@ void StageScene::UpdateFlightAndEffects(float gameDeltaTime) {
 		ctrlState.gear = flightModel_.GetGearPosition();
 		ctrlState.canopy = 0.0f;
 		ctrlState.throttle = flightModel_.GetCurrentThrottle();
-		ctrlState.wheelSpinRad = sWheelSpinRad;
+		ctrlState.wheelSpinRadLegs[0] = noseLeg.wheelSpinRad;
+		ctrlState.wheelSpinRadLegs[1] = mainLLeg.wheelSpinRad;
+		ctrlState.wheelSpinRadLegs[2] = mainRLeg.wheelSpinRad;
+		ctrlState.wheelSpinRad = (mainLLeg.wheelSpinRad + mainRLeg.wheelSpinRad) * 0.5f;
+		ctrlState.oleoCompression[0] = noseLeg.compression;
+		ctrlState.oleoCompression[1] = mainLLeg.compression;
+		ctrlState.oleoCompression[2] = mainRLeg.compression;
+		ctrlState.noseSteerRad = noseLeg.steerAngleRad;
 		ctrlState.mach = flightModel_.GetSpeed() / 340.0f;
 		aircraftVisualModel_.SetControlSurfaceState(ctrlState);
+
+		// 地上滑走・接地・ブレーキスリップ・胴体擦過 VFX / SE / カメラシェイク
+		static bool sScrapeLightActive = false;
+		Camera* activeCam = CameraManager::GetInstance()->GetActiveCamera();
+		ParticleManager* pm = ParticleManager::GetInstance();
+		const float touchdownImp = flightModel_.GetFrameTouchdownImpulse();
+		if (touchdownImp > 0.05f && !isGameOver_) {
+			const float impNorm = std::clamp(touchdownImp / 3000.0f, 0.15f, 1.0f);
+			GameSound::GetInstance()->PlayTouchdown(impNorm);
+			if (activeCam) {
+				activeCam->Shake(0.10f + 0.12f * impNorm, 0.25f + 0.65f * impNorm);
+			}
+			if (pm) {
+				const uint32_t legMask = flightModel_.GetFrameTouchdownLegMask();
+				const GearLeg legs[3] = { GearLeg::Nose, GearLeg::MainL, GearLeg::MainR };
+				for (int i = 0; i < 3; ++i) {
+					if ((legMask & (1u << i)) == 0u) { continue; }
+					const auto& legState = flightModel_.GetGearLegState(legs[i]);
+					const bool isDirt = (legState.surfaceMaterial == SurfaceMaterial::DirtGrass);
+					ParticleParameters puff{};
+					puff.minVelocity = { -0.125f, 0.025f, -0.125f };
+					puff.maxVelocity = { 0.125f, 0.15f, 0.125f };
+					puff.randomPositionRange = 0.25f;
+					puff.minColor = isDirt ? Vector4{ 0.52f, 0.44f, 0.32f, 0.45f } : Vector4{ 0.88f, 0.90f, 0.92f, 0.48f };
+					puff.maxColor = isDirt ? Vector4{ 0.64f, 0.55f, 0.40f, 0.62f } : Vector4{ 0.96f, 0.98f, 1.00f, 0.65f };
+					puff.minLifeTime = 0.175f;
+					puff.maxLifeTime = 0.35f;
+					puff.minScale = 0.45f;
+					puff.maxScale = 0.85f;
+					puff.endScale = 2.2f;
+					puff.fadeOut = true;
+					pm->Emit("Vortex", legState.contactWorldPos, puff, 80);
+				}
+			}
+		}
+
+		if (flightModel_.WasDragChuteJustDeployed()) {
+			GameSound::GetInstance()->PlayDragChuteDeploy();
+			if (activeCam) {
+				activeCam->Shake(0.16f, 0.45f);
+			}
+		}
+
+		// 高推力＋ブレーキ押下時のタイヤスリップ白煙
+		const float brakeSmoke = flightModel_.GetFrameBrakeSmokeIntensity();
+		if (brakeSmoke > 0.12f && pm && !isGameOver_) {
+			const auto& lLeg = flightModel_.GetGearLegState(GearLeg::MainL);
+			const auto& rLeg = flightModel_.GetGearLegState(GearLeg::MainR);
+			const FlightModel::GearLegState* mainPair[2] = { &lLeg, &rLeg };
+			for (const FlightModel::GearLegState* ls : mainPair) {
+				if (!ls->onGround || ls->broken) { continue; }
+				ParticleParameters smoke{};
+				smoke.minVelocity = { -0.07f, 0.02f, -0.07f };
+				smoke.maxVelocity = { 0.07f, 0.11f, 0.07f };
+				smoke.randomPositionRange = 0.18f;
+				smoke.minColor = { 0.88f, 0.90f, 0.94f, 0.32f * brakeSmoke };
+				smoke.maxColor = { 0.98f, 0.99f, 1.00f, 0.50f * brakeSmoke };
+				smoke.minLifeTime = 0.15f;
+				smoke.maxLifeTime = 0.30f;
+				smoke.minScale = 0.35f;
+				smoke.maxScale = 0.65f;
+				smoke.endScale = 1.6f;
+				smoke.fadeOut = true;
+				pm->Emit("Vortex", ls->contactWorldPos, smoke, 20);
+			}
+		}
+
+		// 未舗装路滑走の砂煙ダスト
+		const float dirtDust = flightModel_.GetFrameDirtDustIntensity();
+		if (dirtDust > 0.08f && pm && !isGameOver_) {
+			const FlightModel::GearLegState* legsPtr[3] = { &noseLeg, &mainLLeg, &mainRLeg };
+			for (const FlightModel::GearLegState* ls : legsPtr) {
+				if (!ls->onGround || ls->broken || ls->surfaceMaterial != SurfaceMaterial::DirtGrass) { continue; }
+				ParticleParameters dust{};
+				dust.minVelocity = { -0.11f, 0.03f, -0.11f };
+				dust.maxVelocity = { 0.11f, 0.16f, 0.11f };
+				dust.randomPositionRange = 0.35f;
+				dust.minColor = { 0.50f, 0.42f, 0.30f, 0.28f * dirtDust };
+				dust.maxColor = { 0.62f, 0.54f, 0.38f, 0.45f * dirtDust };
+				dust.minLifeTime = 0.225f;
+				dust.maxLifeTime = 0.425f;
+				dust.minScale = 0.6f;
+				dust.maxScale = 1.2f;
+				dust.endScale = 2.8f;
+				dust.fadeOut = true;
+				pm->Emit("Vortex", ls->contactWorldPos, dust, 20);
+			}
+		}
+
+		// 滑走路面粗さによる微細振動シェイク
+		const float rollIntensity = flightModel_.GetFrameRollRoughness() * std::clamp(flightModel_.GetFrameRollSpeed() / 60.0f, 0.0f, 1.0f);
+		if (flightModel_.IsOnGround() && rollIntensity > 0.04f && activeCam && !isGameOver_) {
+			activeCam->Shake(0.04f, 0.14f * rollIntensity);
+		}
+
+		// 胴体着陸・擦過時の火花＆黒煙＆動的ライト
+		const float scrapeInt = flightModel_.GetFrameScrapeIntensity();
+		if (scrapeInt > 0.08f && !isGameOver_) {
+			const Vector3& scrapePos = flightModel_.GetFrameScrapeWorldPos();
+			const Vector3 revDir = Multiply(-1.0f, flightModel_.GetForwardDirection());
+			if (pm) {
+				ParticleParameters spark{};
+				spark.minVelocity = Add(Multiply(0.30f, revDir), { -0.125f, 0.075f, -0.125f });
+				spark.maxVelocity = Add(Multiply(0.90f, revDir), { 0.125f, 0.275f, 0.125f });
+				spark.randomPositionRange = 0.4f;
+				spark.minColor = { 1.00f, 0.72f, 0.18f, 0.90f };
+				spark.maxColor = { 1.00f, 0.92f, 0.45f, 1.00f };
+				spark.minLifeTime = 0.07f;
+				spark.maxLifeTime = 0.16f;
+				spark.minScale = 0.12f;
+				spark.maxScale = 0.24f;
+				spark.endScale = 0.03f;
+				spark.fadeOut = true;
+				spark.isStretched = true;
+				spark.stretchFactor = 5.0f;
+				spark.stretchDir = revDir;
+				pm->Emit("Vortex", scrapePos, spark, (scrapeInt > 0.45f) ? 60 : 40);
+
+				ParticleParameters darkSmoke{};
+				darkSmoke.minVelocity = { -0.075f, 0.04f, -0.075f };
+				darkSmoke.maxVelocity = { 0.075f, 0.14f, 0.075f };
+				darkSmoke.randomPositionRange = 0.4f;
+				darkSmoke.minColor = { 0.18f, 0.18f, 0.18f, 0.28f * scrapeInt };
+				darkSmoke.maxColor = { 0.32f, 0.32f, 0.32f, 0.45f * scrapeInt };
+				darkSmoke.minLifeTime = 0.225f;
+				darkSmoke.maxLifeTime = 0.425f;
+				darkSmoke.minScale = 0.55f;
+				darkSmoke.maxScale = 1.05f;
+				darkSmoke.endScale = 2.4f;
+				darkSmoke.fadeOut = true;
+				pm->Emit("Vortex", scrapePos, darkSmoke, 20);
+			}
+			if (activeCam) {
+				activeCam->Shake(0.06f, 0.24f * scrapeInt);
+			}
+			if (PointLight* pLight = Object3dCommon::GetInstance()->GetPointLightData()) {
+				if (!sScrapeLightActive && pLight->intensity < 3.0f) {
+					pLight->position = scrapePos;
+					pLight->color = { 1.0f, 0.58f, 0.15f, 1.0f };
+					pLight->intensity = 2.8f * scrapeInt;
+					pLight->radius = 9.0f;
+					sScrapeLightActive = true;
+				} else if (sScrapeLightActive && pLight->intensity <= 3.0f) {
+					pLight->position = scrapePos;
+					pLight->color = { 1.0f, 0.58f, 0.15f, 1.0f };
+					pLight->intensity = 2.8f * scrapeInt;
+					pLight->radius = 9.0f;
+				}
+			}
+		} else if (sScrapeLightActive) {
+			if (PointLight* pLight = Object3dCommon::GetInstance()->GetPointLightData()) {
+				if (pLight->intensity <= 3.0f) {
+					pLight->intensity = 0.0f;
+				}
+			}
+			sScrapeLightActive = false;
+		}
+		(void)af;
 	}
 
 	// ビジュアルモデルの更新
@@ -297,6 +489,9 @@ void StageScene::UpdateFlightAndEffects(float gameDeltaTime) {
 
 	// 破片オブジェクト群の物理シミュレーション更新
 	DebrisManager::GetInstance()->Update(gameDeltaTime);
+
+	// 破断箇所から尾を引くベイパー・燃料ミスト・残留火花の更新
+	UpdateBreakSiteTrails(gameDeltaTime);
 
 	// Blender MCP リアルタイム同期の更新
 	TerrainSyncManager::GetInstance()->Update();
@@ -399,6 +594,7 @@ void StageScene::ApplyMissionLiveSyncUpdate() {
 
 	auto& missionManager = MissionManager::GetInstance();
 	missionManager.ApplyLiveMissionData(liveData, livePath);
+	SyncAirfieldsAndTerrain(liveData);
 
 	if (restartRequested) {
 		GameResult::GetInstance().isRetry = true;
@@ -407,7 +603,22 @@ void StageScene::ApplyMissionLiveSyncUpdate() {
 	}
 
 	if (combatBootSequence_.IsWaitingForSpace()) {
-		flightModel_.SetPosition(liveData.playerPosition);
+		Vector3 syncPos = liveData.playerPosition;
+		if (liveData.playerStartOnGround) {
+			float landY = terrainChunkManager_ && terrainChunkManager_->IsLoaded()
+				? terrainChunkManager_->GetTerrainHeightAt(syncPos.x, syncPos.z, syncPos.y)
+				: syncPos.y;
+			float deckY = 0.0f;
+			if (airfieldManager_.QueryDeckHeightAt(syncPos.x, syncPos.z, deckY)) {
+				landY = (std::max)(landY, deckY);
+			}
+			syncPos.y = landY + flightModel_.GetAirframe().GetGearHeight();
+			flightModel_.SetGroundElevation(landY);
+			flightModel_.ForceGearExtended();
+			flightModel_.SetVelocity({ 0.0f, 0.0f, 0.0f });
+			player_.ResetForSortie(0.0f, flightModel_.GetForwardDirection(), true);
+		}
+		flightModel_.SetPosition(syncPos);
 		const float yawRad = liveData.playerYawDeg * StageRadioDefaults::kDegToRad;
 		const float halfYaw = yawRad * StageRadioDefaults::kHalfAngleFactor;
 		flightModel_.SetOrientation({
@@ -416,6 +627,10 @@ void StageScene::ApplyMissionLiveSyncUpdate() {
 			StageRadioDefaults::kZeroTimeLimit,
 			std::cos(halfYaw)
 		});
+		if (liveData.playerStartOnGround) {
+			flightModel_.SetVelocity({ 0.0f, 0.0f, 0.0f });
+			player_.ResetForSortie(0.0f, flightModel_.GetForwardDirection(), true);
+		}
 		player_.ResetMouseAimToForward();
 	}
 
@@ -490,6 +705,16 @@ void StageScene::UpdateCombatAndMission(float gameDeltaTime) {
 		if (activeMission.minAmmoReserve > 0 && player_.GetGunPod().GetCurrentAmmo() < activeMission.minAmmoReserve) {
 			player_.GetGunPod().ReplenishAmmo();
 		}
+		if (activeMission.autoReplenishMissiles) {
+			if (MissileLauncher* launcher = player_.GetMissileLauncher();
+			    launcher && launcher->GetCurrentMissiles() <= 0 && missileManager_.GetActiveMissileCount() == 0) {
+				launcher->ReplenishMissiles();
+			}
+		}
+		if (activeMission.autoReplenishCountermeasures &&
+		    player_.GetCountermeasures().GetRemainingAmmo() < 6) {
+			player_.GetCountermeasures().Replenish();
+		}
 
 		bool aimMovedThisFrame = false;
 		Input* input = Input::GetInstance();
@@ -510,6 +735,18 @@ void StageScene::UpdateCombatAndMission(float gameDeltaTime) {
 			prevAimDir_ = curAimDir;
 		}
 
+		frameActionTelemetry_.throttle = player_.GetThrottle();
+		frameActionTelemetry_.isWepActive = flightModel_.IsWepActive();
+		frameActionTelemetry_.aimMoved = aimMovedThisFrame;
+		frameActionTelemetry_.isMissileSelected = player_.IsMissileSelected();
+		frameActionTelemetry_.missileLocked = missileManager_.IsLocked();
+		frameActionTelemetry_.isOnGround = flightModel_.IsOnGround() || flightModel_.IsBellyOnGround();
+		frameActionTelemetry_.speedMps = flightModel_.GetSpeed();
+		if (input) {
+			frameActionTelemetry_.cameraZoomToggled = input->TriggerMouse(1);
+			frameActionTelemetry_.freeViewHeld = input->PushKey(DIK_C);
+		}
+
 		missionManager.EvaluateObjectives(
 			flightModel_.GetPosition(),
 			playerHP_,
@@ -520,7 +757,8 @@ void StageScene::UpdateCombatAndMission(float gameDeltaTime) {
 			gameDeltaTime,
 			player_.GetThrottle(),
 			aimMovedThisFrame,
-			radioCommunicator_.IsActive()
+			radioCommunicator_.IsActive(),
+			&frameActionTelemetry_
 		);
 		missionManager.EvaluateTriggers(
 			flightModel_.GetPosition(),
@@ -609,7 +847,7 @@ void StageScene::UpdateRadioCommunications(float gameDeltaTime) {
 	if (sortieIntroTimer_ < sortieIntroDuration_ ||
 	    isGameOver_ ||
 	    isMissionCleared_ ||
-	    endSequence_ != StageEndSequence::None) {
+	    GetEndSequence() != StageEndSequence::None) {
 		return;
 	}
 
@@ -672,8 +910,9 @@ void StageScene::UpdateCamera(float gameDeltaTime) {
 	if (sortieIntroTimer_ < sortieIntroDuration_) {
 		combatBootSequence_.Update(gameDeltaTime);
 
-		if (combatBootSequence_.IsWaitingForSpace()) {
-			sortieIntroTimer_ = 0.0f;
+		const bool startOnGround = MissionManager::GetInstance().GetCurrentMission().playerStartOnGround;
+		if (combatBootSequence_.IsWaitingForSpace() || startOnGround) {
+			sortieIntroTimer_ = combatBootSequence_.IsWaitingForSpace() ? 0.0f : combatBootSequence_.GetTimer();
 			flightModel_.SetVelocity({ 0.0f, 0.0f, 0.0f });
 		} else {
 			sortieIntroTimer_ = combatBootSequence_.GetTimer();
@@ -721,15 +960,18 @@ void StageScene::UpdateCamera(float gameDeltaTime) {
 				lookTarget = Lerp(startLookTarget, endLookTarget, smoothOrbit);
 			}
 
+			if (startOnGround) {
+				camPos.y = (std::max)(camPos.y, flightModel_.GetGroundElevation() + 1.5f);
+			}
 			playerCamera_.SnapTo(camPos, lookTarget);
 		}
-	} else if (endSequence_ == StageEndSequence::Clear_TacticalMapZoom) {
+	} else if (GetEndSequence() == StageEndSequence::Clear_TacticalMapZoom) {
 		float zoomProg = std::clamp((endSeqTimer_ - 2.8f) / 1.5f, 0.0f, 1.0f);
 		float easeZoom = zoomProg * zoomProg;
 		Vector3 mapCamPos = { pos.x, pos.y + 25.0f + 1600.0f * easeZoom, pos.z };
 		Vector3 mapLookTarget = { pos.x, pos.y, pos.z + 0.1f };
 		playerCamera_.SnapTo(mapCamPos, mapLookTarget);
-	} else if (isGameOver_ && endSequence_ != StageEndSequence::TimeOver_Abort && endSequence_ != StageEndSequence::TimeOver_Withdraw) {
+	} else if (isGameOver_ && GetEndSequence() != StageEndSequence::TimeOver_Abort && GetEndSequence() != StageEndSequence::TimeOver_Withdraw) {
 		// エースコンバット風 撃墜・炎上追尾カメラ
 		Vector3 velDir = gameOverVelocity_;
 		Vector3 horizDir = { velDir.x, 0.0f, velDir.z };
@@ -875,6 +1117,20 @@ void StageScene::UpdateDebugAndStatusUI(float gameDeltaTime) {
 			flightModel_.GetDamageModel().ProcessHit(DamagePart::Wing1_R, 999.0f);
 			flightModel_.GetDamageModel().ProcessHit(DamagePart::Wing2_R, 999.0f);
 		}
+		if (ImGui::Button("Break L Wingtip")) {
+			flightModel_.GetDamageModel().ProcessHit(DamagePart::Wing2_L, 999.0f);
+		}
+		ImGui::SameLine();
+		if (ImGui::Button("Break R Wingtip")) {
+			flightModel_.GetDamageModel().ProcessHit(DamagePart::Wing2_R, 999.0f);
+		}
+		if (ImGui::Button("Rip Flaps")) {
+			flightModel_.GetAirframe().BreakFlaps(flightModel_.GetFlapPosition() > 0.1f ? -1.0f : 1.0f);
+		}
+		ImGui::SameLine();
+		if (ImGui::Button("Rip Gear")) {
+			flightModel_.GetAirframe().BreakGear(flightModel_.GetGearPosition() > 0.1f ? -1.0f : 1.0f);
+		}
 		if (ImGui::Button("Destroy Engine")) {
 			flightModel_.GetDamageModel().ProcessHit(DamagePart::Engine1, 999.0f);
 		}
@@ -914,7 +1170,7 @@ void StageScene::UpdateDebugAndStatusUI(float gameDeltaTime) {
 		}
 
 		float sens = mouseAimCtrl.GetSensitivity();
-		if (ImGui::SliderFloat("Sensitivity", &sens, 0.01f, 1.0f, "%.3f")) {
+		if (ImGui::SliderFloat("Sensitivity", &sens, 0.005f, 0.25f, "%.3f")) {
 			mouseAimCtrl.SetSensitivity(sens);
 		}
 		Vector3 tDir = mouseAimCtrl.GetTargetDirection();
@@ -1198,12 +1454,22 @@ void StageScene::UpdateDebugAndStatusUI(float gameDeltaTime) {
 // ============================================================
 void StageScene::UpdatePostEffects(float deltaTime) {
 	// ゲームオーバー演出やクリア演出のポストエフェクトは UpdateEndSequence で一元管理するためここでは干渉しない
-	if (isGameOver_ || endSequence_ != StageEndSequence::None) {
+	if (isGameOver_ || GetEndSequence() != StageEndSequence::None) {
 		return;
 	}
 
 	PostEffect* postEffect = PostEffect::GetInstance();
 	postEffect->ClearActiveEffects();
+
+	// 破損・被弾時の瞬間ショック波形 (0..1)
+	if (damageFlashTimer_ > 0.0f) {
+		damageFlashTimer_ = (std::max)(0.0f, damageFlashTimer_ - deltaTime);
+	}
+	float impactKick = 0.0f;
+	if (damageFlashTimer_ > 0.0f) {
+		const float normT = std::clamp(damageFlashTimer_ / (std::max)(0.01f, damageFlashDuration_), 0.0f, 1.0f);
+		impactKick = normT * normT * damageFlashStrength_;
+	}
 
 	// 1. ナイトビジョン モード
 	if (isNvdActive_) {
@@ -1241,7 +1507,7 @@ void StageScene::UpdatePostEffects(float deltaTime) {
 
 		ActivePostEffect ab;
 		ab.type = PostEffectType::kChromaticAberration;
-		ab.intensity = 0.015f;
+		ab.intensity = 0.015f + 0.011f * impactKick;
 		postEffect->AddActiveEffect(ab);
 
 		ActivePostEffect dist;
@@ -1253,8 +1519,8 @@ void StageScene::UpdatePostEffects(float deltaTime) {
 		float bootScan = 0.030f;
 		float bootAberration = 0.004f;
 		float bootVignette = 0.40f;
-		float bloomStrength = 0.50f;  // 通常戦闘飛行時の適正ブルーム強度
-		float bloomThreshold = 0.90f; // 機体ボディが白飛び・まぶしく発光しない適正なしきい値
+		float bloomStrength = 0.35f;  // 通常戦闘飛行時の適正ブルーム強度
+		float bloomThreshold = 1.60f; // HDR空や機体ボディが過剰に白飛び発光しないしきい値
 
 		if (sortieIntroTimer_ < sortieIntroDuration_) {
 			bootVignette = 0.55f;
@@ -1269,21 +1535,21 @@ void StageScene::UpdatePostEffects(float deltaTime) {
 				bootScan = 0.08f * (1.0f - t * 0.4f);
 				bootAberration = 0.012f * (1.0f - t * 0.5f);
 				bootBloom = 2.0f;
-				bloomStrength = 1.0f;
-				bloomThreshold = 0.75f;
+				bloomStrength = 0.65f;
+				bloomThreshold = 1.35f;
 			} else if (sortieIntroTimer_ < 3.40f) {
 				bootBloom = 1.8f;
 				bootScan = 0.040f;
 				bootAberration = 0.006f;
-				bloomStrength = 0.90f;
-				bloomThreshold = 0.75f;
+				bloomStrength = 0.55f;
+				bloomThreshold = 1.35f;
 			} else if (sortieIntroTimer_ >= 4.55f && sortieIntroTimer_ <= 4.80f) {
 				float flashT = (sortieIntroTimer_ - 4.55f) / 0.25f;
 				float pulse = std::sin(flashT * 3.14159f);
 				bootBloom = 1.8f + 0.8f * pulse;
 				bootAberration = 0.012f * pulse;
-				bloomStrength = 0.90f;
-				bloomThreshold = 0.75f;
+				bloomStrength = 0.55f;
+				bloomThreshold = 1.35f;
 			}
 		}
 
@@ -1304,8 +1570,16 @@ void StageScene::UpdatePostEffects(float deltaTime) {
 
 		ActivePostEffect ab;
 		ab.type = PostEffectType::kChromaticAberration;
-		ab.intensity = bootAberration;
+		ab.intensity = bootAberration + 0.011f * impactKick;
 		postEffect->AddActiveEffect(ab);
+
+		if (impactKick > 0.01f) {
+			ActivePostEffect radial;
+			radial.type = PostEffectType::kRadialBlur;
+			radial.kernelSize = 6;
+			radial.intensity = 0.018f * impactKick;
+			postEffect->AddActiveEffect(radial);
+		}
 
 		ActivePostEffect vig;
 		vig.type = PostEffectType::kVignette;
@@ -1330,7 +1604,7 @@ void StageScene::UpdatePostEffects(float deltaTime) {
 	}
 
 	// 3. Gフォースによるビネット
-	if (!isMissionCleared_ && endSequence_ == StageEndSequence::None) {
+	if (!isMissionCleared_ && GetEndSequence() == StageEndSequence::None) {
 		float blackout = flightModel_.GetBlackoutFactor();
 		float redout = flightModel_.GetRedoutFactor();
 		if (blackout > 0.0f || redout > 0.0f) {
@@ -1365,7 +1639,7 @@ void StageScene::UpdatePostEffects(float deltaTime) {
 		!isMissionCleared_ &&
 		!isMissionFailed_ &&
 		!isGameOver_ &&
-		endSequence_ == StageEndSequence::None &&
+		GetEndSequence() == StageEndSequence::None &&
 		!combatBootSequence_.IsWaitingForSpace();
 	hudData.showReticles = showGameplayReticles;
 	hudData.mouseAimEnabled = player_.IsMouseAimEnabled() && showGameplayReticles;
@@ -1387,10 +1661,21 @@ void StageScene::UpdatePostEffects(float deltaTime) {
 		}
 	}
 
-	const float groundY = (!isFreeFlightMode_ && terrainChunkManager_ && terrainChunkManager_->IsLoaded())
-		? terrainChunkManager_->GetTerrainHeightAt(flightModel_.GetPosition().x, flightModel_.GetPosition().z, 0.0f)
-		: flightModel_.GetGroundElevation();
-	const float currentAgl = (std::max)(0.0f, flightModel_.GetPosition().y - groundY);
+	const GroundSurfaceSample surfaceSample = flightModel_.QueryGroundAt(flightModel_.GetPosition().x, flightModel_.GetPosition().z);
+	const float surfaceFloorY = (surfaceSample.hasWater && surfaceSample.waterY > surfaceSample.heightY)
+		? surfaceSample.waterY
+		: surfaceSample.heightY;
+	const float rawAgl = (std::max)(0.0f, flightModel_.GetPosition().y - surfaceFloorY);
+	const float currentAgl = (flightModel_.IsOnGround() || flightModel_.IsBellyOnGround())
+		? 0.0f
+		: (std::min)(rawAgl, flightModel_.GetCurrentGroundAgl());
+
+	hudData.showFlightPathMarker =
+		showGameplayReticles &&
+		!flightModel_.IsOnGround() &&
+		!flightModel_.IsBellyOnGround() &&
+		(flightModel_.IsGearDesired() || currentAgl < 300.0f) &&
+		flightModel_.GetSpeed() > 15.0f;
 
 	if (!isGameOver_ &&
 	    !combatBootSequence_.IsWaitingForSpace()) {
@@ -1446,6 +1731,11 @@ void StageScene::UpdatePostEffects(float deltaTime) {
 				marker.label = "UNKNOWN FIGHTER [WESTERN]";
 				marker.color = { 1.00f, 0.28f, 0.26f, 0.98f };
 				marker.showLeadSight = true;
+				break;
+			case AIType::BarrageBalloon:
+				marker.label = "TARGET BALLOON";
+				marker.color = { 1.00f, 0.62f, 0.18f, 0.98f };
+				marker.showLeadSight = false;
 				break;
 			default:
 				if (enemy->GetAIType() == AIType::ChaseAttack) {
@@ -1521,7 +1811,20 @@ void StageScene::UpdatePostEffects(float deltaTime) {
 			hudData.targetMarkers.push_back(std::move(marker));
 		}
 		for (const auto& obj : objectives) {
-			if (obj.status != ObjectiveStatus::Active || obj.type != ObjectiveType::ReachArea) {
+			if (obj.status != ObjectiveStatus::Active) {
+				continue;
+			}
+			if (obj.type == ObjectiveType::LandAtAirfield) {
+				StageHUDTargetMarker marker{};
+				marker.worldPos = obj.areaCenter;
+				marker.velocity = { 0.0f, 0.0f, 0.0f };
+				marker.label = "LANDING RUNWAY";
+				marker.color = { 0.25f, 0.95f, 0.85f, 0.98f };
+				marker.showLeadSight = false;
+				hudData.targetMarkers.push_back(std::move(marker));
+				continue;
+			}
+			if (obj.type != ObjectiveType::ReachArea) {
 				continue;
 			}
 			if (obj.enableBoundaryLineCheck) {
@@ -1576,7 +1879,10 @@ void StageScene::UpdatePostEffects(float deltaTime) {
 			currentAgl,
 			flightModel_.GetPosition().y,
 			hudData.showPullUpAlert,
-			hudData.showHighAltCaution);
+			hudData.showHighAltCaution,
+			flightModel_.IsOnGround() || flightModel_.IsBellyOnGround(),
+			flightModel_.IsGearDesired(),
+			flightModel_.GetVelocity().y);
 	}
 
 	hudData.hitMarkerTimer = hitMarkerTimer_;
@@ -1606,6 +1912,30 @@ void StageScene::UpdatePostEffects(float deltaTime) {
 		}
 	}
 
+	{
+		hudData.controlGuide.enabled = currentMission.showControlGuide && showGameplayReticles;
+		hudData.controlGuide.mode = controlGuideMode_;
+		hudData.controlGuide.isWepActive = flightModel_.IsWepActive();
+		hudData.controlGuide.isMissileSelected = player_.IsMissileSelected();
+		hudData.controlGuide.isMissileLocked = missileManager_.IsLocked();
+		hudData.controlGuide.isFiringGun = player_.IsFiringThisFrame();
+		hudData.controlGuide.flapMode = static_cast<int>(flightModel_.GetFlapMode());
+		hudData.controlGuide.airBrakeActive = flightModel_.IsAirBrakeDesired();
+		hudData.controlGuide.gearDesired = flightModel_.IsGearDesired();
+		hudData.controlGuide.dragChuteDeployed = (flightModel_.GetAirframe().GetDragChuteState() == DragChuteState::Deploying || flightModel_.GetAirframe().GetDragChuteState() == DragChuteState::Deployed);
+		hudData.controlGuide.aoaLimiterEnabled = flightModel_.IsAoALimiterEnabled();
+		hudData.controlGuide.aoaLimiterActive = flightModel_.IsAoALimiterActive();
+		hudData.controlGuide.countermeasureAmmo = player_.GetCountermeasures().GetRemainingAmmo();
+		hudData.controlGuide.isZoomed = playerCamera_.IsZoomed();
+		hudData.controlGuide.isFreeView = playerCamera_.GetFreeViewActive();
+		hudData.controlGuide.isNvdActive = isNvdActive_;
+		hudData.controlGuide.mouseAimEnabled = player_.IsMouseAimEnabled();
+		hudData.controlGuide.instructorEnabled = player_.GetFlightInstructor().IsEnabled();
+		hudData.controlGuide.manualPitchActive = std::fabs(currentPlayerCmd_.manualPitch) > 0.01f;
+		hudData.controlGuide.manualRollActive = std::fabs(currentPlayerCmd_.manualRoll) > 0.01f;
+		hudData.controlGuide.manualYawActive = std::fabs(currentPlayerCmd_.manualYaw) > 0.01f;
+	}
+
 	hud_.Update(deltaTime, hudData);
 
 	// 5. War Thunder風フライト計器UIの更新
@@ -1613,7 +1943,7 @@ void StageScene::UpdatePostEffects(float deltaTime) {
 	const MissileLauncher* launcher = player_.GetMissileLauncher();
 	infoData.throttle = player_.GetThrottle();
 	infoData.normalThrottleLimit = flightModel_.GetNormalThrottleLimit();
-	infoData.isWepActive = (infoData.throttle > infoData.normalThrottleLimit + 0.005f);
+	infoData.isWepActive = flightModel_.IsWepActive();
 	infoData.speed = flightModel_.GetSpeed();
 	infoData.currentAmmo = player_.GetGunPod().GetCurrentAmmo();
 	infoData.maxAmmo = player_.GetGunPod().GetMaxAmmo();
@@ -1636,8 +1966,14 @@ void StageScene::UpdatePostEffects(float deltaTime) {
 	infoData.gearPosition = flightModel_.GetGearPosition();
 	infoData.gearOverspeed = flightModel_.IsGearOverspeed();
 	infoData.gearDamaged = flightModel_.IsGearDamaged();
+	infoData.gearLegBroken[0] = flightModel_.GetAirframe().IsGearLegBroken(GearLeg::Nose);
+	infoData.gearLegBroken[1] = flightModel_.GetAirframe().IsGearLegBroken(GearLeg::MainL);
+	infoData.gearLegBroken[2] = flightModel_.GetAirframe().IsGearLegBroken(GearLeg::MainR);
 	infoData.isOnGround = flightModel_.IsOnGround();
+	infoData.isBellyOnGround = flightModel_.IsBellyOnGround();
 	infoData.isWheelBrakeActive = flightModel_.IsWheelBrakeActive();
+	infoData.dragChuteState = static_cast<int>(flightModel_.GetAirframe().GetDragChuteState());
+	infoData.verticalSpeedMps = flightModel_.GetVelocity().y;
 	infoData.aoaLimiterEnabled = flightModel_.IsAoALimiterEnabled();
 	infoData.aoaLimiterActive = flightModel_.IsAoALimiterActive();
 	infoUI_.Update(deltaTime, infoData);

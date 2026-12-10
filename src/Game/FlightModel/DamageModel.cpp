@@ -497,9 +497,51 @@ void DamageModel::ApplyChainDamage(DamagePart hitPart, float damage, HitResult& 
 // ============================================================
 // パーツ撃破時の効果
 // ============================================================
+void DamageModel::ForceDestroyPart(DamagePart part)
+{
+	const int idx = static_cast<int>(part);
+	if (idx < 0 || idx >= kPartCount) {
+		return;
+	}
+	DamagePartState& st = partStates_[idx];
+	if (!st.HasFlag(PartStatus::Destroyed)) {
+		st.currentHP = 0.0f;
+		st.SetFlag(PartStatus::Destroyed);
+	}
+}
+
 void DamageModel::ApplyOnKillEffects(DamagePart part, float /*totalDamage*/, HitResult& result)
 {
 	switch (part) {
+	case DamagePart::Wing_L:
+		ForceDestroyPart(DamagePart::Wing1_L);
+		ForceDestroyPart(DamagePart::Wing2_L);
+		ForceDestroyPart(DamagePart::Aileron_L);
+		break;
+
+	case DamagePart::Wing1_L:
+		ForceDestroyPart(DamagePart::Wing2_L);
+		ForceDestroyPart(DamagePart::Aileron_L);
+		break;
+
+	case DamagePart::Wing_R:
+		ForceDestroyPart(DamagePart::Wing1_R);
+		ForceDestroyPart(DamagePart::Wing2_R);
+		ForceDestroyPart(DamagePart::Aileron_R);
+		break;
+
+	case DamagePart::Wing1_R:
+		ForceDestroyPart(DamagePart::Wing2_R);
+		ForceDestroyPart(DamagePart::Aileron_R);
+		break;
+
+	case DamagePart::Tail:
+		ForceDestroyPart(DamagePart::Fin);
+		ForceDestroyPart(DamagePart::Rudder);
+		ForceDestroyPart(DamagePart::Elevator0);
+		ForceDestroyPart(DamagePart::Elevator1);
+		break;
+
 	case DamagePart::Engine1:
 		// エンジン破壊 → 高確率で火災
 		if (RandomFloat() < 0.7f) {
@@ -588,7 +630,257 @@ void DamageModel::UpdateEffects(float dt)
 // ============================================================
 // 地面との物理衝突判定および部位別ダメージ処理
 // ============================================================
-void DamageModel::ProcessGroundCollision(
+// ============================================================
+// サブステップ対応 多点剛体地面接触ソルバ
+// ============================================================
+bool DamageModel::ProcessGroundCollisionStep(
+	MyMath::Vector3& position,
+	const MyMath::Quaternion& orientation,
+	const MyMath::Vector3& velocity,
+	const MyMath::Vector3& angularVelocity,
+	float dt,
+	float totalMass,
+	const std::function<GroundSurfaceSample(float, float)>& surfaceQuery,
+	MyMath::Vector3& outWorldForce,
+	MyMath::Vector3& outLocalTorque,
+	GroundContactTelemetry& outTelemetry)
+{
+	outWorldForce = { 0.0f, 0.0f, 0.0f };
+	outLocalTorque = { 0.0f, 0.0f, 0.0f };
+	outTelemetry = {};
+
+	const MyMath::Vector3 right = {
+		1.0f - 2.0f * (orientation.y * orientation.y + orientation.z * orientation.z),
+		2.0f * (orientation.x * orientation.y + orientation.w * orientation.z),
+		2.0f * (orientation.x * orientation.z - orientation.w * orientation.y)
+	};
+	const MyMath::Vector3 up = {
+		2.0f * (orientation.x * orientation.y - orientation.w * orientation.z),
+		1.0f - 2.0f * (orientation.x * orientation.x + orientation.z * orientation.z),
+		2.0f * (orientation.y * orientation.z + orientation.w * orientation.x)
+	};
+	const MyMath::Vector3 forward = {
+		2.0f * (orientation.x * orientation.z + orientation.w * orientation.y),
+		2.0f * (orientation.y * orientation.z - orientation.w * orientation.x),
+		1.0f - 2.0f * (orientation.x * orientation.x + orientation.y * orientation.y)
+	};
+
+	const float safeMass = (std::max)(1000.0f, totalMass);
+	const float safeDt = (std::max)(dt, 1e-4f);
+	float maxPenetration = 0.0f;
+	bool grounded = false;
+	MyMath::Vector3 scrapePosSum = { 0.0f, 0.0f, 0.0f };
+	float scrapeWeightSum = 0.0f;
+
+	auto applyDirectAbrasion = [&](DamagePart part, float dmg, float hpFloorRatio) {
+		if (isInvulnerable_ || dmg <= 0.0f) {
+			return;
+		}
+		const int idx = static_cast<int>(part);
+		if (idx < 0 || idx >= kPartCount) {
+			return;
+		}
+		DamagePartState& st = partStates_[idx];
+		if (st.HasFlag(PartStatus::Destroyed)) {
+			return;
+		}
+		const float effDmg = dmg * GetMaterialDamageReduction(partDefs_[idx].material) * partDefs_[idx].genericDamageMult;
+		st.currentHP -= effDmg;
+		if (hpFloorRatio > 0.0f) {
+			st.currentHP = (std::max)(st.currentHP, st.maxHP * hpFloorRatio);
+		}
+		if (st.currentHP < st.maxHP * 0.8f) {
+			st.SetFlag(PartStatus::Damaged);
+		}
+		if (st.currentHP <= 0.0f) {
+			st.currentHP = 0.0f;
+			st.SetFlag(PartStatus::Destroyed);
+			HitResult dummy{};
+			ApplyOnKillEffects(part, effDmg, dummy);
+		}
+	};
+
+	auto evalContactPoint = [&](bool isDestroyed, const MyMath::Vector3& localPt,
+		float& partMaxPen, float& partMaxImpactVn, float& partMaxTanSpeed, SurfaceMaterial& partMat) {
+		const MyMath::Vector3 worldPt = {
+			position.x + right.x * localPt.x + up.x * localPt.y + forward.x * localPt.z,
+			position.y + right.y * localPt.x + up.y * localPt.y + forward.y * localPt.z,
+			position.z + right.z * localPt.x + up.z * localPt.y + forward.z * localPt.z
+		};
+		const GroundSurfaceSample surf = surfaceQuery(worldPt.x, worldPt.z);
+		const float pen = (surf.heightY - worldPt.y) * surf.normal.y;
+		if (pen <= 0.0f) {
+			return;
+		}
+
+		// ローカル角速度との外積 v_pt = v_cg + R * (omega_local x r_local)
+		const MyMath::Vector3 rotVelLocal = MyMath::Cross(angularVelocity, localPt);
+		const MyMath::Vector3 vPt = {
+			velocity.x + right.x * rotVelLocal.x + up.x * rotVelLocal.y + forward.x * rotVelLocal.z,
+			velocity.y + right.y * rotVelLocal.x + up.y * rotVelLocal.y + forward.y * rotVelLocal.z,
+			velocity.z + right.z * rotVelLocal.x + up.z * rotVelLocal.y + forward.z * rotVelLocal.z
+		};
+		const float vDotN = MyMath::Dot(vPt, surf.normal);
+		const float vN = -vDotN;
+		const MyMath::Vector3 vTan = {
+			vPt.x - surf.normal.x * vDotN,
+			vPt.y - surf.normal.y * vDotN,
+			vPt.z - surf.normal.z * vDotN
+		};
+		const float tanSpeed = MyMath::Length(vTan);
+
+		partMaxPen = (std::max)(partMaxPen, pen);
+		partMaxImpactVn = (std::max)(partMaxImpactVn, vN);
+		partMaxTanSpeed = (std::max)(partMaxTanSpeed, tanSpeed);
+		partMat = surf.material;
+
+		if (isDestroyed) {
+			return;
+		}
+
+		grounded = true;
+		maxPenetration = (std::max)(maxPenetration, pen);
+
+		constexpr float kHullStiffness = 380000.0f;
+		constexpr float kHullDamper = 42000.0f;
+		float fn = kHullStiffness * pen + kHullDamper * vN;
+		if (pen > 0.08f) {
+			fn += 450000.0f * (pen - 0.08f);
+		}
+		fn = (std::max)(0.0f, fn);
+		const float maxFn = safeMass * ((pen / safeDt) * 0.45f + (std::max)(0.0f, vN) / safeDt + 25.0f);
+		fn = (std::min)(fn, maxFn);
+
+		MyMath::Vector3 fWorld = MyMath::Multiply(fn, surf.normal);
+		const float muBelly = (surf.material == SurfaceMaterial::PavedRunway || surf.material == SurfaceMaterial::Apron)
+			? 0.58f
+			: 0.80f;
+		if (tanSpeed > 0.005f) {
+			const float slipScale = std::tanh(tanSpeed / 0.35f);
+			const float fMag = muBelly * fn * slipScale / tanSpeed;
+			fWorld.x -= vTan.x * fMag;
+			fWorld.y -= vTan.y * fMag;
+			fWorld.z -= vTan.z * fMag;
+		}
+
+		outWorldForce = MyMath::Add(outWorldForce, fWorld);
+		const MyMath::Vector3 fLocal = {
+			MyMath::Dot(fWorld, right),
+			MyMath::Dot(fWorld, up),
+			MyMath::Dot(fWorld, forward)
+		};
+		outLocalTorque = MyMath::Add(outLocalTorque, MyMath::Cross(localPt, fLocal));
+
+		if (tanSpeed > 1.5f) {
+			const float w = tanSpeed * (pen + 0.01f);
+			scrapePosSum.x += worldPt.x * w;
+			scrapePosSum.y += worldPt.y * w;
+			scrapePosSum.z += worldPt.z * w;
+			scrapeWeightSum += w;
+			outTelemetry.maxScrapeSpeed = (std::max)(outTelemetry.maxScrapeSpeed, tanSpeed);
+		}
+		outTelemetry.maxImpactVn = (std::max)(outTelemetry.maxImpactVn, vN);
+	};
+
+	auto applyPartGroundDamage = [&](DamagePart part, float partMaxPen, float partMaxImpactVn, float partMaxTanSpeed, SurfaceMaterial partMat) {
+		if (isInvulnerable_ || partMaxPen <= 0.0f) {
+			return;
+		}
+		// 1. 衝撃ダメージ（強い垂直落下衝突時のみ）
+		if (partMaxImpactVn > 4.5f) {
+			const float excess = partMaxImpactVn - 4.5f;
+			const float impactDps = excess * excess * 18.0f + (partMaxPen > 0.35f ? (partMaxPen - 0.35f) * 200.0f : 0.0f);
+			ProcessHit(part, impactDps * safeDt);
+		}
+		// 2. 水平擦過ダメージ（連鎖抽選を起こさず部位に直接適用・穏やかな胴体着陸ではFuse爆散しない）
+		if (partMaxTanSpeed > 2.0f) {
+			const float terrainMult = (partMat == SurfaceMaterial::DirtGrass) ? 1.25f : 1.0f;
+			const float abrRate = (partMaxTanSpeed * 0.06f + partMaxPen * 8.0f) * terrainMult;
+			const float hpFloor = (part == DamagePart::Fuse && partMaxImpactVn < 5.5f) ? 0.18f : 0.0f;
+			applyDirectAbrasion(part, abrRate * safeDt, hpFloor);
+
+			// 腹ばい高速滑走でエンジン下部損傷・フラップ破損を誘発し、腹ばい再離陸を物理的に抑止
+			if (partMaxTanSpeed > 12.0f && (part == DamagePart::Fuse || part == DamagePart::Tail)) {
+				applyDirectAbrasion(DamagePart::Engine1, partMaxTanSpeed * 0.055f * safeDt, 0.15f);
+				outTelemetry.shouldBreakFlaps = true;
+			}
+			// 高速擦過時の火災・燃料漏れはFPS非依存のポアソン確率
+			if (partMaxTanSpeed > 28.0f && partMaxImpactVn > 2.5f &&
+				(part == DamagePart::Tank1 || part == DamagePart::Tank2 || part == DamagePart::Engine1)) {
+				const float fireProb = 1.0f - std::exp(-0.08f * safeDt);
+				if (RandomFloat() < fireProb) {
+					partStates_[static_cast<int>(part)].SetFlag(PartStatus::OnFire);
+				}
+			}
+		}
+	};
+
+	if (meshCollider_.IsValid()) {
+		for (const auto& part : meshCollider_.GetParts()) {
+			if (part.groundContactPoints.empty()) {
+				continue;
+			}
+			// 部位AABBブロードフェーズ
+			const MyMath::Vector3 cLocal = MyMath::Multiply(0.5f, MyMath::Add(part.localBounds.min, part.localBounds.max));
+			const MyMath::Vector3 hLocal = MyMath::Multiply(0.5f, MyMath::Subtract(part.localBounds.max, part.localBounds.min));
+			const float cWorldX = position.x + right.x * cLocal.x + up.x * cLocal.y + forward.x * cLocal.z;
+			const float cWorldY = position.y + right.y * cLocal.x + up.y * cLocal.y + forward.y * cLocal.z;
+			const float cWorldZ = position.z + right.z * cLocal.x + up.z * cLocal.y + forward.z * cLocal.z;
+			const float extentY = std::fabs(hLocal.x * right.y) + std::fabs(hLocal.y * up.y) + std::fabs(hLocal.z * forward.y);
+			const float centerGroundY = surfaceQuery(cWorldX, cWorldZ).heightY;
+			if (cWorldY - extentY > centerGroundY + 2.5f) {
+				continue;
+			}
+
+			const bool isDestroyed = IsPartDestroyed(part.part);
+			float partMaxPen = 0.0f;
+			float partMaxImpactVn = 0.0f;
+			float partMaxTanSpeed = 0.0f;
+			SurfaceMaterial partMat = SurfaceMaterial::DirtGrass;
+			for (const auto& localPt : part.groundContactPoints) {
+				evalContactPoint(isDestroyed, localPt, partMaxPen, partMaxImpactVn, partMaxTanSpeed, partMat);
+			}
+			applyPartGroundDamage(part.part, partMaxPen, partMaxImpactVn, partMaxTanSpeed, partMat);
+		}
+	} else {
+		for (const auto& col : subColliders_) {
+			const bool isDestroyed = IsPartDestroyed(col.part);
+			float partMaxPen = 0.0f;
+			float partMaxImpactVn = 0.0f;
+			float partMaxTanSpeed = 0.0f;
+			SurfaceMaterial partMat = SurfaceMaterial::DirtGrass;
+			for (int sx = -1; sx <= 1; sx += 2) {
+				for (int sy = -1; sy <= 1; sy += 2) {
+					for (int sz = -1; sz <= 1; sz += 2) {
+						const MyMath::Vector3 localPt = {
+							col.center.x + static_cast<float>(sx) * col.halfSize.x,
+							col.center.y + static_cast<float>(sy) * col.halfSize.y,
+							col.center.z + static_cast<float>(sz) * col.halfSize.z
+						};
+						evalContactPoint(isDestroyed, localPt, partMaxPen, partMaxImpactVn, partMaxTanSpeed, partMat);
+					}
+				}
+			}
+			applyPartGroundDamage(col.part, partMaxPen, partMaxImpactVn, partMaxTanSpeed, partMat);
+		}
+	}
+
+	if (maxPenetration > 0.05f) {
+		position.y += (maxPenetration - 0.05f) * 0.65f;
+	}
+
+	outTelemetry.grounded = grounded;
+	outTelemetry.maxPenetration = maxPenetration;
+	if (scrapeWeightSum > 1e-6f) {
+		outTelemetry.scrapeWorldPos = MyMath::Multiply(1.0f / scrapeWeightSum, scrapePosSum);
+	} else {
+		outTelemetry.scrapeWorldPos = position;
+	}
+
+	return grounded;
+}
+
+bool DamageModel::ProcessGroundCollision(
 	MyMath::Vector3& position,
 	const MyMath::Quaternion& orientation,
 	MyMath::Vector3& velocity,
@@ -596,106 +888,27 @@ void DamageModel::ProcessGroundCollision(
 	float dt,
 	float groundY)
 {
-	if (isInvulnerable_) {
-		return;
-	}
-
-	float speed = MyMath::Length(velocity);
-
-	// クォータニオンから機体のローカル3軸方向ベクトルを計算
-	MyMath::Vector3 right = {
-		1.0f - 2.0f * (orientation.y * orientation.y + orientation.z * orientation.z),
-		2.0f * (orientation.x * orientation.y + orientation.w * orientation.z),
-		2.0f * (orientation.x * orientation.z - orientation.w * orientation.y)
+	MyMath::Vector3 worldForce{};
+	MyMath::Vector3 localTorque{};
+	GroundContactTelemetry telemetry{};
+	auto flatQuery = [groundY](float, float) {
+		GroundSurfaceSample s{};
+		s.heightY = groundY;
+		s.normal = { 0.0f, 1.0f, 0.0f };
+		s.material = SurfaceMaterial::DirtGrass;
+		s.roughness = 0.30f;
+		return s;
 	};
-	MyMath::Vector3 up = {
-		2.0f * (orientation.x * orientation.y - orientation.w * orientation.z),
-		1.0f - 2.0f * (orientation.x * orientation.x + orientation.z * orientation.z),
-		2.0f * (orientation.y * orientation.z + orientation.w * orientation.x)
-	};
-	MyMath::Vector3 forward = {
-		2.0f * (orientation.x * orientation.z + orientation.w * orientation.y),
-		2.0f * (orientation.y * orientation.z - orientation.w * orientation.x),
-		1.0f - 2.0f * (orientation.x * orientation.x + orientation.y * orientation.y)
-	};
-
-	float maxPenetration = 0.0f;
-	bool grounded = false;
-	MyMath::Vector3 totalGroundTorque = { 0.0f, 0.0f, 0.0f };
-
-	for (const auto& col : subColliders_) {
-		bool isDestroyed = IsPartDestroyed(col.part);
-
-		// サブコライダーの中心ワールド座標
-		MyMath::Vector3 centerWorld = {
-			position.x + right.x * col.center.x + up.x * col.center.y + forward.x * col.center.z,
-			position.y + right.y * col.center.x + up.y * col.center.y + forward.y * col.center.z,
-			position.z + right.z * col.center.x + up.z * col.center.y + forward.z * col.center.z
-		};
-
-		// 垂直方向への半サイズ幅
-		float extentY = std::fabs(col.halfSize.x * right.y) +
-		                std::fabs(col.halfSize.y * up.y) +
-		                std::fabs(col.halfSize.z * forward.y);
-
-		float lowestY = centerWorld.y - extentY;
-
-		if (lowestY < groundY) {
-			float penetration = groundY - lowestY;
-
-			// 破壊されたパーツは剛性を失って挫屈するため、機体を空中に支えない
-			if (!isDestroyed) {
-				grounded = true;
-				if (penetration > maxPenetration) {
-					maxPenetration = penetration;
-				}
-
-				// 接地点の反発力による転倒モーメント
-				float normalForce = 9.81f * 3000.0f + penetration * 50000.0f;
-				// Pitch torque
-				totalGroundTorque.x += col.center.z * normalForce * 0.00005f;
-				// Roll torque
-				totalGroundTorque.z += -col.center.x * normalForce * 0.00005f;
-				// Yaw torque from ground friction
-				if (speed > 5.0f) {
-					totalGroundTorque.y += col.center.x * speed * 0.001f;
-				}
-			}
-
-			// 速度に応じた接地/激突ダメージ計算:
-			float baseDamage = (speed * 1.5f + penetration * 15.0f);
-			if (speed > 35.0f) {
-				baseDamage += (speed - 35.0f) * 4.0f; // 激突加速ボーナス
-			}
-
-			// 毎フレームの連続ヒットとして適用
-			ProcessHit(col.part, baseDamage * dt * 10.0f);
-		}
-	}
-
-	// 物理レスポンス
+	const bool grounded = ProcessGroundCollisionStep(
+		position, orientation, velocity, angularVelocity, dt, 6500.0f, flatQuery, worldForce, localTorque, telemetry);
 	if (grounded) {
-		position.y += maxPenetration;
-
-		// 落下速度の減衰/バウンド
-		if (velocity.y < 0.0f) {
-			velocity.y = -velocity.y * 0.15f; // 微小バウンド
-		}
-
-		// 地面擦り減速
-		velocity.x *= 0.92f;
-		velocity.z *= 0.92f;
-
-		// 接地転倒トルクを角速度に加算
-		angularVelocity.x += totalGroundTorque.x * dt;
-		angularVelocity.y += totalGroundTorque.y * dt;
-		angularVelocity.z += totalGroundTorque.z * dt;
-
-		// 地面接地時の回転ダンピング
-		angularVelocity.x *= 0.90f;
-		angularVelocity.y *= 0.90f;
-		angularVelocity.z *= 0.90f;
+		const float invMass = 1.0f / 6500.0f;
+		velocity = MyMath::Add(velocity, MyMath::Multiply(invMass * dt, worldForce));
+		angularVelocity.x += (localTorque.x / 75000.0f) * dt;
+		angularVelocity.y += (localTorque.y / 85000.0f) * dt;
+		angularVelocity.z += (localTorque.z / 16000.0f) * dt;
 	}
+	return grounded;
 }
 
 
@@ -908,7 +1121,7 @@ bool DamageModel::ProcessWaterCollision(
 	float waterDepth,
 	bool isSeaplane)
 {
-	if (isInvulnerable_ || waterDepth < 1.2f) {
+	if (waterDepth < 1.2f) {
 		return false;
 	}
 
@@ -965,7 +1178,7 @@ bool DamageModel::ProcessWaterCollision(
 		velocity.x *= dragFactor;
 		velocity.y *= std::max(0.05f, 1.0f - 8.0f * dt);
 		velocity.z *= dragFactor;
-		angularVelocity.x -= 2.5f * dt; // 水面に機首が突っ込む強いピッチダウントルク
+		angularVelocity.x += 2.5f * dt; // 水面に機首が突っ込む強いピッチダウントルク (+X = nose down)
 
 		if (speed > 22.0f) {
 			ProcessHit(DamagePart::Fuse, 400.0f);

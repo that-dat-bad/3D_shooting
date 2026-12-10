@@ -16,9 +16,11 @@ Input* Input::GetInstance() {
 	return instance_.get();
 }
 
-void Input::Initialize(HINSTANCE hInstance,HWND hwnd)
+void Input::Initialize(HINSTANCE hInstance, HWND hwnd, bool disableWinKey)
 {
 	HRESULT result;
+	hwnd_ = hwnd;
+	winKeyDisabled_ = disableWinKey;
 
 
 
@@ -35,8 +37,7 @@ void Input::Initialize(HINSTANCE hInstance,HWND hwnd)
 	assert(SUCCEEDED(result));
 
 	//排他制御レベルのセット
-	result = keyboard_->SetCooperativeLevel(hwnd, DISCL_FOREGROUND | DISCL_NONEXCLUSIVE | DISCL_NOWINKEY);
-	assert(SUCCEEDED(result));
+	ApplyKeyboardCooperativeLevel();
 
 
 
@@ -51,8 +52,6 @@ void Input::Initialize(HINSTANCE hInstance,HWND hwnd)
 	//排他制御レベルのセット
 	mouse_->SetCooperativeLevel(hwnd, DISCL_FOREGROUND | DISCL_NONEXCLUSIVE);
 	assert(SUCCEEDED(result));
-
-	hwnd_ = hwnd;
 }
 
 void Input::Update()
@@ -93,6 +92,11 @@ void Input::Update()
 
 	// カーソルロック中は自ウィンドウがフォアグラウンドの時のみ、OSカーソルをウィンドウ中央に戻す
 	bool isForeground = (hwnd_ && (::GetForegroundWindow() == hwnd_));
+	if (cursorLockIgnoreFrames_ > 0) {
+		--cursorLockIgnoreFrames_;
+		mouseState_.lX = 0;
+		mouseState_.lY = 0;
+	}
 	if (cursorLocked_ && isForeground) {
 		RECT rect;
 		::GetClientRect(hwnd_, &rect);
@@ -192,7 +196,17 @@ void Input::LockCursor()
 {
 	if (!cursorLocked_) {
 		cursorLocked_ = true;
+		cursorLockIgnoreFrames_ = 2;
+		mouseState_.lX = 0;
+		mouseState_.lY = 0;
 		if (hwnd_ && ::GetForegroundWindow() == hwnd_) {
+			RECT rect;
+			::GetClientRect(hwnd_, &rect);
+			POINT center;
+			center.x = (rect.right - rect.left) / 2;
+			center.y = (rect.bottom - rect.top) / 2;
+			::ClientToScreen(hwnd_, &center);
+			::SetCursorPos(center.x, center.y);
 			while (::ShowCursor(FALSE) >= 0) {}
 		}
 	}
@@ -205,4 +219,30 @@ void Input::UnlockCursor()
 		while (::ShowCursor(TRUE) < 0) {}
 		::SetCursor(::LoadCursor(nullptr, IDC_ARROW));
 	}
+}
+
+void Input::ApplyKeyboardCooperativeLevel()
+{
+	if (!keyboard_ || !hwnd_) {
+		return;
+	}
+
+	DWORD flags = DISCL_FOREGROUND | DISCL_NONEXCLUSIVE;
+	if (winKeyDisabled_) {
+		flags |= DISCL_NOWINKEY;
+	}
+
+	// SetCooperativeLevel は未 Acquire 状態でのみ成功するため、事前に Unacquire する
+	keyboard_->Unacquire();
+	HRESULT result = keyboard_->SetCooperativeLevel(hwnd_, flags);
+	assert(SUCCEEDED(result));
+}
+
+void Input::SetWinKeyDisabled(bool disabled)
+{
+	if (winKeyDisabled_ == disabled) {
+		return;
+	}
+	winKeyDisabled_ = disabled;
+	ApplyKeyboardCooperativeLevel();
 }

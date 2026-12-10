@@ -1,4 +1,5 @@
 #pragma once
+#include <cstdint>
 #include <string>
 #include <vector>
 #include "../../engine/base/Math/MyMath.h"
@@ -33,6 +34,31 @@ enum class ObjectiveType {
 	EscortProtect,       // 護衛対象の生存
 	AimLookDuration,     // マウス視線・機首操作の累計時間達成
 	ThrottleHoldDuration,// 指定スロットル以上の維持時間達成
+	PerformAction,       // プレイヤーアクション実演目標
+	LandAtAirfield,      // 飛行場に着陸・減速停止
+};
+
+// フレームごとのプレイヤーアクション検知テレメトリ
+struct PlayerActionTelemetry {
+	float throttle = 0.0f;
+	bool isWepActive = false;
+	bool aimMoved = false;
+	bool manualControlActive = false;
+	bool flapCycled = false;
+	bool airBrakeToggled = false;
+	bool gearToggled = false;
+	bool aoaLimiterToggled = false;
+	bool countermeasureTriggered = false;
+	bool weaponSwitched = false;
+	bool isMissileSelected = false;
+	bool missileLocked = false;
+	bool firedGun = false;
+	bool firedMissile = false;
+	bool cameraZoomToggled = false;
+	bool freeViewHeld = false;
+	bool nvdToggled = false;
+	bool isOnGround = false;
+	float speedMps = 0.0f;
 };
 
 // ミッション目標の状態
@@ -77,12 +103,16 @@ struct MissionObjective {
 	bool allowWeapon = true;
 	bool enableAltitudeAlerts = false;
 	bool enableHighAltitudeCaution = false;
+	std::string actionType = "";
+	int requiredCount = 1;
 
 	// --- ランタイム専用状態 ---
 	float currentProgress = 0.0f;
 	float activeElapsedSeconds = 0.0f;
 	bool boundaryCrossed = false;
 	float passFlashTimer = 0.0f;
+	uint32_t actionCompletedMask = 0u;
+	int actionCount = 0;
 };
 
 // ============================================================
@@ -100,6 +130,8 @@ inline const char* ObjectiveTypeToString(ObjectiveType type) {
 	case ObjectiveType::EscortProtect:        return "EscortProtect";
 	case ObjectiveType::AimLookDuration:      return "AimLookDuration";
 	case ObjectiveType::ThrottleHoldDuration: return "ThrottleHoldDuration";
+	case ObjectiveType::PerformAction:        return "PerformAction";
+	case ObjectiveType::LandAtAirfield:       return "LandAtAirfield";
 	default:                                  return "DestroyAll";
 	}
 }
@@ -113,6 +145,8 @@ inline ObjectiveType StringToObjectiveType(const std::string& str) {
 	if (str == "EscortProtect")        return ObjectiveType::EscortProtect;
 	if (str == "AimLookDuration")      return ObjectiveType::AimLookDuration;
 	if (str == "ThrottleHoldDuration") return ObjectiveType::ThrottleHoldDuration;
+	if (str == "PerformAction")        return ObjectiveType::PerformAction;
+	if (str == "LandAtAirfield")       return ObjectiveType::LandAtAirfield;
 	return ObjectiveType::DestroyAll;
 }
 
@@ -164,7 +198,9 @@ inline void to_json(nlohmann::json& j, const MissionObjective& o) {
 		{"allowThrottle", o.allowThrottle},
 		{"allowWeapon", o.allowWeapon},
 		{"enableAltitudeAlerts", o.enableAltitudeAlerts},
-		{"enableHighAltitudeCaution", o.enableHighAltitudeCaution}
+		{"enableHighAltitudeCaution", o.enableHighAltitudeCaution},
+		{"actionType", o.actionType},
+		{"requiredCount", o.requiredCount}
 	};
 }
 
@@ -205,9 +241,13 @@ inline void from_json(const nlohmann::json& j, MissionObjective& o) {
 	if (j.contains("allowWeapon"))             j.at("allowWeapon").get_to(o.allowWeapon);
 	if (j.contains("enableAltitudeAlerts"))    j.at("enableAltitudeAlerts").get_to(o.enableAltitudeAlerts);
 	if (j.contains("enableHighAltitudeCaution")) j.at("enableHighAltitudeCaution").get_to(o.enableHighAltitudeCaution);
+	if (j.contains("actionType"))              j.at("actionType").get_to(o.actionType);
+	if (j.contains("requiredCount"))           j.at("requiredCount").get_to(o.requiredCount);
 
 	o.currentProgress = 0.0f;
 	o.activeElapsedSeconds = 0.0f;
 	o.boundaryCrossed = false;
 	o.passFlashTimer = 0.0f;
+	o.actionCompletedMask = 0u;
+	o.actionCount = 0;
 }

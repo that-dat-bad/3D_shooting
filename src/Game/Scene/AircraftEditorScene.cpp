@@ -103,7 +103,7 @@ void AircraftEditorScene::Initialize() {
 		skybox_->Initialize(SkyboxCommon::GetInstance());
 		skybox_->SetCamera(camera);
 		skybox_->SetTextureIndex(skyboxTexIndex);
-		skybox_->SetColor({ 1.0f, 1.0f, 1.0f, 1.0f });
+		skybox_->SetColor({ 0.42f, 0.42f, 0.45f, 1.0f }); // FP16 HDRキューブマップの白飛び・過剰ブルームを抑制
 		Object3dCommon::GetInstance()->SetDefaultEnvTextureIndex(skyboxTexIndex);
 
 		environmentManager_.Initialize();

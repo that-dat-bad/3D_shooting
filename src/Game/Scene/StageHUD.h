@@ -48,6 +48,38 @@ struct StageHUDStructuralTelemetry {
 	int brokenPartIndex = 0; // 0: None, 1: PortWing, 2: StbdWing, 3: EngineCore
 };
 
+// 右上操作ガイド表示モード
+enum class StageHUDControlGuideMode {
+	Full = 0,
+	Compact = 1,
+	Hidden = 2
+};
+
+// 右上操作ガイド用データ
+struct StageHUDControlGuideData {
+	bool enabled = false;
+	StageHUDControlGuideMode mode = StageHUDControlGuideMode::Full;
+	bool isWepActive = false;
+	bool isMissileSelected = false;
+	bool isMissileLocked = false;
+	bool isFiringGun = false;
+	int flapMode = 0; // 0:Raised, 1:Combat, 2:Takeoff, 3:Landing
+	bool airBrakeActive = false;
+	bool gearDesired = false;
+	bool dragChuteDeployed = false;
+	bool aoaLimiterEnabled = true;
+	bool aoaLimiterActive = false;
+	int countermeasureAmmo = 0;
+	bool isZoomed = false;
+	bool isFreeView = false;
+	bool isNvdActive = false;
+	bool mouseAimEnabled = true;
+	bool instructorEnabled = true;
+	bool manualPitchActive = false;
+	bool manualRollActive = false;
+	bool manualYawActive = false;
+};
+
 // IRミサイルシーカーHUDデータ
 struct StageHUDMissileSeekerData {
 	bool isMissileSelected = false;
@@ -82,6 +114,7 @@ struct StageHUDData {
 	Vector3 mouseAimTargetDirection{};
 	bool mouseAimEnabled = true;
 	bool showReticles = true;
+	bool showFlightPathMarker = false;
 
 	Matrix4x4 viewProjectionMatrix{};
 	float screenWidth = 1280.0f;
@@ -91,6 +124,7 @@ struct StageHUDData {
 	std::vector<StageHUDSysLogEntry> systemLogs;
 	StageHUDGuideData guide{};
 	StageHUDStructuralTelemetry structuralTelemetry{};
+	StageHUDControlGuideData controlGuide{};
 	StageHUDMissileSeekerData missileSeeker{};
 	bool showPullUpAlert = false;
 	bool showHighAltCaution = false;
@@ -193,6 +227,7 @@ private:
 	void DrawSystemLogs();
 	void DrawGuidePanel();
 	void DrawTargetTelemetry();
+	void DrawControlGuide();
 	void DrawAlerts();
 	void DrawReticles();
 	void DrawMissileSeeker();
@@ -210,6 +245,12 @@ private:
 	size_t ringSpritePoolIndex_ = 0;
 	std::vector<std::unique_ptr<Sprite>> dotSpritePool_;
 	size_t dotSpritePoolIndex_ = 0;
+
+	// 右上操作ガイド用マウスアイコンスプライト
+	std::unique_ptr<Sprite> mouseLmbSprite_;
+	std::unique_ptr<Sprite> mouseRmbSprite_;
+	std::unique_ptr<Sprite> mouseWheelSprite_;
+	std::unique_ptr<Sprite> mouseMoveSprite_;
 
 	// キャッシュデータ
 	StageHUDData hudData_{};

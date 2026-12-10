@@ -162,7 +162,7 @@ void StageScene::InitializeAssets() {
 	skybox_->SetCamera(CameraManager::GetInstance()->GetActiveCamera());
 	uint32_t skyboxTexIndex = TextureManager::GetInstance()->GetTextureIndexByFilePath("assets/textures/qwantani_dusk_2_puresky_2k.dds");
 	skybox_->SetTextureIndex(skyboxTexIndex);
-	skybox_->SetColor({ 1.0f, 1.0f, 1.0f, 1.0f });
+	skybox_->SetColor({ 0.42f, 0.42f, 0.45f, 1.0f }); // FP16 HDRキューブマップ(最大輝度~9.8)の白飛び・過剰ブルームを抑制
 	Object3dCommon::GetInstance()->SetDefaultEnvTextureIndex(skyboxTexIndex);
 
 	// ライティング設定
@@ -208,6 +208,7 @@ void StageScene::InitializeAssets() {
 	// 地形チャンクマネージャー初期化
 	terrainChunkManager_ = TerrainChunkManager::GetInstance();
 	terrainChunkManager_->Initialize(Object3dCommon::GetInstance(), CameraManager::GetInstance()->GetActiveCamera(), "Resources/terrains/demo2/chunks.terrain");
+	airfieldManager_.Initialize(Object3dCommon::GetInstance(), CameraManager::GetInstance()->GetActiveCamera());
 
 	// 初回のみテクスチャアップロードを確定
 	DirectXCommon::GetInstance()->FlushTextureUploads();
@@ -318,7 +319,9 @@ void StageScene::ResetGameplayState() {
 	isFreeFlightMode_ =
 		(loadPath.find("free_flight") != std::string::npos) ||
 		(mission.name == "Free Flight");
-	if (isFreeFlightMode_) {
+	SyncAirfieldsAndTerrain(mission);
+
+	if (isFreeFlightMode_ && !mission.playerStartOnGround) {
 		initialSpeed = 400.0f / 3.6f;
 		player_.ApplyThrottleImmediate(0.8f);
 	}
@@ -330,25 +333,49 @@ void StageScene::ResetGameplayState() {
 	playerMaxHP_ = mission.playerHP;
 	playerHP_ = mission.playerHP;
 	Vector3 spawnPos = mission.playerPosition;
+	bool groundStartActive = false;
 	if (isFreeFlightMode_) {
-		if (spawnPos.y < 120.0f) {
-			spawnPos.y = 150.0f;
-		}
 		flightModel_.SetGroundElevation(0.0f);
 		flightModel_.SetWaterSurface(false, 0.0f, 0.0f);
-	} else if (terrainChunkManager_ && terrainChunkManager_->IsLoaded()) {
-		const auto surf = terrainChunkManager_->QuerySurfaceAt(spawnPos.x, spawnPos.z, -485.0f);
-		const float surfaceY = (surf.type == TerrainChunkManager::SurfaceType::Water)
-			? (std::max)(surf.landY, surf.waterY)
-			: surf.landY;
-		if (spawnPos.y < surfaceY + 120.0f) {
-			spawnPos.y = surfaceY + 250.0f;
+		if (mission.playerStartOnGround) {
+			groundStartActive = true;
+			spawnPos.y = flightModel_.GetAirframe().GetGearHeight();
+			flightModel_.ForceGearExtended();
+			initialSpeed = 0.0f;
+		} else if (spawnPos.y < 120.0f) {
+			spawnPos.y = 150.0f;
 		}
-		flightModel_.SetGroundElevation(surf.landY);
-		flightModel_.SetWaterSurface(
-			surf.type == TerrainChunkManager::SurfaceType::Water,
-			surf.waterY,
-			surf.waterDepth);
+	} else {
+		TerrainChunkManager::SurfaceHit surf{};
+		surf.type = TerrainChunkManager::SurfaceType::Land;
+		surf.landY = -485.0f;
+		if (terrainChunkManager_ && terrainChunkManager_->IsLoaded()) {
+			surf = terrainChunkManager_->QuerySurfaceAt(spawnPos.x, spawnPos.z, -485.0f);
+		}
+		float deckY = 0.0f;
+		const bool onDeck = airfieldManager_.QueryDeckHeightAt(spawnPos.x, spawnPos.z, deckY);
+		const float effectiveLandY = onDeck ? (std::max)(surf.landY, deckY) : surf.landY;
+
+		if (mission.playerStartOnGround) {
+			groundStartActive = true;
+			spawnPos.y = effectiveLandY + flightModel_.GetAirframe().GetGearHeight();
+			flightModel_.SetGroundElevation(effectiveLandY);
+			flightModel_.SetWaterSurface(false, 0.0f, 0.0f);
+			flightModel_.ForceGearExtended();
+			initialSpeed = 0.0f;
+		} else {
+			const float surfaceY = (surf.type == TerrainChunkManager::SurfaceType::Water)
+				? (std::max)(effectiveLandY, surf.waterY)
+				: effectiveLandY;
+			if (spawnPos.y < surfaceY + 120.0f) {
+				spawnPos.y = surfaceY + 250.0f;
+			}
+			flightModel_.SetGroundElevation(effectiveLandY);
+			flightModel_.SetWaterSurface(
+				surf.type == TerrainChunkManager::SurfaceType::Water,
+				surf.waterY,
+				surf.waterDepth);
+		}
 	}
 	flightModel_.SetPosition(spawnPos);
 	{
@@ -361,8 +388,52 @@ void StageScene::ResetGameplayState() {
 			std::cos(halfYaw)
 		});
 		flightModel_.SetVelocity(Multiply(initialSpeed, flightModel_.GetForwardDirection()));
+		if (groundStartActive) {
+			player_.ResetForSortie(0.0f, flightModel_.GetForwardDirection(), true);
+		}
 		player_.ResetMouseAimToForward();
 	}
+
+	// FlightModel・DebrisManager・PlayerCamera 用 統合地表クエリコールバック登録
+	auto querySurfaceSample = [this](float x, float z) -> GroundSurfaceSample {
+		GroundSurfaceSample sample{};
+		if (isFreeFlightMode_) {
+			sample.heightY = 0.0f;
+			sample.normal = { 0.0f, 1.0f, 0.0f };
+			sample.material = SurfaceMaterial::PavedRunway;
+			sample.roughness = 0.04f;
+			return sample;
+		}
+		if (terrainChunkManager_ && terrainChunkManager_->IsLoaded()) {
+			sample = terrainChunkManager_->QuerySurfaceSample(x, z, -485.0f);
+		} else {
+			sample.heightY = -485.0f;
+			sample.normal = { 0.0f, 1.0f, 0.0f };
+			sample.material = SurfaceMaterial::DirtGrass;
+			sample.roughness = 0.35f;
+		}
+		GroundSurfaceSample deckSample{};
+		if (airfieldManager_.QuerySurfaceSample(x, z, deckSample)) {
+			if (deckSample.heightY >= sample.heightY - 0.05f) {
+				sample.heightY = deckSample.heightY;
+				sample.normal = deckSample.normal;
+				sample.material = deckSample.material;
+				sample.roughness = deckSample.roughness;
+			}
+		}
+		return sample;
+	};
+	flightModel_.SetGroundQueryCallback(querySurfaceSample);
+	if (groundStartActive) {
+		flightModel_.Update(1.0f / 60.0f);
+		flightModel_.SetVelocity({ 0.0f, 0.0f, 0.0f });
+		spawnPos = flightModel_.GetPosition();
+	}
+	playerCamera_.SetGroundHeightQuery([querySurfaceSample](float x, float z) {
+		const GroundSurfaceSample s = querySurfaceSample(x, z);
+		return (s.hasWater && s.waterY > s.heightY) ? s.waterY : s.heightY;
+	});
+
 	playerCamera_.Initialize(spawnPos, flightModel_.GetForwardDirection());
 	GameResult::GetInstance().isHalcyonDaysTutorial = mission.isTutorialDebrief;
 	GameResult::GetInstance().isClearAutoDemo = mission.isClearAutoDemo;
@@ -398,14 +469,15 @@ void StageScene::ResetGameplayState() {
 	ambientWeather_.Reset(AmbientWeatherSystem::WeatherPreset::IceDust);
 
 	auto querySurfaceFloorY = [this](const Vector3& pos) -> float {
-		if (!isFreeFlightMode_ && terrainChunkManager_ && terrainChunkManager_->IsLoaded()) {
-			const auto surf = terrainChunkManager_->QuerySurfaceAt(pos.x, pos.z, -485.0f);
-			return (surf.type == TerrainChunkManager::SurfaceType::Water)
-				? (std::max)(surf.landY, surf.waterY)
-				: surf.landY;
+		if (!isFreeFlightMode_) {
+			const GroundSurfaceSample s = flightModel_.QueryGroundAt(pos.x, pos.z);
+			return (s.hasWater && s.waterY > s.heightY) ? s.waterY : s.heightY;
 		}
 		return 0.0f;
 	};
+	DebrisManager::GetInstance()->SetGroundHeightQuery([querySurfaceFloorY](float x, float z) {
+		return querySurfaceFloorY({ x, 0.0f, z });
+	});
 
 	// 地形標高連動のGPU多段階爆発・着弾跳弾スパークフックを登録
 	EffectManager::GetInstance()->SetDestroyEffectHook([querySurfaceFloorY](const Vector3& pos) {
@@ -430,6 +502,10 @@ void StageScene::ResetGameplayState() {
 	gameOverVelocity_ = { 0.0f, 0.0f, 0.0f };
 	gameOverTumbleRate_ = { 0.0f, 0.0f, 0.0f };
 	player_.ResetMuzzleFlash();
+	breakSiteTrails_.clear();
+	damageFlashTimer_ = 0.0f;
+	damageFlashDuration_ = 0.25f;
+	damageFlashStrength_ = 1.0f;
 	totalTime_ = 0.0f;
 	missionElapsedTime_ = 0.0f;
 	isPaused_ = false;
@@ -509,8 +585,10 @@ void StageScene::ResetGameplayState() {
 	hitMarkerTimer_ = 0.0f;
 	hasPrevAimDir_ = false;
 	prevAimDir_ = {};
+	frameActionTelemetry_ = {};
+	controlGuideMode_ = StageHUDControlGuideMode::Full;
 
-	endSequence_ = StageEndSequence::None;
+	ChangeEndSequenceState(std::make_unique<StageEndNoneState>());
 	endSeqTimer_ = 0.0f;
 
 	GameResult::GetInstance().flightTrajectory.clear();
@@ -557,6 +635,21 @@ void StageScene::Update() {
 
 	// ゲームプレイ中のみポーズ可能
 	if (IsGameplayActive()) {
+		if (input && MissionManager::GetInstance().GetCurrentMission().showControlGuide &&
+		    input->TriggerKey(DIK_TAB)) {
+			switch (controlGuideMode_) {
+			case StageHUDControlGuideMode::Full:
+				controlGuideMode_ = StageHUDControlGuideMode::Compact;
+				break;
+			case StageHUDControlGuideMode::Compact:
+				controlGuideMode_ = StageHUDControlGuideMode::Hidden;
+				break;
+			case StageHUDControlGuideMode::Hidden:
+			default:
+				controlGuideMode_ = StageHUDControlGuideMode::Full;
+				break;
+			}
+		}
 		if (input && (input->TriggerKey(DIK_ESCAPE) || input->TriggerKey(DIK_P))) {
 			SetPaused(true);
 			return;
@@ -599,9 +692,9 @@ void StageScene::Update() {
 	}
 	timeText_.Update();
 
-	// デバッグ用キー
+	// デバッグ用キー (LCtrl+V/B に限定し Bキーのホイールブレーキ誤爆を防ぐ)
 	Input* inputDebug = Input::GetInstance();
-	if (inputDebug) {
+	if (inputDebug && inputDebug->PushKey(DIK_LCONTROL)) {
 		if (inputDebug->TriggerKey(DIK_V)) {
 			TriggerGameOver();
 		}
@@ -617,6 +710,7 @@ void StageScene::Update() {
 	totalTime_ += gameDeltaTime;
 
 	currentPlayerCmd_ = {};
+	frameActionTelemetry_ = {};
 
 	// 各責務コンポーネント更新
 	UpdateFlightControls(gameDeltaTime);
@@ -633,12 +727,16 @@ void StageScene::Update() {
 		terrainChunkManager_->Update(flightModel_.GetPosition());
 	}
 
-	// 飛行・エンジン・シーカー・警告オーディオ更新
-	if (!isGameOver_ && !isMissionCleared_ && endSequence_ == StageEndSequence::None) {
+	// 飛行・エンジン・シーカー・地上音・警告オーディオ更新
+	if (!isGameOver_ && !isMissionCleared_ && GetEndSequence() == StageEndSequence::None) {
+		const bool engineAlive =
+			!flightModel_.GetAirframe().GetDamageModel().IsPartDestroyed(DamagePart::Engine1) &&
+			flightModel_.GetAirframe().GetCurrentInternalFuel() > 0.0f;
 		GameSound::StageFlightAudioParams audioParams{};
 		audioParams.isPaused = isPaused_;
 		audioParams.isActiveFlight = (sortieIntroTimer_ >= sortieIntroDuration_) && !combatBootSequence_.IsWaitingForSpace();
-		audioParams.throttle = player_.GetThrottle();
+		audioParams.engineRunning = engineAlive;
+		audioParams.throttle = flightModel_.GetCurrentThrottle();
 		audioParams.afterburnerIntensity = flightModel_.GetAfterburnerIntensity();
 		audioParams.speedMps = flightModel_.GetSpeed();
 		audioParams.isMissileSelected = player_.IsMissileSelected();
@@ -647,6 +745,15 @@ void StageScene::Update() {
 		audioParams.seekerLockProgress = seeker.lockProgress;
 		audioParams.isStalling = flightModel_.IsStalling();
 		audioParams.isLowHp = (playerMaxHP_ > 0.0f) && (playerHP_ / playerMaxHP_ <= StageRadioDefaults::kCriticalHpRatioThreshold);
+		audioParams.isOnGround = flightModel_.IsOnGround();
+		audioParams.isBellyOnGround = flightModel_.IsBellyOnGround();
+		audioParams.groundRollSpeed = flightModel_.GetFrameRollSpeed();
+		audioParams.groundRoughness = flightModel_.GetFrameRollRoughness();
+		audioParams.bellyScrapeIntensity = flightModel_.GetFrameScrapeIntensity();
+		const float gearPos = flightModel_.GetGearPosition();
+		const bool gearWant = flightModel_.IsGearDesired();
+		audioParams.isGearMoving = !flightModel_.IsGearDamaged() &&
+			((gearWant && gearPos < 0.99f) || (!gearWant && gearPos > 0.01f));
 		GameSound::GetInstance()->UpdateStageFlightAudio(audioParams, gameDeltaTime);
 	}
 
@@ -726,6 +833,36 @@ void StageScene::Draw() {
 		DrawGround();
 	}
 
+	if (!isFreeFlightMode_ && airfieldManager_.HasAirfields()) {
+		Object3dCommon::GetInstance()->SetupCommonState();
+		Object3dCommon::GetInstance()->SetLightType(1 | 2);
+		airfieldManager_.Update(cam);
+		airfieldManager_.Draw();
+
+		// 滑走路・エプロンデッキ上の自機シャドウ投影
+		if (!isGameOver_) {
+			const Vector3 acPos = flightModel_.GetPosition();
+			float deckY = 0.0f;
+			if (airfieldManager_.QueryDeckHeightAt(acPos.x, acPos.z, deckY)) {
+				const float altOverDeck = acPos.y - deckY;
+				if (altOverDeck > -2.0f && altOverDeck < 600.0f) {
+					const float clampedAlt = (std::max)(0.0f, altOverDeck);
+					const float altFade = std::clamp(1.0f - clampedAlt / 600.0f, 0.0f, 1.0f);
+					const float shadowScale = 14.0f + clampedAlt * 0.02f;
+					const uint32_t softShadowTex = TextureManager::GetInstance()->GetTextureIndexByFilePath("assets/textures/circle2.png");
+					const Vector3 aircraftRot = PlayerCamera::QuaternionToEuler(flightModel_.GetOrientation());
+					PrimitiveModel::GetInstance()->DrawPlane(
+						{ shadowScale * 0.65f, 1.0f, shadowScale },
+						{ 0.0f, aircraftRot.y, 0.0f },
+						{ acPos.x, deckY + 0.03f, acPos.z },
+						{ 0.0f, 0.0f, 0.0f, 0.58f * altFade },
+						softShadowTex, cam
+					);
+				}
+			}
+		}
+	}
+
 	Object3dCommon::GetInstance()->SetupCommonState();
 	Object3dCommon::GetInstance()->SetLightType(1 | 2);
 
@@ -766,11 +903,78 @@ void StageScene::Draw() {
 				continue;
 			}
 			const Vector3 offset = missileLauncher->GetPylonLocalOffset(i);
+			if (offset.x < -0.1f && !aircraftVisualModel_.IsPartVisible(DamagePart::Wing_L)) {
+				continue;
+			}
+			if (offset.x > 0.1f && !aircraftVisualModel_.IsPartVisible(DamagePart::Wing_R)) {
+				continue;
+			}
 			const Vector3 pylonWorldPos = Add(
 				acPos,
 				Add(Add(Multiply(offset.x, acRight), Multiply(offset.y, acUp)), Multiply(offset.z, acFwd))
 			);
 			missileManager_.DrawMountedMissile(pylonWorldPos, acRight, acUp, acFwd, cam);
+		}
+	}
+
+	// MiG-21 ドラッグシュート 3D 描画（機体尾部後方に展開）
+	if (!isGameOver_ && flightModel_.GetAirframe().GetDragChuteDeployRatio() > 0.02f) {
+		const float deployRatio = flightModel_.GetAirframe().GetDragChuteDeployRatio();
+		const Vector3 acPos = flightModel_.GetPosition();
+		const Vector3 acFwd = flightModel_.GetForwardDirection();
+		const Vector3 acUp = flightModel_.GetUpDirection();
+		const Vector3 acRight = flightModel_.GetRightDirection();
+		const Vector3 acVel = flightModel_.GetVelocity();
+		const float speed = Length(acVel);
+
+		// 曳航方向: 低速時はわずかに下垂＋後流ゆらぎ
+		Vector3 trailDir = (speed > 2.0f)
+			? Multiply(-1.0f / speed, acVel)
+			: Multiply(-1.0f, acFwd);
+		const float flutterX = std::sin(totalTime_ * 9.5f) * 0.03f;
+		const float flutterY = std::cos(totalTime_ * 7.2f) * 0.02f - (1.0f - std::clamp(speed / 40.0f, 0.0f, 1.0f)) * 0.15f;
+		trailDir = Normalize(Add(trailDir, Add(Multiply(flutterX, acRight), Multiply(flutterY, acUp))));
+
+		const Vector3 anchorPos = Add(acPos, Multiply(-6.5f, acFwd));
+		const float tetherLen = 9.0f * deployRatio;
+		const Vector3 chuteCenter = Add(anchorPos, Multiply(tetherLen, trailDir));
+		const float canopyRadius = 2.15f * std::clamp(deployRatio * 1.15f, 0.25f, 1.0f);
+		const float canopyHalfLen = 1.15f * std::clamp(deployRatio, 0.35f, 1.0f);
+
+		// テール方向 (+Y軸) を機体側 (-trailDir) に向ける回転クォータニオンを構築
+		const Vector3 coneAxisY = Normalize(Multiply(-1.0f, trailDir));
+		Vector3 refVec = (std::fabs(coneAxisY.y) < 0.9f) ? Vector3{ 0.0f, 1.0f, 0.0f } : Vector3{ 1.0f, 0.0f, 0.0f };
+		const Vector3 coneAxisX = Normalize(Cross(refVec, coneAxisY));
+		const Vector3 coneAxisZ = Cross(coneAxisX, coneAxisY);
+		Matrix4x4 rotMat = Identity4x4();
+		rotMat.m[0][0] = coneAxisX.x; rotMat.m[0][1] = coneAxisX.y; rotMat.m[0][2] = coneAxisX.z;
+		rotMat.m[1][0] = coneAxisY.x; rotMat.m[1][1] = coneAxisY.y; rotMat.m[1][2] = coneAxisY.z;
+		rotMat.m[2][0] = coneAxisZ.x; rotMat.m[2][1] = coneAxisZ.y; rotMat.m[2][2] = coneAxisZ.z;
+
+		PrimitiveModel* prim = PrimitiveModel::GetInstance();
+		const uint32_t whiteTex = TextureManager::GetInstance()->GetTextureIndexByFilePath("assets/textures/white1x1.png");
+		if (prim) {
+			// キャノピー外側（MiG-21 十字風オレンジ＆ホワイト配色）・内側反転コーンの両面描画
+			Matrix4x4 outerMat = Multiply(MakeScaleMatrix({ canopyRadius, canopyHalfLen, canopyRadius }), rotMat);
+			outerMat.m[3][0] = chuteCenter.x; outerMat.m[3][1] = chuteCenter.y; outerMat.m[3][2] = chuteCenter.z;
+			prim->DrawCone(outerMat, { 0.94f, 0.42f, 0.16f, 0.96f }, whiteTex, cam, BlendMode::kNormal);
+
+			Matrix4x4 innerMat = Multiply(MakeScaleMatrix({ -canopyRadius * 0.98f, canopyHalfLen, canopyRadius * 0.98f }), rotMat);
+			innerMat.m[3][0] = chuteCenter.x; innerMat.m[3][1] = chuteCenter.y; innerMat.m[3][2] = chuteCenter.z;
+			prim->DrawCone(innerMat, { 0.92f, 0.92f, 0.92f, 0.92f }, whiteTex, cam, BlendMode::kNormal);
+
+			// 4本のシュラウドライン（開傘口縁へ接続）
+			const Vector3 mouthCenter = Add(chuteCenter, Multiply(-canopyHalfLen, coneAxisY));
+			const float rimOffset = canopyRadius * 0.85f;
+			const Vector3 rimDirs[4] = {
+				Add(Multiply(rimOffset, coneAxisX), Multiply(rimOffset, coneAxisZ)),
+				Add(Multiply(-rimOffset, coneAxisX), Multiply(rimOffset, coneAxisZ)),
+				Add(Multiply(-rimOffset, coneAxisX), Multiply(-rimOffset, coneAxisZ)),
+				Add(Multiply(rimOffset, coneAxisX), Multiply(-rimOffset, coneAxisZ))
+			};
+			for (int s = 0; s < 4; ++s) {
+				prim->DrawLine3D(anchorPos, Add(mouthCenter, rimDirs[s]), { 0.85f, 0.85f, 0.85f, 0.85f }, cam);
+			}
 		}
 	}
 
@@ -817,7 +1021,7 @@ void StageScene::DrawUI() {
 	// 2. 戦闘HUD描画
 	float hudThreshold = combatBootSequence_.IsQuickMode() ? sortieIntroDuration_ : 4.00f;
 	if (sortieIntroTimer_ >= hudThreshold) {
-		if (endSequence_ == StageEndSequence::None && !isMissionCleared_ && !isMissionFailed_ && !isGameOver_) {
+		if (GetEndSequence() == StageEndSequence::None && !isMissionCleared_ && !isMissionFailed_ && !isGameOver_) {
 			hud_.Draw();
 			infoUI_.Draw();
 			const float screenW = static_cast<float>(WinApp::kClientWidth);
@@ -850,7 +1054,31 @@ void StageScene::DrawUI() {
 	}
 }
 
+void StageScene::SyncAirfieldsAndTerrain(const MissionData& mission) {
+	if (isFreeFlightMode_) {
+		airfieldManager_.BuildAirfields({});
+		return;
+	}
+
+	std::vector<AirfieldDefinition> merged = mission.airfields;
+	if (terrainChunkManager_) {
+		for (const auto& tAf : terrainChunkManager_->GetTerrainAirfields()) {
+			const bool exists = std::any_of(merged.begin(), merged.end(), [&](const AirfieldDefinition& mAf) {
+				return mAf.name == tAf.name;
+			});
+			if (!exists) {
+				merged.push_back(tAf);
+			}
+		}
+		if (terrainChunkManager_->IsLoaded()) {
+			terrainChunkManager_->ApplyAirfieldGrading(merged);
+		}
+	}
+	airfieldManager_.BuildAirfields(merged);
+}
+
 void StageScene::Finalize() {
+	airfieldManager_.Clear();
 	GameSound::GetInstance()->StopAllLoops();
 	EffectManager::GetInstance()->SetDestroyEffectHook(nullptr);
 	if (ParticleManager* pm = ParticleManager::GetInstance()) {
@@ -893,7 +1121,7 @@ bool StageScene::IsGameplayActive() const {
 	        !isGameOver_ &&
 	        !isMissionFailed_ &&
 	        !isMissionCleared_ &&
-	        endSequence_ == StageEndSequence::None &&
+	        GetEndSequence() == StageEndSequence::None &&
 	        sceneID == SCENE::STAGE);
 }
 

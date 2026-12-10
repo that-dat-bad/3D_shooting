@@ -1,4 +1,5 @@
 #pragma once
+#include "UIButtonState.h"
 #include "UIElement.h"
 #include "UIText.h"
 #include "UIPanel.h"
@@ -12,13 +13,10 @@ class SpriteCommon;
 // ボタンUI要素
 class UIButton : public UIElement {
 public:
-	// ボタンの状態
-	enum class State {
-		Normal,		// 通常
-		Hovered,	// マウスホバー中
-		Pressed,	// 押下中
-		Selected,	// 選択中
-	};
+	using State = UIButtonStateId;
+
+	UIButton();
+	~UIButton() override = default;
 
 	// 初期化
 	// spriteCommon: SpriteCommonのポインタ
@@ -51,7 +49,12 @@ public:
 	bool IsClicked() const { return isClicked_; }
 
 	// 状態取得
-	State GetState() const { return state_; }
+	State GetState() const { return currentState_ ? currentState_->GetStateId() : State::Normal; }
+
+	// 状態遷移 (State Pattern)
+	void ChangeState(std::unique_ptr<IUIButtonState> nextState);
+	void ApplyVisualState(const std::string& stateName);
+	void DrawSelectedPromptDecoration() const;
 
 	// 色設定
 	void SetNormalColor(const Vector4& color);
@@ -102,8 +105,12 @@ private:
 	// 背景パネル
 	UIPanel backgroundPanel_;
 
-	// 状態管理
-	State state_ = State::Normal;
+	// 状態管理 (State Pattern)
+	friend class UIButtonNormalState;
+	friend class UIButtonHoveredState;
+	friend class UIButtonPressedState;
+	friend class UIButtonSelectedState;
+	std::unique_ptr<IUIButtonState> currentState_;
 	bool isSelected_ = false;
 	bool isClicked_ = false;
 	std::function<void()> onClick_;

@@ -38,6 +38,7 @@ void EnemyManager::Initialize(
 	watchtowersGrounded_ = false;
 
 	enemies_.clear();
+	airRespawnSlots_.clear();
 	enemies_.reserve(spawnList.size());
 	SpawnAirEnemies(spawnList);
 
@@ -46,37 +47,46 @@ void EnemyManager::Initialize(
 	SpawnGroundEnemies(groundSpawnList);
 }
 
+Enemy* EnemyManager::SpawnSingleAirEnemy(const EnemySpawnData& data) {
+	auto enemy = std::make_unique<Enemy>();
+	enemy->SetTerrainChunkManager(terrain_);
+	enemy->Initialize(
+		data.position, data.modelPath, data.health,
+		cachedAirframe_, cachedEngine_, cachedGunpod_,
+		playerFlightModel_, bulletManager_,
+		data.aiType,
+		data.behaviorTreeJson,
+		data.colliderModelPath
+	);
+	if (const WaypointPath* path = FindWaypointPathByName(data.waypointPathName)) {
+		enemy->SetWaypointPath(*path);
+	}
+	if (!data.faction.empty()) {
+		std::string fLower = data.faction;
+		std::transform(fLower.begin(), fLower.end(), fLower.begin(),
+			[](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+		if (fLower == "ally") {
+			enemy->SetTacticalFaction(TacticalFaction::Ally);
+		} else if (fLower == "unknown") {
+			enemy->SetTacticalFaction(TacticalFaction::Unknown);
+		} else if (fLower == "enemy" || fLower == "hostile") {
+			enemy->SetTacticalFaction(TacticalFaction::Enemy);
+		}
+	}
+	Enemy* rawPtr = enemy.get();
+	enemies_.push_back(std::move(enemy));
+	return rawPtr;
+}
+
 void EnemyManager::SpawnAirEnemies(const std::vector<EnemySpawnData>& spawnList) {
 	if (!hasCachedInitContext_ || spawnList.empty()) {
 		return;
 	}
 	for (const auto& data : spawnList) {
-		auto enemy = std::make_unique<Enemy>();
-		enemy->SetTerrainChunkManager(terrain_);
-		enemy->Initialize(
-			data.position, data.modelPath, data.health,
-			cachedAirframe_, cachedEngine_, cachedGunpod_,
-			playerFlightModel_, bulletManager_,
-			data.aiType,
-			data.behaviorTreeJson,
-			data.colliderModelPath
-		);
-		if (const WaypointPath* path = FindWaypointPathByName(data.waypointPathName)) {
-			enemy->SetWaypointPath(*path);
+		Enemy* rawPtr = SpawnSingleAirEnemy(data);
+		if (rawPtr && data.respawnDelaySec > 0.0f) {
+			airRespawnSlots_.push_back({ data, rawPtr, 0.0f, false });
 		}
-		if (!data.faction.empty()) {
-			std::string fLower = data.faction;
-			std::transform(fLower.begin(), fLower.end(), fLower.begin(),
-				[](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-			if (fLower == "ally") {
-				enemy->SetTacticalFaction(TacticalFaction::Ally);
-			} else if (fLower == "unknown") {
-				enemy->SetTacticalFaction(TacticalFaction::Unknown);
-			} else if (fLower == "enemy" || fLower == "hostile") {
-				enemy->SetTacticalFaction(TacticalFaction::Enemy);
-			}
-		}
-		enemies_.push_back(std::move(enemy));
 	}
 }
 
@@ -197,6 +207,22 @@ void EnemyManager::Update(float deltaTime) {
 	for (auto& groundEnemy : groundEnemies_) {
 		if (groundEnemy) {
 			groundEnemy->Update(deltaTime);
+		}
+	}
+
+	for (auto& slot : airRespawnSlots_) {
+		if (!slot.waitingRespawn) {
+			if (!slot.activeInstance || !slot.activeInstance->IsAlive()) {
+				slot.waitingRespawn = true;
+				slot.timerSec = slot.spawnData.respawnDelaySec;
+			}
+		} else {
+			slot.timerSec -= deltaTime;
+			if (slot.timerSec <= 0.0f) {
+				slot.activeInstance = SpawnSingleAirEnemy(slot.spawnData);
+				slot.waitingRespawn = false;
+				slot.timerSec = 0.0f;
+			}
 		}
 	}
 }

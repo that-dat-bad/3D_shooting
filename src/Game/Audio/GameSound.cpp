@@ -1,5 +1,6 @@
 #include "GameSound.h"
 #include <algorithm>
+#include <cmath>
 
 GameSound* GameSound::GetInstance() {
 	static GameSound instance;
@@ -38,6 +39,11 @@ void GameSound::Initialize() {
 	seWarningBeep_   = audio->SoundLoadFile("assets/sounds/se_warning_beep.wav");
 	seMissionClear_  = audio->SoundLoadFile("assets/sounds/se_mission_clear.wav");
 	seAlarm_         = audio->SoundLoadFile("assets/sounds/Alarm01.wav");
+	loopGroundRoll_  = audio->SoundLoadFile("assets/sounds/ground_roll.wav");
+	loopBellyScrape_ = audio->SoundLoadFile("assets/sounds/belly_scrape.wav");
+	loopGearHydraulic_ = audio->SoundLoadFile("assets/sounds/gear_hydraulic.wav");
+	seTouchdown_     = audio->SoundLoadFile("assets/sounds/touchdown.wav");
+	seDragChute_     = audio->SoundLoadFile("assets/sounds/drag_chute.wav");
 
 	// エンジン層UI・エフェクトからの疎結合コールバックを登録
 	audio->SetUIMoveCallback([]() { GameSound::GetInstance()->PlayUIMove(); });
@@ -52,8 +58,10 @@ void GameSound::Update(float dt) {
 	const float safeDt = (std::max)(0.0f, dt);
 	uiMoveCooldown_    = (std::max)(0.0f, uiMoveCooldown_ - safeDt);
 	hitCooldown_       = (std::max)(0.0f, hitCooldown_ - safeDt);
+	partBreakCooldown_ = (std::max)(0.0f, partBreakCooldown_ - safeDt);
 	explosionCooldown_ = (std::max)(0.0f, explosionCooldown_ - safeDt);
 	warningCooldown_   = (std::max)(0.0f, warningCooldown_ - safeDt);
+	touchdownCooldown_ = (std::max)(0.0f, touchdownCooldown_ - safeDt);
 }
 
 void GameSound::Finalize() {
@@ -84,6 +92,11 @@ void GameSound::Finalize() {
 		audio->SoundUnload(&seWarningBeep_);
 		audio->SoundUnload(&seMissionClear_);
 		audio->SoundUnload(&seAlarm_);
+		audio->SoundUnload(&loopGroundRoll_);
+		audio->SoundUnload(&loopBellyScrape_);
+		audio->SoundUnload(&loopGearHydraulic_);
+		audio->SoundUnload(&seTouchdown_);
+		audio->SoundUnload(&seDragChute_);
 	}
 	initialized_ = false;
 }
@@ -135,11 +148,17 @@ void GameSound::StopStageLoops() {
 		audio->StopVoice(hAfterburner_);
 		audio->StopVoice(hSeekerGrowl_);
 		audio->StopVoice(hSeekerLock_);
+		audio->StopVoice(hGroundRoll_);
+		audio->StopVoice(hBellyScrape_);
+		audio->StopVoice(hGearHydraulic_);
 	}
 	hJetEngine_ = 0;
 	hAfterburner_ = 0;
 	hSeekerGrowl_ = 0;
 	hSeekerLock_ = 0;
+	hGroundRoll_ = 0;
+	hBellyScrape_ = 0;
+	hGearHydraulic_ = 0;
 	prevAbIntensity_ = 0.0f;
 }
 
@@ -176,6 +195,18 @@ void GameSound::UpdateStageFlightAudio(const StageFlightAudioParams& params, flo
 			audio->StopVoice(hSeekerLock_);
 			hSeekerLock_ = 0;
 		}
+		if (hGroundRoll_ != 0) {
+			audio->StopVoice(hGroundRoll_);
+			hGroundRoll_ = 0;
+		}
+		if (hBellyScrape_ != 0) {
+			audio->StopVoice(hBellyScrape_);
+			hBellyScrape_ = 0;
+		}
+		if (hGearHydraulic_ != 0) {
+			audio->StopVoice(hGearHydraulic_);
+			hGearHydraulic_ = 0;
+		}
 		prevAbIntensity_ = 0.0f;
 		return;
 	}
@@ -183,24 +214,37 @@ void GameSound::UpdateStageFlightAudio(const StageFlightAudioParams& params, flo
 	// 通常飛行：戦闘BGMの音量を適正化
 	StartCombatBgm();
 
-	// 1. ジェットエンジン音（スロットル＋速度連動）
+	// 1. ジェットエンジン音（エンジン停止・推力0%時は完全無音化）
 	const float throttleNorm = std::clamp(params.throttle, 0.0f, 1.3f);
 	const float speedNorm = std::clamp(params.speedMps / 260.0f, 0.0f, 1.0f);
-	const float targetVol = 0.16f + 0.18f * std::clamp(throttleNorm, 0.0f, 1.0f) + 0.08f * speedNorm;
-	const float targetPitch = 0.78f + 0.42f * throttleNorm + 0.15f * speedNorm;
-	const float alpha = std::clamp(dt * 8.0f, 0.0f, 1.0f);
+	const bool engineActive = params.engineRunning && throttleNorm > 0.005f;
+	const float targetVol = engineActive
+		? (0.04f + 0.30f * std::clamp(throttleNorm, 0.0f, 1.0f) + 0.08f * speedNorm)
+		: 0.0f;
+	const float targetPitch = engineActive
+		? (0.72f + 0.48f * throttleNorm + 0.15f * speedNorm)
+		: 0.65f;
+	const float alpha = 1.0f - std::exp(-8.0f * (std::max)(0.0f, dt));
 	smoothedJetVol_ += (targetVol - smoothedJetVol_) * alpha;
 	smoothedJetPitch_ += (targetPitch - smoothedJetPitch_) * alpha;
 
-	if (hJetEngine_ == 0 || !audio->IsVoicePlaying(hJetEngine_)) {
-		hJetEngine_ = audio->PlayWave(loopJetEngine_, smoothedJetVol_, smoothedJetPitch_, true);
+	if (!engineActive && smoothedJetVol_ <= 0.008f) {
+		smoothedJetVol_ = 0.0f;
+		if (hJetEngine_ != 0) {
+			audio->StopVoice(hJetEngine_);
+			hJetEngine_ = 0;
+		}
 	} else {
-		audio->SetVoiceVolume(hJetEngine_, smoothedJetVol_);
-		audio->SetVoicePitch(hJetEngine_, smoothedJetPitch_);
+		if (hJetEngine_ == 0 || !audio->IsVoicePlaying(hJetEngine_)) {
+			hJetEngine_ = audio->PlayWave(loopJetEngine_, smoothedJetVol_, smoothedJetPitch_, true);
+		} else {
+			audio->SetVoiceVolume(hJetEngine_, smoothedJetVol_);
+			audio->SetVoicePitch(hJetEngine_, smoothedJetPitch_);
+		}
 	}
 
 	// 2. アフターバーナー音（WEP点火トリガー＆燃焼ループ）
-	const float ab = std::clamp(params.afterburnerIntensity, 0.0f, 1.0f);
+	const float ab = engineActive ? std::clamp(params.afterburnerIntensity, 0.0f, 1.0f) : 0.0f;
 	if (prevAbIntensity_ <= 0.15f && ab > 0.15f) {
 		PlayAfterburnerIgnite();
 	}
@@ -254,7 +298,48 @@ void GameSound::UpdateStageFlightAudio(const StageFlightAudioParams& params, flo
 		}
 	}
 
-	// 4. 失速・重損傷アラート
+	// 4. 地上滑走・胴体摩擦・脚油圧ループ音
+	if (params.isOnGround && params.groundRollSpeed > 1.0f) {
+		const float rollNorm = std::clamp(params.groundRollSpeed / 70.0f, 0.0f, 1.0f);
+		const float roughNorm = std::clamp(params.groundRoughness, 0.0f, 1.0f);
+		const float rollVol = std::clamp(rollNorm * (0.22f + 0.14f * roughNorm), 0.02f, 0.42f);
+		const float rollPitch = 0.75f + 0.65f * rollNorm + 0.12f * roughNorm;
+		if (hGroundRoll_ == 0 || !audio->IsVoicePlaying(hGroundRoll_)) {
+			hGroundRoll_ = audio->PlayWave(loopGroundRoll_, rollVol, rollPitch, true);
+		} else {
+			audio->SetVoiceVolume(hGroundRoll_, rollVol);
+			audio->SetVoicePitch(hGroundRoll_, rollPitch);
+		}
+	} else if (hGroundRoll_ != 0) {
+		audio->StopVoice(hGroundRoll_);
+		hGroundRoll_ = 0;
+	}
+
+	if (params.bellyScrapeIntensity > 0.05f) {
+		const float scrapeNorm = std::clamp(params.bellyScrapeIntensity, 0.0f, 1.0f);
+		const float scrapeVol = 0.42f * scrapeNorm;
+		const float scrapePitch = 0.85f + 0.35f * scrapeNorm;
+		if (hBellyScrape_ == 0 || !audio->IsVoicePlaying(hBellyScrape_)) {
+			hBellyScrape_ = audio->PlayWave(loopBellyScrape_, scrapeVol, scrapePitch, true);
+		} else {
+			audio->SetVoiceVolume(hBellyScrape_, scrapeVol);
+			audio->SetVoicePitch(hBellyScrape_, scrapePitch);
+		}
+	} else if (hBellyScrape_ != 0) {
+		audio->StopVoice(hBellyScrape_);
+		hBellyScrape_ = 0;
+	}
+
+	if (params.isGearMoving) {
+		if (hGearHydraulic_ == 0 || !audio->IsVoicePlaying(hGearHydraulic_)) {
+			hGearHydraulic_ = audio->PlayWave(loopGearHydraulic_, 0.24f, 1.0f, true);
+		}
+	} else if (hGearHydraulic_ != 0) {
+		audio->StopVoice(hGearHydraulic_);
+		hGearHydraulic_ = 0;
+	}
+
+	// 5. 失速・重損傷アラート
 	if ((params.isStalling || params.isLowHp) && warningCooldown_ <= 0.0f) {
 		audio->PlayWave(seWarningBeep_, 0.28f, params.isStalling ? 1.08f : 0.96f, false);
 		warningCooldown_ = 0.85f;
@@ -329,6 +414,19 @@ void GameSound::PlayHitImpact() {
 	}
 }
 
+void GameSound::PlayPartBreak(bool isHeavy) {
+	if (!initialized_ || partBreakCooldown_ > 0.0f) return;
+	if (AudioManager* audio = AudioManager::GetInstance()) {
+		audio->PlayWave(seHitImpact_, isHeavy ? 0.62f : 0.50f, isHeavy ? 0.68f : 0.82f, false);
+		audio->PlayWave(seFlarePop_, 0.42f, isHeavy ? 0.58f : 0.72f, false);
+		if (isHeavy) {
+			audio->PlayWave(seExplosion_, 0.36f, 1.18f, false);
+		}
+		audio->PlayWave(seWarningBeep_, 0.22f, 0.92f, false);
+		partBreakCooldown_ = 0.08f;
+	}
+}
+
 void GameSound::PlayExplosion() {
 	if (!initialized_ || explosionCooldown_ > 0.0f) return;
 	if (AudioManager* audio = AudioManager::GetInstance()) {
@@ -355,5 +453,21 @@ void GameSound::PlayGameOverAlarm() {
 	if (!initialized_) return;
 	if (AudioManager* audio = AudioManager::GetInstance()) {
 		audio->PlayWave(seAlarm_, 0.35f, 1.0f, false);
+	}
+}
+
+void GameSound::PlayTouchdown(float intensity) {
+	if (!initialized_ || touchdownCooldown_ > 0.0f) return;
+	if (AudioManager* audio = AudioManager::GetInstance()) {
+		const float t = std::clamp(intensity, 0.15f, 1.0f);
+		audio->PlayWave(seTouchdown_, 0.28f + 0.34f * t, 0.92f + 0.16f * t, false);
+		touchdownCooldown_ = 0.14f;
+	}
+}
+
+void GameSound::PlayDragChuteDeploy() {
+	if (!initialized_) return;
+	if (AudioManager* audio = AudioManager::GetInstance()) {
+		audio->PlayWave(seDragChute_, 0.50f, 1.0f, false);
 	}
 }

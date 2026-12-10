@@ -1,8 +1,10 @@
 #pragma once
 #include <cstdint>
+#include <functional>
 #include <vector>
 #include "math/MyMath.h"
 #include "AircraftMeshCollider.h"
+#include "GroundSurface.h"
 
 class Model;
 
@@ -179,14 +181,31 @@ public:
 	// dt: デルタタイム
 	void UpdateEffects(float dt);
 
-	// 地面衝突判定とダメージ処理
-	// position: 機体位置
-	// orientation: 姿勢
-	// velocity: 速度
-	// angularVelocity: 角速度
-	// dt: デルタタイム
-	// groundY: 地面高さ
-	void ProcessGroundCollision(
+	struct GroundContactTelemetry {
+		bool grounded = false;
+		float maxPenetration = 0.0f;
+		float maxImpactVn = 0.0f;
+		float maxScrapeSpeed = 0.0f;
+		MyMath::Vector3 scrapeWorldPos = { 0.0f, 0.0f, 0.0f };
+		bool shouldBreakFlaps = false;
+	};
+
+	// サブステップ対応の多点剛体地面接触ソルバ（法線反発力・胴体摩擦・r×Fトルク・衝撃/擦過分離ダメージ）
+	bool ProcessGroundCollisionStep(
+		MyMath::Vector3& position,
+		const MyMath::Quaternion& orientation,
+		const MyMath::Vector3& velocity,
+		const MyMath::Vector3& angularVelocity,
+		float dt,
+		float totalMass,
+		const std::function<GroundSurfaceSample(float, float)>& surfaceQuery,
+		MyMath::Vector3& outWorldForce,
+		MyMath::Vector3& outLocalTorque,
+		GroundContactTelemetry& outTelemetry
+	);
+
+	// 互換用単発地面衝突判定（簡易水平面用）
+	bool ProcessGroundCollision(
 		MyMath::Vector3& position,
 		const MyMath::Quaternion& orientation,
 		MyMath::Vector3& velocity,
@@ -251,6 +270,9 @@ private:
 
 	// パーツ破壊時効果
 	void ApplyOnKillEffects(DamagePart part, float totalDamage, HitResult& result);
+
+	// 連鎖切断等で対象部位を即時破壊状態にする
+	void ForceDestroyPart(DamagePart part);
 
 	// ローカル座標変換
 	MyMath::Vector3 WorldToLocal(

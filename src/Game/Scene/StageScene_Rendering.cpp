@@ -52,8 +52,8 @@ void StageScene::DrawGround() {
 	for (int i = -tileRange; i <= tileRange; i++) {
 		float x = snapX + i * tileSize;
 		PrimitiveModel::GetInstance()->DrawLine3D(
-			{ x, 0.15f, snapZ - lineExtent },
-			{ x, 0.15f, snapZ + lineExtent },
+			{ x, 0.01f, snapZ - lineExtent },
+			{ x, 0.01f, snapZ + lineExtent },
 			lineCol, camera
 		);
 	}
@@ -61,8 +61,8 @@ void StageScene::DrawGround() {
 	for (int i = -tileRange; i <= tileRange; i++) {
 		float z = snapZ + i * tileSize;
 		PrimitiveModel::GetInstance()->DrawLine3D(
-			{ snapX - lineExtent, 0.15f, z },
-			{ snapX + lineExtent, 0.15f, z },
+			{ snapX - lineExtent, 0.01f, z },
+			{ snapX + lineExtent, 0.01f, z },
 			lineCol, camera
 		);
 	}
@@ -76,7 +76,7 @@ void StageScene::DrawGround() {
 		PrimitiveModel::GetInstance()->DrawPlane(
 			{ shadowScale * 0.65f, 1.0f, shadowScale },
 			{ 0.0f, aircraftRot.y, 0.0f },
-			{ aircraftPos.x, 0.25f, aircraftPos.z },
+			{ aircraftPos.x, 0.03f, aircraftPos.z },
 			{ 0.0f, 0.0f, 0.0f, 0.55f * altFade },
 			softShadowTex, camera
 		);
@@ -117,6 +117,20 @@ void StageScene::DrawMissionReachAreaRings(Camera* cam) {
 	const MissionObjective* prevGate = nullptr;
 	for (size_t i = 0; i < objectives.size(); ++i) {
 		const auto& obj = objectives[i];
+		if (obj.type == ObjectiveType::LandAtAirfield) {
+			if (obj.status == ObjectiveStatus::Active) {
+				const float pulse = 0.80f + 0.20f * std::sin(totalTime_ * 3.5f);
+				prim->DrawRing(
+					{ obj.areaRadius * 0.35f, obj.areaRadius * 0.35f, StageRadioDefaults::kReachAreaRingDepthScale },
+					{ 3.14159265f * 0.5f, 0.0f, spinAngle },
+					{ obj.areaCenter.x, obj.areaCenter.y + 8.0f, obj.areaCenter.z },
+					{ 0.25f, 0.95f, 0.85f, 0.85f * pulse },
+					ringTex,
+					cam,
+					BlendMode::kAdd);
+			}
+			continue;
+		}
 		if (obj.type != ObjectiveType::ReachArea) {
 			continue;
 		}

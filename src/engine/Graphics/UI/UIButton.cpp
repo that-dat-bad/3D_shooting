@@ -7,6 +7,102 @@
 #include "../../base/WinApp.h"
 #include "../../Audio/AudioManager.h"
 #include <algorithm>
+#include <cmath>
+
+UIButton::UIButton() {
+	currentState_ = std::make_unique<UIButtonNormalState>();
+}
+
+void UIButton::ChangeState(std::unique_ptr<IUIButtonState> nextState) {
+	if (!nextState) {
+		return;
+	}
+	currentState_ = std::move(nextState);
+	currentState_->OnEnter(*this);
+}
+
+void UIButton::ApplyVisualState(const std::string& stateName) {
+	labelText_.SetState(stateName);
+	backgroundPanel_.SetState(stateName);
+}
+
+void UIButtonNormalState::OnEnter(UIButton& button) {
+	button.ApplyVisualState("Normal");
+}
+
+void UIButtonNormalState::Update(UIButton& button, bool isSelected, bool isMouseInside, bool isPressed) {
+	if (isSelected) {
+		button.ChangeState(std::make_unique<UIButtonSelectedState>());
+		return;
+	}
+	if (isMouseInside && isPressed) {
+		button.ChangeState(std::make_unique<UIButtonPressedState>());
+		return;
+	}
+	if (isMouseInside) {
+		button.ChangeState(std::make_unique<UIButtonHoveredState>());
+		return;
+	}
+}
+
+void UIButtonHoveredState::OnEnter(UIButton& button) {
+	button.ApplyVisualState("Hovered");
+}
+
+void UIButtonHoveredState::Update(UIButton& button, bool isSelected, bool isMouseInside, bool isPressed) {
+	if (isSelected) {
+		button.ChangeState(std::make_unique<UIButtonSelectedState>());
+		return;
+	}
+	if (!isMouseInside) {
+		button.ChangeState(std::make_unique<UIButtonNormalState>());
+		return;
+	}
+	if (isPressed) {
+		button.ChangeState(std::make_unique<UIButtonPressedState>());
+		return;
+	}
+}
+
+void UIButtonPressedState::OnEnter(UIButton& button) {
+	button.ApplyVisualState("Selected");
+}
+
+void UIButtonPressedState::Update(UIButton& button, bool isSelected, bool isMouseInside, bool isPressed) {
+	if (isSelected) {
+		button.ChangeState(std::make_unique<UIButtonSelectedState>());
+		return;
+	}
+	if (!isMouseInside) {
+		button.ChangeState(std::make_unique<UIButtonNormalState>());
+		return;
+	}
+	if (!isPressed) {
+		button.ChangeState(std::make_unique<UIButtonHoveredState>());
+		return;
+	}
+}
+
+void UIButtonSelectedState::OnEnter(UIButton& button) {
+	button.ApplyVisualState("Selected");
+}
+
+void UIButtonSelectedState::Update(UIButton& button, bool isSelected, bool isMouseInside, bool isPressed) {
+	if (!isSelected) {
+		if (isMouseInside && isPressed) {
+			button.ChangeState(std::make_unique<UIButtonPressedState>());
+		} else if (isMouseInside) {
+			button.ChangeState(std::make_unique<UIButtonHoveredState>());
+		} else {
+			button.ChangeState(std::make_unique<UIButtonNormalState>());
+		}
+		return;
+	}
+}
+
+void UIButtonSelectedState::DrawDecoration(const UIButton& button) const {
+	button.DrawSelectedPromptDecoration();
+}
 
 void UIButton::Initialize(SpriteCommon* spriteCommon, const std::string& label, float fontSize) {
 	label_ = label;
@@ -26,6 +122,8 @@ void UIButton::Initialize(SpriteCommon* spriteCommon, const std::string& label, 
 	labelText_.SetStyle("Normal",   UIStateStyle{ textColor_,         1.00f, { 0.0f, 0.0f }, UILoopMotion::None, 1.0f, 1.0f });
 	labelText_.SetStyle("Hovered",  UIStateStyle{ selectedTextColor_, 1.00f, { 0.0f, 0.0f }, UILoopMotion::None, 1.0f, 1.0f });
 	labelText_.SetStyle("Selected", UIStateStyle{ selectedTextColor_, 1.00f, { 0.0f, 0.0f }, UILoopMotion::None, 1.0f, 1.0f });
+
+	ChangeState(std::make_unique<UIButtonNormalState>());
 }
 
 void UIButton::SetLabel(const std::string& label) {
@@ -70,23 +168,16 @@ void UIButton::Update() {
 	isClicked_ = false;
 	promptBlinkTimer_ += 1.0f / 60.0f;
 
-	// マウスホバー判定
+	// マウスホバー・押下判定
 	bool mouseInside = IsMouseInside();
+	Input* input = Input::GetInstance();
+	bool isPressed = mouseInside && input && input->PushMouse(0);
 
-	// 状態遷移
-	if (isSelected_) {
-		state_ = State::Selected;
-		labelText_.SetState("Selected");
-		backgroundPanel_.SetState("Selected");
-	} else if (mouseInside) {
-		state_ = State::Hovered;
-		labelText_.SetState("Hovered");
-		backgroundPanel_.SetState("Hovered");
-	} else {
-		state_ = State::Normal;
-		labelText_.SetState("Normal");
-		backgroundPanel_.SetState("Normal");
+	// 状態遷移 (State Pattern)
+	if (!currentState_) {
+		ChangeState(std::make_unique<UIButtonNormalState>());
 	}
+	currentState_->Update(*this, isSelected_, mouseInside, isPressed);
 
 	// 背景パネルの更新
 	backgroundPanel_.SetPosition(position_);
@@ -121,8 +212,15 @@ void UIButton::Draw() {
 	// テキスト描画
 	labelText_.Draw();
 
+	// 状態固有の装飾描画 (State Pattern)
+	if (currentState_) {
+		currentState_->DrawDecoration(*this);
+	}
+}
+
+void UIButton::DrawSelectedPromptDecoration() const {
 	// 選択時のプロンプト装飾
-	if (isSelected_ && enablePromptDecorators_) {
+	if (enablePromptDecorators_) {
 		TextRenderer* tr = TextRenderer::GetInstance();
 		if (tr) {
 			const std::string& fontName = labelText_.GetFontName();

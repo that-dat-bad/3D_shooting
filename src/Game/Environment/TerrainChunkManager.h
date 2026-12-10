@@ -7,6 +7,8 @@
 #include <vector>
 #include <wrl.h>
 #include "TerrainPackage.h"
+#include "AirfieldDefinition.h"
+#include "../FlightModel/GroundSurface.h"
 #include "../../engine/Graphics/Model/Object3d.h"
 #include "../../engine/base/Math/MyMath.h"
 
@@ -70,6 +72,10 @@ struct TerrainChunk {
 	// LODメッシュ配列 (lodLevel昇順)
 	std::vector<TerrainLodMesh> lodMeshes;
 	int currentLodIndex = 0;
+
+	// 飛行場整地前の元頂点配列 (LOD別・遅延スナップショット)
+	std::vector<std::vector<Model::VertexData>> baseLodVertices;
+	bool isGradedByAirfield = false;
 
 	// 描画用オブジェクト（LOD切替時は Model* を差し替える）
 	std::unique_ptr<Object3d> object3d;
@@ -195,9 +201,14 @@ public:
 
 	// 陸地・水面を統合したサーフェス判定
 	SurfaceHit QuerySurfaceAt(float worldX, float worldZ, float fallbackY = TerrainHeightDefaults::kDefaultFallbackHeight) const;
+	GroundSurfaceSample QuerySurfaceSample(float worldX, float worldZ, float fallbackY = TerrainHeightDefaults::kDefaultFallbackHeight) const;
 
 	bool HasWater() const { return hasWaterLevel_ || !rivers_.empty(); }
 	float GetWaterLevel() const { return waterLevel_; }
+
+	// 飛行場に合わせたチャンク頂点・高度グリッドのリアルタイム非破壊整地
+	void ApplyAirfieldGrading(const std::vector<AirfieldDefinition>& airfields);
+	const std::vector<AirfieldDefinition>& GetTerrainAirfields() const { return terrainAirfields_; }
 	const std::string& GetActiveTerrainPath() const {
 		if (mode_ == TerrainMode::SingleMesh) {
 			return singleMeshPath_;
@@ -274,4 +285,10 @@ private:
 	std::vector<RiverSpline> rivers_;
 	std::unique_ptr<Object3d> oceanObject_;
 	std::unique_ptr<Object3d> riverObject_;
+
+	// 飛行場メタ情報・適用済みキャッシュ
+	std::vector<AirfieldDefinition> terrainAirfields_;
+	std::vector<AirfieldDefinition> appliedGradingAirfields_;
+	bool hasAppliedAirfieldGrading_ = false;
+	mutable int lastHitChunkIndex_ = -1;
 };

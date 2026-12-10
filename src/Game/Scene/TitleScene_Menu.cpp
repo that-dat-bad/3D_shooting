@@ -547,7 +547,7 @@ void TitleScene::DrawMenuCard() {
 	for (auto& sp : menuBorderSprites_) {
 		sp->Draw();
 	}
-	if (state_ != TitleState::SortieSequence) {
+	if (!(currentState_ && currentState_->IsSortieSequence())) {
 		for (auto& group : buttonBorders_) {
 			for (auto& sp : group.outlines) { sp->Draw(); }
 			for (auto& sp : group.brackets) { sp->Draw(); }
@@ -669,7 +669,7 @@ void TitleScene::DrawMenuCard() {
 	DrawOSRect({ authCenterX - (authSize.x * 0.5f + 8.0f), authY - 8.0f }, { authSize.x + 16.0f, 16.0f }, { 0.0f, 0.0f, 0.0f, 1.0f });
 	tr->Print("HackGenRegular", authStr, authCenterX, authY, 11.0f, { 0.0f, 1.0f, 0.12f, 0.90f }, { 0.5f, 0.5f });
 
-	if (state_ == TitleState::SortieSequence) {
+	if (currentState_ && currentState_->IsSortieSequence()) {
 		// 出撃シーケンス専用コンソール
 		float consoleY = cardY + 196.0f;
 		const float consoleW = cardWidth - 36.0f;

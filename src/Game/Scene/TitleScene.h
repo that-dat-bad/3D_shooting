@@ -1,5 +1,6 @@
 #pragma once
 #include "IScene.h"
+#include "TitleSceneState.h"
 #include <vector>
 #include <memory>
 #include <string>
@@ -43,16 +44,20 @@ private:
 	// アニメーション
 	float animTimer_ = 0.0f;		// テキストアニメーション用タイマー
 
-	// --- モード管理 ---
-	enum class TitleState {
-		DroneView,
-		WindowClose,
-		ConsoleBoot,
-		ReAuthentication, // セッション終了・再認証セキュリティ演出
-		Menu,
-		SortieSequence
-	};
-	TitleState state_ = TitleState::DroneView;
+	// --- モード管理 (State Pattern) ---
+	friend class TitleDroneViewState;
+	friend class TitleWindowCloseState;
+	friend class TitleConsoleBootState;
+	friend class TitleReAuthenticationState;
+	friend class TitleMenuState;
+	friend class TitleSortieSequenceState;
+
+	std::unique_ptr<ITitleSceneState> currentState_;
+	std::unique_ptr<ITitleSceneState> pendingState_;
+	bool isUpdatingState_ = false;
+	void ChangeState(std::unique_ptr<ITitleSceneState> nextState);
+	void ApplyStateChange(std::unique_ptr<ITitleSceneState> nextState);
+
 	float stateTimer_ = 0.0f;
 	float cutTimer_ = 0.0f;
 	float transitionTimer_ = 0.0f;      // カメラ切替時のノイズトランジションタイマー
@@ -126,12 +131,6 @@ private:
 	void InitializeEntryState();
 
 	void UpdateLocations3D(float dt);
-	void UpdateDroneViewState(float dt);
-	void UpdateWindowCloseState(float dt);
-	void UpdateConsoleBootState(float dt);
-	void UpdateReAuthState(float dt);
-	void UpdateMenuState(float dt);
-	void UpdateSortieState(float dt);
 
 	// --- 疑似ウィンドウのマウスドラッグ移動管理 ---
 	Vector2 menuWindowPos_ = { 392.0f, 44.0f }; // ウィンドウ左上座標
