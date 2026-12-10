@@ -12,7 +12,7 @@
 #include <cmath>
 #include <algorithm>
 
-namespace DawnEngine {
+namespace dawnEngine {
 
 void Object3d::Initialize(Object3dCommon* object3dCommon) {
 	// メンバ変数に保存
@@ -242,4 +242,4 @@ void Object3d::SetMaterialColor(uint32_t materialIndex, const Vector4& color) {
 		model_->SetMaterialColor(materialIndex, color);
 	}
 }
-} // namespace DawnEngine
+} // namespace dawnEngine

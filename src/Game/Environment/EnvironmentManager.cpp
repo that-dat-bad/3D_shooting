@@ -1,7 +1,7 @@
 #include "EnvironmentManager.h"
 #include <cmath>
 #include <algorithm>
-using namespace DawnEngine;
+using namespace dawnEngine;
 
 void EnvironmentManager::Initialize() {
 	timeOfDay_ = 14.8f; // 午後の斜光: 太陽仰角約42度で山岳の陰影と機体の美しさを両立

@@ -5,7 +5,7 @@
 #include <cmath>
 #include <numbers>
 #include <unordered_set>
-using namespace DawnEngine;
+using namespace dawnEngine;
 
 namespace {
 	constexpr float kDegToRad = 3.14159265358979323846f / 180.0f;

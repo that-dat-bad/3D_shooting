@@ -4,7 +4,7 @@
 #include <cstdio>
 #include <fstream>
 #include <iostream>
-using namespace DawnEngine;
+using namespace dawnEngine;
 
 namespace fs = std::filesystem;
 

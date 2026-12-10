@@ -16,7 +16,7 @@
 #include <cmath>
 
 using namespace MyMath;
-using namespace DawnEngine;
+using namespace dawnEngine;
 
 void VirtualFlybyJet::Initialize(Camera* camera) {
 	jetObject_.reset();

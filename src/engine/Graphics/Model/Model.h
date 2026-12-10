@@ -12,7 +12,7 @@
 
 using namespace MyMath;
 
-namespace DawnEngine {
+namespace dawnEngine {
 class ModelCommon;
 class Camera;
 
@@ -267,4 +267,4 @@ private:
 	void DebugDrawNodeSkeleton(const Node& node, const Matrix4x4& parentMatrix, const Matrix4x4& objectWorldMatrix, Camera* camera, const Vector4& color);
 	void DrawNodeRecursive(const Node& node, const std::string& targetName, bool isTargetFound);
 };
-} // namespace DawnEngine
+} // namespace dawnEngine

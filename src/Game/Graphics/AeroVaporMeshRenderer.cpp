@@ -16,7 +16,7 @@
 #endif
 
 using namespace MyMath;
-using namespace DawnEngine;
+using namespace dawnEngine;
 
 namespace {
 	constexpr float kPi = 3.14159265358979323846f;
@@ -200,13 +200,13 @@ namespace {
 	}
 }
 
-std::unique_ptr<AeroVaporMeshRenderer> AeroVaporMeshRenderer::instance_ = nullptr;
+std::unique_ptr<AeroVaporMeshRenderer> AeroVaporMeshRenderer::sInstance_ = nullptr;
 
 AeroVaporMeshRenderer* AeroVaporMeshRenderer::GetInstance() {
-	if (!instance_) {
-		instance_ = std::make_unique<AeroVaporMeshRenderer>();
+	if (!sInstance_) {
+		sInstance_ = std::make_unique<AeroVaporMeshRenderer>();
 	}
-	return instance_.get();
+	return sInstance_.get();
 }
 
 void AeroVaporMeshRenderer::Initialize(DirectXCommon* dxCommon, SrvManager* srvManager) {

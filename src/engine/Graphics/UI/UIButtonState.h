@@ -1,15 +1,15 @@
 #pragma once
 
-namespace DawnEngine {
+namespace dawnEngine {
 
 class UIButton;
 
 // ボタン状態識別子
 enum class UIButtonStateId {
-	Normal,		// 通常
-	Hovered,	// マウスホバー中
-	Pressed,	// 押下中
-	Selected,	// 選択中
+	kNormal,	// 通常
+	kHovered,	// マウスホバー中
+	kPressed,	// 押下中
+	kSelected,	// 選択中
 };
 
 // ボタン状態基底インターフェース (State Pattern)
@@ -27,7 +27,7 @@ class UIButtonNormalState : public IUIButtonState {
 public:
 	void OnEnter(UIButton& button) override;
 	void Update(UIButton& button, bool isSelected, bool isMouseInside, bool isPressed) override;
-	UIButtonStateId GetStateId() const override { return UIButtonStateId::Normal; }
+	UIButtonStateId GetStateId() const override { return UIButtonStateId::kNormal; }
 };
 
 // ホバー状態
@@ -35,7 +35,7 @@ class UIButtonHoveredState : public IUIButtonState {
 public:
 	void OnEnter(UIButton& button) override;
 	void Update(UIButton& button, bool isSelected, bool isMouseInside, bool isPressed) override;
-	UIButtonStateId GetStateId() const override { return UIButtonStateId::Hovered; }
+	UIButtonStateId GetStateId() const override { return UIButtonStateId::kHovered; }
 };
 
 // 押下状態
@@ -43,7 +43,7 @@ class UIButtonPressedState : public IUIButtonState {
 public:
 	void OnEnter(UIButton& button) override;
 	void Update(UIButton& button, bool isSelected, bool isMouseInside, bool isPressed) override;
-	UIButtonStateId GetStateId() const override { return UIButtonStateId::Pressed; }
+	UIButtonStateId GetStateId() const override { return UIButtonStateId::kPressed; }
 };
 
 // 選択中状態
@@ -52,6 +52,6 @@ public:
 	void OnEnter(UIButton& button) override;
 	void Update(UIButton& button, bool isSelected, bool isMouseInside, bool isPressed) override;
 	void DrawDecoration(const UIButton& button) const override;
-	UIButtonStateId GetStateId() const override { return UIButtonStateId::Selected; }
+	UIButtonStateId GetStateId() const override { return UIButtonStateId::kSelected; }
 };
-} // namespace DawnEngine
+} // namespace dawnEngine

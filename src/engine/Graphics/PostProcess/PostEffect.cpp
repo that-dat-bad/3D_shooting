@@ -8,7 +8,7 @@
 #include <filesystem>
 #include "../../io/json.hpp"
 
-namespace DawnEngine {
+namespace dawnEngine {
 
 using json = nlohmann::json;
 
@@ -46,13 +46,13 @@ namespace {
 	constexpr uint32_t kMaxPassesPerFrame = 64;
 }
 
-std::unique_ptr<PostEffect> PostEffect::instance_ = nullptr;
+std::unique_ptr<PostEffect> PostEffect::sInstance_ = nullptr;
 
 PostEffect* PostEffect::GetInstance() {
-	if (instance_ == nullptr) {
-		instance_ = std::make_unique<PostEffect>();
+	if (sInstance_ == nullptr) {
+		sInstance_ = std::make_unique<PostEffect>();
 	}
-	return instance_.get();
+	return sInstance_.get();
 }
 
 void PostEffect::Initialize(DirectXCommon* dxCommon, SrvManager* srvManager) {
@@ -72,7 +72,7 @@ void PostEffect::Initialize(DirectXCommon* dxCommon, SrvManager* srvManager) {
 }
 
 void PostEffect::Finalize() {
-	instance_.reset();
+	sInstance_.reset();
 }
 
 void PostEffect::CreateRootSignature() {
@@ -373,7 +373,7 @@ void PostEffect::Draw(ID3D12Resource* renderTextureResource, uint32_t renderText
 
 	commandList->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
 
-	ID3D12DescriptorHeap* heaps[] = { srvManager_->descriptorHeap_.Get() };
+	ID3D12DescriptorHeap* heaps[] = { srvManager_->GetDescriptorHeap() };
 	commandList->SetDescriptorHeaps(1, heaps);
 
 	uint32_t currentSrcIndex = 0;
@@ -820,4 +820,4 @@ bool PostEffect::LoadPreset(const std::string& presetName) {
 		return false;
 	}
 }
-} // namespace DawnEngine
+} // namespace dawnEngine

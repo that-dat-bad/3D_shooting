@@ -1,4 +1,5 @@
 #include "AircraftMeshCollider.h"
+#include <cstdint>
 #include "DamageModel.h"
 #include "../../engine/Graphics/Model/Model.h"
 #include "../../engine/Physics/Collision3DManager.h"
@@ -8,7 +9,7 @@
 #include <unordered_set>
 
 using namespace MyMath;
-using namespace DawnEngine;
+using namespace dawnEngine;
 
 namespace {
 	struct QuantizedPoint {
@@ -103,10 +104,10 @@ namespace {
 		if (movableBones.empty()) {
 			return false;
 		}
-		int bestIdx = -1;
+		int32_t bestIdx = -1;
 		float bestWeight = 0.0f;
 		const float weights[4] = { v.weight.x, v.weight.y, v.weight.z, v.weight.w };
-		for (int k = 0; k < 4; ++k) {
+		for (int32_t k = 0; k < 4; ++k) {
 			if (weights[k] > bestWeight && v.indices[k] >= 0 &&
 				static_cast<size_t>(v.indices[k]) < movableBones.size()) {
 				bestWeight = weights[k];
@@ -292,26 +293,26 @@ bool AircraftMeshCollider::BuildFromModel(const Model* model, const Vector3& bas
 				};
 				Vector3 dirBestPts[10]{};
 				float dirBestProj[10]{};
-				for (int d = 0; d < 10; ++d) {
+				for (int32_t d = 0; d < 10; ++d) {
 					dirBestProj[d] = -1e9f;
 				}
 
-				const int sliceCount = (part == DamagePart::Fuse || part == DamagePart::Tail) ? 6 : 2;
+				const int32_t sliceCount = (part == DamagePart::Fuse || part == DamagePart::Tail) ? 6 : 2;
 				const float zMin = partCol.localBounds.min.z;
 				const float zSpan = (std::max)(1e-4f, partCol.localBounds.max.z - zMin);
 				bool sliceHasPt[6]{};
 				Vector3 sliceMinY[6]{};
 
 				for (const auto& pt : hullPts) {
-					for (int d = 0; d < 10; ++d) {
+					for (int32_t d = 0; d < 10; ++d) {
 						const float proj = pt.x * dirs[d].x + pt.y * dirs[d].y + pt.z * dirs[d].z;
 						if (proj > dirBestProj[d]) {
 							dirBestProj[d] = proj;
 							dirBestPts[d] = pt;
 						}
 					}
-					const int slice = std::clamp(
-						static_cast<int>(((pt.z - zMin) / zSpan) * static_cast<float>(sliceCount)),
+					const int32_t slice = std::clamp(
+						static_cast<int32_t>(((pt.z - zMin) / zSpan) * static_cast<float>(sliceCount)),
 						0,
 						sliceCount - 1);
 					if (!sliceHasPt[slice] || pt.y < sliceMinY[slice].y) {
@@ -320,12 +321,12 @@ bool AircraftMeshCollider::BuildFromModel(const Model* model, const Vector3& bas
 					}
 				}
 
-				for (int d = 0; d < 10; ++d) {
+				for (int32_t d = 0; d < 10; ++d) {
 					if (dirBestProj[d] > -1e8f) {
 						candidates.push_back(dirBestPts[d]);
 					}
 				}
-				for (int s = 0; s < sliceCount; ++s) {
+				for (int32_t s = 0; s < sliceCount; ++s) {
 					if (sliceHasPt[s]) {
 						candidates.push_back(sliceMinY[s]);
 					}

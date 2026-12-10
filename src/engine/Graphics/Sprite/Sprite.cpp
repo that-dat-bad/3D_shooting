@@ -6,7 +6,7 @@
 #include "../System/TextureManager.h"
 #include "../../../external/DirectXTex/DirectXTex.h"
 
-namespace DawnEngine {
+namespace dawnEngine {
 
 namespace {
 	constexpr UINT kSpriteVertexCount = 4;
@@ -16,8 +16,7 @@ namespace {
 }
 
 // 引数の dxCommon を削除
-void Sprite::Initialize(SpriteCommon* spriteCommon, const std::string& textureFilePath)
-{
+void Sprite::Initialize(SpriteCommon* spriteCommon, const std::string& textureFilePath) {
 	spriteCommon_ = spriteCommon;
 	DirectXCommon* dxCommon = spriteCommon_->GetDirectXCommon();
 	assert(dxCommon != nullptr && "dxCommon is NULL! SpriteCommon::Initialize was not called.");
@@ -61,8 +60,7 @@ void Sprite::Initialize(SpriteCommon* spriteCommon, const std::string& textureFi
 	anchorPoint_ = { kDefaultAnchor, kDefaultAnchor };
 }
 
-void Sprite::Update()
-{
+void Sprite::Update() {
 	float left = 0.0f - anchorPoint_.x;
 	float right = 1.0f - anchorPoint_.x;
 	float top = 0.0f - anchorPoint_.y;
@@ -103,7 +101,7 @@ void Sprite::Update()
 	};
 
 	// 正射影行列の静的キャッシュ
-	static const Matrix4x4 s_proj = makeOrthographicmMatrix(
+	static const Matrix4x4 s_proj = MakeOrthographicMatrix(
 		0.0f, 0.0f,
 		static_cast<float>(WinApp::kClientWidth),
 		static_cast<float>(WinApp::kClientHeight),
@@ -125,8 +123,7 @@ void Sprite::Update()
 	}
 }
 
-void Sprite::Draw()
-{
+void Sprite::Draw() {
 	DirectXCommon* dxCommon = spriteCommon_->GetDirectXCommon();
 	ID3D12GraphicsCommandList* commandList = dxCommon->GetCommandList();
 	
@@ -145,14 +142,12 @@ void Sprite::Draw()
 	commandList->DrawIndexedInstanced(kSpriteIndexCount, 1, 0, 0, 0);
 }
 
-void Sprite::ChangeTexture(const std::string& textureFilePath)
-{
+void Sprite::ChangeTexture(const std::string& textureFilePath) {
 	textureIndex_ = TextureManager::GetInstance()->GetTextureIndexByFilePath(textureFilePath);
 	AdjustTextureSize();
 }
 
-void Sprite::AdjustTextureSize()
-{
+void Sprite::AdjustTextureSize() {
 	//テクスチャメタデータを取得
 	const DirectX::TexMetadata& metadata = TextureManager::GetInstance()->GetMetaData(textureIndex_);
 	textureSize_.x = static_cast<float>(metadata.width);
@@ -160,4 +155,4 @@ void Sprite::AdjustTextureSize()
 	//画像サイズをテクスチャサイズに合わせる
 	size_ = textureSize_;
 }
-} // namespace DawnEngine
+} // namespace dawnEngine

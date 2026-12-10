@@ -3,7 +3,7 @@
 #include <unordered_map>
 #include <vector>
 
-namespace DawnEngine {
+namespace dawnEngine {
 
 class UIText;
 
@@ -46,4 +46,4 @@ private:
 
 	std::unordered_map<std::string, UIText*> registry_;
 };
-} // namespace DawnEngine
+} // namespace dawnEngine

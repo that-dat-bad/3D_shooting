@@ -21,9 +21,9 @@ using namespace Microsoft::WRL;
 
 #include "../base/StringUtility.h" 
 
-namespace DawnEngine {
+namespace dawnEngine {
 
-std::unique_ptr<AudioManager> AudioManager::instance = nullptr;
+std::unique_ptr<AudioManager> AudioManager::sInstance_ = nullptr;
 
 // ============================
 // ============================
@@ -37,8 +37,8 @@ void VoiceCallback::OnStreamEnd() {
 // ============================
 // ============================
 AudioManager* AudioManager::GetInstance() {
-	if (instance == nullptr) { instance = std::make_unique<AudioManager>(); }
-	return instance.get();
+	if (sInstance_ == nullptr) { sInstance_ = std::make_unique<AudioManager>(); }
+	return sInstance_.get();
 }
 
 void AudioManager::Initialize() {
@@ -369,4 +369,4 @@ void AudioManager::StopAllSounds() {
 	}
 	playingVoices_.clear();
 }
-} // namespace DawnEngine
+} // namespace dawnEngine

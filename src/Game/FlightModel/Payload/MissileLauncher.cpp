@@ -1,16 +1,17 @@
 #include "MissileLauncher.h"
+#include <cstdint>
 #include <algorithm>
 
 void MissileLauncher::Initialize(const MissileLauncherData& data) {
 	data_ = data;
-	maxMissiles_ = std::clamp(data.maxMissiles, 0, static_cast<int>(pylonLoaded_.size()));
+	maxMissiles_ = std::clamp(data.maxMissiles, 0, static_cast<int32_t>(pylonLoaded_.size()));
 	currentMissiles_ = maxMissiles_;
 	cooldownTimer_ = 0.0f;
 	isAttached_ = true;
 	nextPylonIndex_ = 0;
 
 	for (size_t i = 0; i < pylonLoaded_.size(); ++i) {
-		pylonLoaded_[i] = (static_cast<int>(i) < maxMissiles_);
+		pylonLoaded_[i] = (static_cast<int32_t>(i) < maxMissiles_);
 	}
 }
 
@@ -30,10 +31,10 @@ bool MissileLauncher::TryConsumeMissile(MyMath::Vector3& outLocalPylonOffset) {
 		return false;
 	}
 
-	const int count = static_cast<int>(pylonLoaded_.size());
-	int consumedIndex = -1;
-	for (int offset = 0; offset < count; ++offset) {
-		const int idx = (nextPylonIndex_ + offset) % count;
+	const int32_t count = static_cast<int32_t>(pylonLoaded_.size());
+	int32_t consumedIndex = -1;
+	for (int32_t offset = 0; offset < count; ++offset) {
+		const int32_t idx = (nextPylonIndex_ + offset) % count;
 		if (pylonLoaded_[static_cast<size_t>(idx)]) {
 			consumedIndex = idx;
 			break;
@@ -57,7 +58,7 @@ void MissileLauncher::ReplenishMissiles() {
 	cooldownTimer_ = 0.0f;
 	nextPylonIndex_ = 0;
 	for (size_t i = 0; i < pylonLoaded_.size(); ++i) {
-		pylonLoaded_[i] = (static_cast<int>(i) < maxMissiles_);
+		pylonLoaded_[i] = (static_cast<int32_t>(i) < maxMissiles_);
 	}
 }
 
@@ -82,15 +83,15 @@ float MissileLauncher::GetCooldownRatio() const {
 	return std::clamp(cooldownTimer_ / data_.fireCooldown, 0.0f, 1.0f);
 }
 
-bool MissileLauncher::IsPylonLoaded(int index) const {
-	if (!isAttached_ || index < 0 || index >= static_cast<int>(pylonLoaded_.size())) {
+bool MissileLauncher::IsPylonLoaded(int32_t index) const {
+	if (!isAttached_ || index < 0 || index >= static_cast<int32_t>(pylonLoaded_.size())) {
 		return false;
 	}
 	return pylonLoaded_[static_cast<size_t>(index)];
 }
 
-MyMath::Vector3 MissileLauncher::GetPylonLocalOffset(int index) const {
-	if (index < 0 || index >= static_cast<int>(data_.pylonLocalOffsets.size())) {
+MyMath::Vector3 MissileLauncher::GetPylonLocalOffset(int32_t index) const {
+	if (index < 0 || index >= static_cast<int32_t>(data_.pylonLocalOffsets.size())) {
 		return { 0.0f, 0.0f, 0.0f };
 	}
 	return data_.pylonLocalOffsets[static_cast<size_t>(index)];

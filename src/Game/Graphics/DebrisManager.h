@@ -9,8 +9,8 @@
 #include "../../engine/Graphics/Model/Object3d.h"
 #include "math/MyMath.h"
 
-namespace DawnEngine { class Object3dCommon; }
-namespace DawnEngine { class Camera; }
+namespace dawnEngine { class Object3dCommon; }
+namespace dawnEngine { class Camera; }
 
 struct DebrisSpawnOptions {
 	float lifetime = 6.0f;
@@ -26,8 +26,8 @@ struct DebrisSpawnOptions {
 
 // 切断・破壊されたパーツの破片物理オブジェクト
 struct DebrisObject {
-	std::unique_ptr<DawnEngine::Model> ownedModel;
-	std::unique_ptr<DawnEngine::Object3d> object;
+	std::unique_ptr<dawnEngine::Model> ownedModel;
+	std::unique_ptr<dawnEngine::Object3d> object;
 	Matrix4x4 initialWorldMatrix = Identity4x4();
 	Vector3 position{};
 	Vector3 rotation{};
@@ -65,7 +65,7 @@ public:
 	explicit DebrisManager(PassKey) {}
 	~DebrisManager() = default;
 
-	void Initialize(DawnEngine::Object3dCommon* object3dCommon, DawnEngine::Camera* camera);
+	void Initialize(dawnEngine::Object3dCommon* object3dCommon, dawnEngine::Camera* camera);
 	void Update(float deltaTime);
 	void Draw();
 	void Clear();
@@ -80,11 +80,11 @@ public:
 	// baseVelocity: 機体の現在速度
 	// ejectionForce: 散乱方向の追加力
 	// targetNodeName: 描画対象ノード名
-	void SpawnDebris(DawnEngine::Model* model, const Matrix4x4& initialWorldMatrix, const Vector3& baseVelocity, const Vector3& ejectionForce, const std::string& targetNodeName = "");
+	void SpawnDebris(dawnEngine::Model* model, const Matrix4x4& initialWorldMatrix, const Vector3& baseVelocity, const Vector3& ejectionForce, const std::string& targetNodeName = "");
 
 	// 指定ノード／ボーン群をCPUベイク＋重心中心化した独立モデルとして切り離し放出
 	bool SpawnDetachedPart(
-		DawnEngine::Model* sourceModel,
+		dawnEngine::Model* sourceModel,
 		const Matrix4x4& sourceWorldMatrix,
 		const std::vector<std::string>& targetNodeNames,
 		const std::unordered_set<std::string>& includeBoneNames,
@@ -108,10 +108,10 @@ private:
 	DebrisManager(const DebrisManager&) = delete;
 	DebrisManager& operator=(const DebrisManager&) = delete;
 
-	static std::unique_ptr<DebrisManager> instance_;
+	static std::unique_ptr<DebrisManager> sInstance_;
 
-	DawnEngine::Object3dCommon* object3dCommon_ = nullptr;
-	DawnEngine::Camera* camera_ = nullptr;
+	dawnEngine::Object3dCommon* object3dCommon_ = nullptr;
+	dawnEngine::Camera* camera_ = nullptr;
 	std::function<float(float, float)> groundHeightQuery_;
 	std::vector<std::unique_ptr<DebrisObject>> debrisList_;
 	std::vector<RetiredDebris> retiredDebris_;

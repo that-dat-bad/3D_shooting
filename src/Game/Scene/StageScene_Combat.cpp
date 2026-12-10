@@ -2,7 +2,7 @@
 #include <cmath>
 
 using namespace MyMath;
-using namespace DawnEngine;
+using namespace dawnEngine;
 
 namespace {
 	// 直交正規基底からクォータニオンを計算
@@ -1521,7 +1521,7 @@ void StageGameOverCrtShutdownState::Update(StageScene& scene, float dt) {
 
 	if (scene.endSeqTimer_ >= 2.55f) {
 		postEffect->ClearActiveEffects();
-		scene.sceneID = SCENE::GAMEOVER;
+		scene.sSceneId_ = SceneId::kGameOver;
 	}
 }
 
@@ -1700,7 +1700,7 @@ void StageTimeOverWithdrawState::Update(StageScene& scene, float dt) {
 
 	if (scene.endSeqTimer_ >= 3.4f) {
 		postEffect->ClearActiveEffects();
-		scene.sceneID = SCENE::GAMEOVER;
+		scene.sSceneId_ = SceneId::kGameOver;
 	}
 }
 
@@ -1902,7 +1902,7 @@ void StageClearTacticalMapZoomState::Update(StageScene& scene, float dt) {
 		res.clearTimeSeconds = scene.missionElapsedTime_;
 		res.playerHPRemaining = scene.playerHP_;
 		res.playerMaxHP = scene.playerMaxHP_;
-		scene.sceneID = SCENE::CLEAR;
+		scene.sSceneId_ = SceneId::kClear;
 	}
 }
 

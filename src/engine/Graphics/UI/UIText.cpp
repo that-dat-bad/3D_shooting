@@ -1,7 +1,7 @@
 #include "UIText.h"
 #include "../Text/TextRenderer.h"
 
-namespace DawnEngine {
+namespace dawnEngine {
 
 void UIText::Initialize(const std::string& fontName, const std::string& text, float fontSize) {
 	fontName_ = fontName;
@@ -72,4 +72,4 @@ void UIText::Draw() {
 		anchorPoint_
 	);
 }
-} // namespace DawnEngine
+} // namespace dawnEngine

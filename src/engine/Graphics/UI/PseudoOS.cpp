@@ -8,7 +8,7 @@
 #include "../../io/Input.h"
 #include "../../base/Math/Easing.h"
 
-namespace DawnEngine {
+namespace dawnEngine {
 
 static constexpr float kScreenWidth = static_cast<float>(WinApp::kClientWidth);
 static constexpr float kScreenHeight = static_cast<float>(WinApp::kClientHeight);
@@ -746,4 +746,4 @@ void PseudoOS::DrawButtonFlash(const Vector2& pos, const Vector2& size, float ti
 	col.w *= alpha;
 	DrawBorder({ pos.x - expand, pos.y - expand }, { size.x + expand * 2.0f, size.y + expand * 2.0f }, col, 2.5f);
 }
-} // namespace DawnEngine
+} // namespace dawnEngine

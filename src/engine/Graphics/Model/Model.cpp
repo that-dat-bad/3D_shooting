@@ -23,7 +23,7 @@
 #include <cstring>
 #include <cmath>
 
-namespace DawnEngine {
+namespace dawnEngine {
 
 
 
@@ -253,8 +253,7 @@ namespace {
 		const Model::MeshInfo& mesh,
 		ID3D12GraphicsCommandList* commandList,
 		const std::vector<Microsoft::WRL::ComPtr<ID3D12Resource>>& materialResources,
-		const std::vector<Model::MaterialData>& materials)
-	{
+		const std::vector<Model::MaterialData>& materials) {
 		if (mesh.indexCount == 0) return;
 
 		uint32_t matIdx = mesh.materialIndex;
@@ -286,8 +285,7 @@ namespace {
 		const Model::Node& node,
 		ID3D12GraphicsCommandList* commandList,
 		const std::vector<Microsoft::WRL::ComPtr<ID3D12Resource>>& materialResources,
-		const std::vector<Model::MaterialData>& materials)
-	{
+		const std::vector<Model::MaterialData>& materials) {
 		for (const auto& mesh : node.meshes) {
 			BindMaterialAndDrawMesh(mesh, commandList, materialResources, materials);
 		}
@@ -301,8 +299,7 @@ namespace {
 		const Ray& ray,
 		const Matrix4x4& worldMatrix,
 		const Model::ModelData& modelData,
-		RaycastHit* outHit)
-	{
+		RaycastHit* outHit) {
 		bool hitAny = false;
 		RaycastHit closestHit;
 		closestHit.distance = ray.maxDistance;
@@ -347,8 +344,7 @@ namespace {
 		const Ray& ray,
 		const Matrix4x4& worldMatrix,
 		const Model::ModelData& modelData,
-		RaycastHit* outHit)
-	{
+		RaycastHit* outHit) {
 		bool hitAny = false;
 		RaycastHit closestHit;
 		closestHit.distance = ray.maxDistance;
@@ -1670,4 +1666,4 @@ void Model::SetMaterialEnvironmentCoefficient(uint32_t materialIndex, float coef
 	}
 }
 
-} // namespace DawnEngine
+} // namespace dawnEngine

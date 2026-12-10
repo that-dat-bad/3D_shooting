@@ -4,7 +4,7 @@
 #include "../System/SrvManager.h"
 #include "../Camera/Camera.h"
 
-namespace DawnEngine {
+namespace dawnEngine {
 
 void Skybox::Initialize(SkyboxCommon* skyboxCommon) {
 	skyboxCommon_ = skyboxCommon;
@@ -154,4 +154,4 @@ void Skybox::SetColor(const Vector4& color) {
 		materialData_->color = color;
 	}
 }
-} // namespace DawnEngine
+} // namespace dawnEngine

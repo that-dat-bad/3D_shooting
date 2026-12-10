@@ -16,7 +16,7 @@
 #include <algorithm>
 #include <cstdio>
 #include <unordered_set>
-using namespace DawnEngine;
+using namespace dawnEngine;
 
 namespace {
 bool IsForbiddenLineStart(const std::string& ch) {

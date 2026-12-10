@@ -9,7 +9,7 @@
 
 using namespace MyMath;
 
-namespace DawnEngine { class DirectXCommon; }
+namespace dawnEngine { class DirectXCommon; }
 class AircraftVisualModel;
 
 // 戦闘モード起動スキャン定数バッファ構造体
@@ -32,7 +32,7 @@ public:
 	// 初期化
 	// spriteCommon: SpriteCommonポインタ
 	// dxCommon: DirectXCommonポインタ
-	void Initialize(DawnEngine::SpriteCommon* spriteCommon, DawnEngine::DirectXCommon* dxCommon = nullptr);
+	void Initialize(dawnEngine::SpriteCommon* spriteCommon, dawnEngine::DirectXCommon* dxCommon = nullptr);
 
 	// 自機戦闘モード起動スキャン描画開始
 	// visualModel: 自機ビジュアルモデル
@@ -98,30 +98,30 @@ private:
 	void DrawPilotPrompt(float cx, float overallAlpha);
 
 	// --- 2D描画ヘルパー ---
-	void DrawLine(const Vector2& p1, const Vector2& p2, float thickness, const Vector4& color, DawnEngine::BlendMode blendMode = DawnEngine::BlendMode::kNormal);
-	void DrawRect(const Vector2& pos, const Vector2& size, const Vector4& color, const Vector2& anchor = { 0.0f, 0.0f }, DawnEngine::BlendMode blendMode = DawnEngine::BlendMode::kNormal);
+	void DrawLine(const Vector2& p1, const Vector2& p2, float thickness, const Vector4& color, dawnEngine::BlendMode blendMode = dawnEngine::BlendMode::kNormal);
+	void DrawRect(const Vector2& pos, const Vector2& size, const Vector4& color, const Vector2& anchor = { 0.0f, 0.0f }, dawnEngine::BlendMode blendMode = dawnEngine::BlendMode::kNormal);
 	void DrawTacticalBracket(const Vector2& center, const Vector2& size, float bracketLen, float thickness, const Vector4& color);
-	void DrawCircleRing(const Vector2& center, float radius, const Vector4& color, DawnEngine::BlendMode blendMode = DawnEngine::BlendMode::kNormal);
+	void DrawCircleRing(const Vector2& center, float radius, const Vector4& color, dawnEngine::BlendMode blendMode = dawnEngine::BlendMode::kNormal);
 
 private:
-	DawnEngine::SpriteCommon* spriteCommon_ = nullptr;
+	dawnEngine::SpriteCommon* spriteCommon_ = nullptr;
 
 	// スプライト群
-	std::unique_ptr<DawnEngine::Sprite> fadeSprite_;    // 全画面黒フェード用
-	std::unique_ptr<DawnEngine::Sprite> rectSprite_;    // ライン・矩形描画用
-	std::unique_ptr<DawnEngine::Sprite> ringSprite_;    // 円形リング描画用
+	std::unique_ptr<dawnEngine::Sprite> fadeSprite_;    // 全画面黒フェード用
+	std::unique_ptr<dawnEngine::Sprite> rectSprite_;    // ライン・矩形描画用
+	std::unique_ptr<dawnEngine::Sprite> ringSprite_;    // 円形リング描画用
 
 	// スプライトプール
-	std::vector<std::unique_ptr<DawnEngine::Sprite>> bootSpritePool_;
+	std::vector<std::unique_ptr<dawnEngine::Sprite>> bootSpritePool_;
 	size_t bootSpritePoolIndex_ = 0;
-	DawnEngine::Sprite* GetBootSprite();
+	dawnEngine::Sprite* GetBootSprite();
 
-	std::vector<std::unique_ptr<DawnEngine::Sprite>> bootCirclePool_;
+	std::vector<std::unique_ptr<dawnEngine::Sprite>> bootCirclePool_;
 	size_t bootCirclePoolIndex_ = 0;
-	DawnEngine::Sprite* GetBootCircleSprite();
+	dawnEngine::Sprite* GetBootCircleSprite();
 
 	// サウンドデータ
-	DawnEngine::SoundData voiceData_{};
+	dawnEngine::SoundData voiceData_{};
 	bool voicePlayed_ = false;
 
 	// タイマー管理
@@ -136,7 +136,7 @@ private:
 	float fadeAlpha_ = 1.0f;
 
 	// スキャンパイプライン
-	void InitializeScanPipeline(DawnEngine::DirectXCommon* dxCommon);
+	void InitializeScanPipeline(dawnEngine::DirectXCommon* dxCommon);
 
 	// 実地形等高線
 	struct RealContourSegment {
@@ -150,7 +150,7 @@ private:
 	std::vector<RealContourSegment> realContourSegments_;
 	bool realContoursGenerated_ = false;
 
-	DawnEngine::DirectXCommon* dxCommon_ = nullptr;
+	dawnEngine::DirectXCommon* dxCommon_ = nullptr;
 	Microsoft::WRL::ComPtr<ID3D12PipelineState> scanPipelineState_;
 	Microsoft::WRL::ComPtr<ID3D12Resource> scanSettingsResource_;
 	CombatBootScanSettings* scanSettingsData_ = nullptr;

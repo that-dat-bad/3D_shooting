@@ -4,15 +4,14 @@
 #include <memory>
 #include "Model.h"
 
-namespace DawnEngine {
+namespace dawnEngine {
 class ModelCommon;
 class DirectXCommon;
 class SrvManager;
 /// <summary>
 /// 3Dモデルアセット管理クラス
 /// </summary>
-class ModelManager
-{
+class ModelManager {
 
 public:
 	/// <summary>
@@ -60,7 +59,7 @@ public:
 	}
 	~ModelManager();
 private:
-	static std::unique_ptr<ModelManager> instance_;
+	static std::unique_ptr<ModelManager> sInstance_;
 	ModelManager(const ModelManager&) = delete;
 	ModelManager& operator=(const ModelManager&) = delete;
 	std::unique_ptr<ModelCommon> modelCommon_ = nullptr;
@@ -74,4 +73,4 @@ private:
 	uint32_t lastParallelWorkerCount_ = 0;
 };
 
-} // namespace DawnEngine
+} // namespace dawnEngine

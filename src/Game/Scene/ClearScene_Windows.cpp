@@ -1,5 +1,5 @@
 #include "ClearSceneInternal.h"
-using namespace DawnEngine;
+using namespace dawnEngine;
 
 void ClearScene::DrawDebriefWindow(const PseudoOS::Window& win) {
 	TextRenderer* tr = TextRenderer::GetInstance();

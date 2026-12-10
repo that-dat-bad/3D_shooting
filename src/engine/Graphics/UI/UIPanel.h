@@ -3,7 +3,7 @@
 #include <memory>
 #include "../Sprite/Sprite.h"
 
-namespace DawnEngine {
+namespace dawnEngine {
 
 class SpriteCommon;
 
@@ -24,4 +24,4 @@ private:
 	std::unique_ptr<Sprite> backgroundSprite_;
 	SpriteCommon* spriteCommon_ = nullptr;
 };
-} // namespace DawnEngine
+} // namespace dawnEngine

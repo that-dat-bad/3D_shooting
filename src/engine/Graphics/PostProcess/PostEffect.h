@@ -7,7 +7,7 @@
 #include <vector>
 #include <string>
 
-namespace DawnEngine {
+namespace dawnEngine {
 
 class DirectXCommon;
 class SrvManager;
@@ -151,7 +151,7 @@ private:
 	PostEffect(const PostEffect&) = delete;
 	PostEffect& operator=(const PostEffect&) = delete;
 
-	static std::unique_ptr<PostEffect> instance_;
+	static std::unique_ptr<PostEffect> sInstance_;
 
 	DirectXCommon* dxCommon_ = nullptr;
 	SrvManager* srvManager_ = nullptr;
@@ -216,4 +216,4 @@ private:
 	void CreateBloomResources();
 	void LoadDissolveMasks();
 };
-} // namespace DawnEngine
+} // namespace dawnEngine

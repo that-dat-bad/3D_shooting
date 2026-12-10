@@ -2,14 +2,13 @@
 #include "../base/Math/MyMath.h"
 using namespace MyMath;
 
-namespace DawnEngine {
+namespace dawnEngine {
 
 /// <summary>
 /// 仮想カメラクラス
 /// 空間のビュー行列・プロジェクション行列の計算と保持を行う
 /// </summary>
-class Camera
-{
+class Camera {
 public:
 	/// <summary>コンストラクタ</summary>
 	Camera();
@@ -74,4 +73,4 @@ private:
 	void StepShakeOncePerFrame();
 };
 
-} // namespace DawnEngine
+} // namespace dawnEngine

@@ -9,7 +9,7 @@
 #include <algorithm>
 #include <cmath>
 
-namespace DawnEngine {
+namespace dawnEngine {
 
 namespace {
 	constexpr float kFrameDeltaTime = 1.0f / 60.0f;
@@ -299,4 +299,4 @@ void UIButton::Click() {
 		onClick_();
 	}
 }
-} // namespace DawnEngine
+} // namespace dawnEngine

@@ -5,7 +5,7 @@
 #include "../../engine/base/Math/MyMath.h"
 #include "../../engine/Graphics/Model/Object3d.h"
 
-namespace DawnEngine { class Camera; }
+namespace dawnEngine { class Camera; }
 class AeroVaporSystem;
 class AmbientWeatherSystem;
 class CountermeasureSystem;
@@ -21,7 +21,7 @@ public:
 		SupersonicPass = 1  // 超音速ローパス通過（通過時にソニックブーム＆フレア展開）
 	};
 
-	void Initialize(DawnEngine::Camera* camera);
+	void Initialize(dawnEngine::Camera* camera);
 	void Finalize();
 
 	void Update(
@@ -31,7 +31,7 @@ public:
 		AeroVaporSystem& aeroVapor,
 		CountermeasureSystem& countermeasures);
 
-	void Draw(DawnEngine::Camera* camera);
+	void Draw(dawnEngine::Camera* camera);
 
 	void SetEnabled(bool enabled) { enabled_ = enabled; }
 	bool IsEnabled() const { return enabled_; }
@@ -62,7 +62,7 @@ private:
 	void EmitAfterburnerPlume() const;
 	void UpdateVisualTransform();
 
-	std::unique_ptr<DawnEngine::Object3d> jetObject_;
+	std::unique_ptr<dawnEngine::Object3d> jetObject_;
 	bool enabled_ = false;
 	FlightMode flightMode_ = FlightMode::BankedOrbit;
 	float angle_ = 0.0f;

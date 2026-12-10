@@ -13,7 +13,7 @@
 #include <filesystem>
 
 using namespace MyMath;
-using namespace DawnEngine;
+using namespace dawnEngine;
 namespace fs = std::filesystem;
 
 namespace {
@@ -187,7 +187,7 @@ void AircraftEditorScene::DrawMainInspectorWindow() {
 			if (SaveCurrentAircraft()) {
 				MissionManager::GetInstance().SetCurrentFilePath("Resources/missions/free_flight.json");
 				GameResult::GetInstance().isRetry = true;
-				IScene::SetSceneID(SCENE::STAGE);
+				IScene::SetSceneID(SceneId::kStage);
 			}
 		}
 		ImGui::PopStyleColor(2);

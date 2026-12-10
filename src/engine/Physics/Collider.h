@@ -3,7 +3,7 @@
 #include <cstdint>
 #include "../base/Math/MyMath.h"
 
-namespace DawnEngine {
+namespace dawnEngine {
 
 // ============================================================
 // 3D コライダー
@@ -13,8 +13,8 @@ namespace DawnEngine {
 /// コライダーの種類
 /// </summary>
 enum class ColliderType3D {
-	Sphere,
-	AABB,
+	kSphere,
+	kAABB,
 };
 
 /// <summary>
@@ -62,8 +62,8 @@ struct RaycastHit {
 /// コライダーの種類
 /// </summary>
 enum class ColliderType2D {
-	Circle,
-	Rect,
+	kCircle,
+	kRect,
 };
 
 /// <summary>
@@ -81,4 +81,4 @@ struct RectCollider {
 	Vector2 min;
 	Vector2 max;
 };
-} // namespace DawnEngine
+} // namespace dawnEngine

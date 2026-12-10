@@ -5,9 +5,9 @@
 #include "SrvManager.h"
 #include <memory>
 
-namespace DawnEngine {
+namespace dawnEngine {
 
-std::unique_ptr<TextureManager> TextureManager::instance_ = nullptr;
+std::unique_ptr<TextureManager> TextureManager::sInstance_ = nullptr;
 
 
 std::wstring ConvertString(const std::string& str) {
@@ -19,10 +19,10 @@ std::wstring ConvertString(const std::string& str) {
 }
 
 TextureManager* TextureManager::GetInstance() {
-	if (instance_ == nullptr) {
-		instance_ = std::make_unique<TextureManager>();
+	if (sInstance_ == nullptr) {
+		sInstance_ = std::make_unique<TextureManager>();
 	}
-	return instance_.get();
+	return sInstance_.get();
 }
 
 void TextureManager::Initialize(DirectXCommon* dxCommon, SrvManager* srvManager) {
@@ -38,7 +38,7 @@ void TextureManager::Finalize() {
 	textureDatas_.clear();
 	metadataByIndex_.fill(nullptr);
 	fallbackCubemapSrvIndex_ = 0;
-	instance_.reset();
+	sInstance_.reset();
 }
 
 void TextureManager::CreateFallbackWhiteCubemap() {
@@ -422,4 +422,4 @@ ID3D12Resource* TextureManager::GetResource(const std::string& name) {
 	assert(textureDatas_.contains(name) && "Texture not found.");
 	return textureDatas_[name].resource.Get();
 }
-} // namespace DawnEngine
+} // namespace dawnEngine

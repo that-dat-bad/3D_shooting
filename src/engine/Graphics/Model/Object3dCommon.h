@@ -7,7 +7,7 @@
 #include "../../engine/base/Math/MyMath.h"
 #include <memory> 
 
-namespace DawnEngine {
+namespace dawnEngine {
 
 class DirectXCommon;
 class Camera;
@@ -52,8 +52,7 @@ struct LightingSettings {
 /// <summary>
 /// 3Dオブジェクト描画の共通設定管理クラス
 /// </summary>
-class Object3dCommon
-{
+class Object3dCommon {
 public:
 	/// <summary>
 	/// シングルトンインスタンスの取得
@@ -113,7 +112,7 @@ private:
 	Object3dCommon(const Object3dCommon&) = delete;
 	Object3dCommon& operator=(const Object3dCommon&) = delete;
 
-	static std::unique_ptr<Object3dCommon> instance;
+	static std::unique_ptr<Object3dCommon> sInstance_;
 
 	DirectXCommon* dxCommon_ = nullptr;
 	Camera* defaultCamera_ = nullptr;
@@ -140,4 +139,4 @@ private:
 	//グラフィックパイプラインの生成
 	void CreateGraphicsPipeline(DirectXCommon* dxCommon);
 };
-} // namespace DawnEngine
+} // namespace dawnEngine

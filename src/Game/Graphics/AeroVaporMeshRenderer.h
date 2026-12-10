@@ -11,7 +11,7 @@
 #include "../../engine/Graphics/System/DirectXCommon.h"
 #include "../../engine/Graphics/System/SrvManager.h"
 
-namespace DawnEngine { class Model; }
+namespace dawnEngine { class Model; }
 
 /// <summary>
 /// 専用3D多層シェル＋空力形状マスク＆フローノイズによるリアル空力ベイパー描画マネージャ
@@ -57,7 +57,7 @@ public:
 	AeroVaporMeshRenderer() = default;
 	~AeroVaporMeshRenderer() = default;
 
-	void Initialize(DawnEngine::DirectXCommon* dxCommon, DawnEngine::SrvManager* srvManager);
+	void Initialize(dawnEngine::DirectXCommon* dxCommon, dawnEngine::SrvManager* srvManager);
 	void Finalize();
 	void Reset();
 
@@ -67,7 +67,7 @@ public:
 	/// ロード済み機体モデルの主翼メッシュから前縁・後縁・翼上面を自動抽出して3Dベイパーシェルを再構築
 	/// </summary>
 	bool RebuildWingMeshFromModel(
-		const DawnEngine::Model* model,
+		const dawnEngine::Model* model,
 		const MyMath::Vector3& baseRotation = { 0.0f, 3.14159265358979323846f, 0.0f });
 
 	const WingPlanformSummary& GetWingPlanform() const { return planformSummary_; }
@@ -79,13 +79,13 @@ public:
 		const MyMath::Matrix4x4& aircraftWorldMatrix,
 		float intensity,
 		float timeSec,
-		DawnEngine::Camera* camera,
+		dawnEngine::Camera* camera,
 		const AeroFlowParams& flowParams = {});
 
 	/// <summary>
 	/// 遷音速プラントル＝グロワート ベイパーコーンを描画
 	/// </summary>
-	void DrawTransonicCone(const MyMath::Matrix4x4& aircraftWorldMatrix, float intensity, float timeSec, DawnEngine::Camera* camera);
+	void DrawTransonicCone(const MyMath::Matrix4x4& aircraftWorldMatrix, float intensity, float timeSec, dawnEngine::Camera* camera);
 
 	VaporTuningParams& TuningParams() { return tuning_; }
 	const VaporTuningParams& GetTuningParams() const { return tuning_; }
@@ -162,7 +162,7 @@ private:
 
 	static constexpr uint32_t kMaxDrawCount = 64u;
 	static constexpr size_t kCbAlignment = 256u;
-	static constexpr uint32_t kFrameCount = DawnEngine::DirectXCommon::kSwapChainBufferCount_;
+	static constexpr uint32_t kFrameCount = dawnEngine::DirectXCommon::kSwapChainBufferCount_;
 
 	void CreatePipeline();
 	void CreateConstantBuffers();
@@ -179,12 +179,12 @@ private:
 		float opacityBoost,
 		const MyMath::Vector4& baseColor,
 		const AeroFlowParams& flowParams,
-		DawnEngine::Camera* camera);
+		dawnEngine::Camera* camera);
 
-	static std::unique_ptr<AeroVaporMeshRenderer> instance_;
+	static std::unique_ptr<AeroVaporMeshRenderer> sInstance_;
 
-	DawnEngine::DirectXCommon* dxCommon_ = nullptr;
-	DawnEngine::SrvManager* srvManager_ = nullptr;
+	dawnEngine::DirectXCommon* dxCommon_ = nullptr;
+	dawnEngine::SrvManager* srvManager_ = nullptr;
 	bool isInitialized_ = false;
 
 	Microsoft::WRL::ComPtr<ID3D12RootSignature> rootSignature_;
@@ -205,6 +205,6 @@ private:
 
 	VaporTuningParams tuning_{};
 	WingPlanformSummary planformSummary_{};
-	const DawnEngine::Model* currentWingModel_ = nullptr;
+	const dawnEngine::Model* currentWingModel_ = nullptr;
 	MyMath::Vector3 currentBaseRotation_{};
 };

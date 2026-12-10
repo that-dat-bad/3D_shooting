@@ -5,7 +5,7 @@
 #include "../../engine/Graphics/Particle/GPUParticleTypes.h"
 
 using namespace MyMath;
-using namespace DawnEngine;
+using namespace dawnEngine;
 
 void GunCombatEffectEmitter::EmitMuzzleGas(
 	const Vector3& muzzlePos,

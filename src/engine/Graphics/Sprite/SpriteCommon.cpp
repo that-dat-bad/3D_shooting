@@ -4,29 +4,27 @@
 #include <cassert>
 using namespace logger;
 
-namespace DawnEngine {
+namespace dawnEngine {
 
-std::unique_ptr<SpriteCommon> SpriteCommon::instance = nullptr;
+std::unique_ptr<SpriteCommon> SpriteCommon::sInstance_ = nullptr;
 
 SpriteCommon* SpriteCommon::GetInstance() {
-	if (instance == nullptr) {
-		instance = std::make_unique<SpriteCommon>();
+	if (sInstance_ == nullptr) {
+		sInstance_ = std::make_unique<SpriteCommon>();
 	}
-	return instance.get();
+	return sInstance_.get();
 }
 
 void SpriteCommon::Finalize() {
-	instance.reset();
+	sInstance_.reset();
 }
 
-void SpriteCommon::Initialize(DirectXCommon* dxCommon)
-{
+void SpriteCommon::Initialize(DirectXCommon* dxCommon) {
 	dxCommon_ = dxCommon;
 	CreateGraphicsPipeline(dxCommon_);
 }
 
-void SpriteCommon::SetupCommonState()
-{
+void SpriteCommon::SetupCommonState() {
 #ifdef _DEBUG
 	assert(dxCommon_ != nullptr);
 #endif // _DEBUG
@@ -38,8 +36,7 @@ void SpriteCommon::SetupCommonState()
 	commandList->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
 }
 
-void SpriteCommon::CreateRootSignature(DirectXCommon* dxCommon)
-{
+void SpriteCommon::CreateRootSignature(DirectXCommon* dxCommon) {
 	D3D12_ROOT_SIGNATURE_DESC descriptionRootSignature{};
 	descriptionRootSignature.Flags = D3D12_ROOT_SIGNATURE_FLAG_ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT;
 
@@ -89,8 +86,7 @@ void SpriteCommon::CreateRootSignature(DirectXCommon* dxCommon)
 
 
 
-void SpriteCommon::CreateGraphicsPipeline(DirectXCommon* dxCommon)
-{
+void SpriteCommon::CreateGraphicsPipeline(DirectXCommon* dxCommon) {
 	CreateRootSignature(dxCommon);
 	D3D12_INPUT_ELEMENT_DESC inputElementDescs[2] = {};
 	inputElementDescs[0] = { "POSITION", 0, DXGI_FORMAT_R32G32B32A32_FLOAT, 0, D3D12_APPEND_ALIGNED_ELEMENT, D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0 };
@@ -133,10 +129,9 @@ void SpriteCommon::CreateGraphicsPipeline(DirectXCommon* dxCommon)
 	}
 }
 
-void SpriteCommon::SetBlendMode(BlendMode mode)
-{
+void SpriteCommon::SetBlendMode(BlendMode mode) {
 	ID3D12GraphicsCommandList* commandList = dxCommon_->GetCommandList();
 	commandList->SetPipelineState(graphicsPipelineStates_[static_cast<size_t>(mode)].Get());
 }
 
-} // namespace DawnEngine
+} // namespace dawnEngine

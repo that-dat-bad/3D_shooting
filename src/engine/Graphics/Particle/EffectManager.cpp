@@ -12,7 +12,7 @@
 #include "../../../../external/imgui/imgui.h"
 #endif
 
-namespace DawnEngine {
+namespace dawnEngine {
 
 namespace fs = std::filesystem;
 
@@ -780,13 +780,13 @@ void MuzzleFlashEffect::Draw(Camera* camera) {
 	(void)camera;
 }
 
-std::unique_ptr<EffectManager> EffectManager::instance_ = nullptr;
+std::unique_ptr<EffectManager> EffectManager::sInstance_ = nullptr;
 
 EffectManager* EffectManager::GetInstance() {
-	if (instance_ == nullptr) {
-		instance_ = std::make_unique<EffectManager>();
+	if (sInstance_ == nullptr) {
+		sInstance_ = std::make_unique<EffectManager>();
 	}
-	return instance_.get();
+	return sInstance_.get();
 }
 
 void EffectManager::EnsureCoreParticleGroupsCreated() {
@@ -952,7 +952,7 @@ void EffectManager::Finalize() {
 	handles_.clear();
 	recentDestroyRecords_.clear();
 	elapsedTime_ = 0.0f;
-	instance_.reset();
+	sInstance_.reset();
 }
 
 void EffectManager::AddEffect(std::unique_ptr<IEffect> effect) {
@@ -1409,4 +1409,4 @@ void EffectManager::DrawDebugGui(EffectHandle* previewHandle) {
 	ImGui::End();
 }
 #endif // USE_IMGUI
-} // namespace DawnEngine
+} // namespace dawnEngine

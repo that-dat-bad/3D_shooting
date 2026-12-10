@@ -53,7 +53,7 @@ private:
 	// ImGui描画
 	void DrawImGui();
 
-	DawnEngine::MCPClient mcpClient_;
+	dawnEngine::MCPClient mcpClient_;
 
 	// 地形パラメータ
 	mutable std::mutex paramMutex_;

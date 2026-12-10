@@ -4,7 +4,7 @@
 #include <string>
 #include <memory>
 
-namespace DawnEngine {
+namespace dawnEngine {
 
 /// <summary>
 /// カメラ管理クラス
@@ -52,7 +52,7 @@ public:
 	void SetFarClip(float farClip);
 
 private:
-	static std::unique_ptr<CameraManager> instance_;
+	static std::unique_ptr<CameraManager> sInstance_;
 
 	CameraManager(const CameraManager&) = delete;
 	CameraManager& operator=(const CameraManager&) = delete;
@@ -63,4 +63,4 @@ private:
 	// 現在有効なカメラへのポインタ
 	Camera* activeCamera_ = nullptr;
 };
-} // namespace DawnEngine
+} // namespace dawnEngine

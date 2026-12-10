@@ -1,5 +1,6 @@
 #pragma once
 #include <algorithm>
+#include <cstdint>
 #include <array>
 #include "DamageModel.h"
 
@@ -101,7 +102,7 @@ public:
 		airBrakePosition_(0.0f), airBrakeDesired_(false),
 		gearPosition_(0.0f), gearDesired_(false),
 		gearOverspeedTimer_(0.0f), gearDamaged_(false), gearPositionBeforeBreak_(0.0f) {
-		for (int i = 0; i < static_cast<int>(DamageZone::Count); ++i) {
+		for (int32_t i = 0; i < static_cast<int32_t>(DamageZone::Count); ++i) {
 			damageState_[i] = 0.0f;
 		}
 	}
@@ -309,7 +310,7 @@ private:
 	float dragChuteLowSpeedTimer_ = 0.0f;
 
 	// ダメージ状態
-	float damageState_[static_cast<int>(DamageZone::Count)];
+	float damageState_[static_cast<int32_t>(DamageZone::Count)];
 
 	// 詳細パーツダメージモデル
 	DamageModel damageModel_;

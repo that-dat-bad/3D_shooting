@@ -2,8 +2,7 @@
 #include<cmath>
 
 namespace MyMath {
-	 Matrix4x4 Add(const Matrix4x4& m1, const Matrix4x4& m2)
-	{
+	 Matrix4x4 Add(const Matrix4x4& m1, const Matrix4x4& m2) {
 		Matrix4x4 buf;
 
 		buf.m[0][0] = m1.m[0][0] + m2.m[0][0];
@@ -26,8 +25,7 @@ namespace MyMath {
 		return buf;
 	}
 
-	Matrix4x4 Subtract(const Matrix4x4& m1, const Matrix4x4& m2)
-	{
+	Matrix4x4 Subtract(const Matrix4x4& m1, const Matrix4x4& m2) {
 		Matrix4x4 buf;
 
 		buf.m[0][0] = m1.m[0][0] - m2.m[0][0];
@@ -50,8 +48,7 @@ namespace MyMath {
 		return buf;
 	}
 
-	Matrix4x4 Multiply(const Matrix4x4& m1, const Matrix4x4& m2)
-	{
+	Matrix4x4 Multiply(const Matrix4x4& m1, const Matrix4x4& m2) {
 		Matrix4x4 buf;
 
 		buf.m[0][0] = m1.m[0][0] * m2.m[0][0] + m1.m[0][1] * m2.m[1][0] + m1.m[0][2] * m2.m[2][0] + m1.m[0][3] * m2.m[3][0];
@@ -78,8 +75,7 @@ namespace MyMath {
 
 	}
 
-	Matrix4x4 Inverse(const Matrix4x4& m)
-	{
+	Matrix4x4 Inverse(const Matrix4x4& m) {
 		Matrix4x4 buf;
 
 		//行列式
@@ -171,8 +167,7 @@ namespace MyMath {
 		return buf;
 	}
 
-	Matrix4x4 Transpose(const Matrix4x4& m)
-	{
+	Matrix4x4 Transpose(const Matrix4x4& m) {
 		Matrix4x4 buf;
 		buf.m[0][0] = m.m[0][0];
 		buf.m[1][1] = m.m[1][1];
@@ -196,8 +191,7 @@ namespace MyMath {
 		return buf;
 	}
 
-	Matrix4x4 Identity4x4()
-	{
+	Matrix4x4 Identity4x4() {
 		Matrix4x4 buf;
 		buf = { 0 };
 		buf.m[0][0] = 1;
@@ -208,8 +202,7 @@ namespace MyMath {
 		return buf;
 	}
 
-	Matrix4x4 MakeTranslateMatrix(const Vector3& translate)
-	{
+	Matrix4x4 MakeTranslateMatrix(const Vector3& translate) {
 
 		Matrix4x4 buf;
 		buf = Identity4x4();
@@ -219,8 +212,7 @@ namespace MyMath {
 		return buf;
 	}
 
-	Matrix4x4 MakeScaleMatrix(const Vector3& scale)
-	{
+	Matrix4x4 MakeScaleMatrix(const Vector3& scale) {
 
 		Matrix4x4 buf;
 		buf = Identity4x4();
@@ -308,8 +300,7 @@ namespace MyMath {
 
 
 
-	Vector3 TransformV3(const Vector3& vector, const Matrix4x4& matrix)
-	{
+	Vector3 TransformV3(const Vector3& vector, const Matrix4x4& matrix) {
 
 		Vector3 buf;
 		buf.x = vector.x * matrix.m[0][0] + vector.y * matrix.m[1][0] + vector.z * matrix.m[2][0] + matrix.m[3][0];
@@ -318,8 +309,7 @@ namespace MyMath {
 		return buf;
 	}
 
-	Matrix4x4 MakePerspectiveMatrix(float fovY, float aspectRatio, float nearClip, float farClip)
-	{
+	Matrix4x4 MakePerspectiveMatrix(float fovY, float aspectRatio, float nearClip, float farClip) {
 		Matrix4x4 buf;
 
 		buf = { 0 };
@@ -332,8 +322,7 @@ namespace MyMath {
 		return buf;
 	}
 
-	Matrix4x4 makeOrthographicmMatrix(float left, float top, float right, float bottom, float nearClip, float farClip)
-	{
+	Matrix4x4 MakeOrthographicMatrix(float left, float top, float right, float bottom, float nearClip, float farClip) {
 		Matrix4x4 buf;
 		buf = Identity4x4();
 		buf.m[0][0] = 2 / (right - left);
@@ -346,8 +335,7 @@ namespace MyMath {
 		return buf;
 	}
 
-	Matrix4x4 MakeViewportMatrix(float left, float top, float width, float height, float minDepth, float maxDepth)
-	{
+	Matrix4x4 MakeViewportMatrix(float left, float top, float width, float height, float minDepth, float maxDepth) {
 		Matrix4x4 buf;
 		buf = Identity4x4();
 		buf.m[0][0] = width / 2;

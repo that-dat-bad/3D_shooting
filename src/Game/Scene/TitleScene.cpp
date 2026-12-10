@@ -2,7 +2,7 @@
 #include <chrono>
 
 using namespace TitleSceneInternal;
-using namespace DawnEngine;
+using namespace dawnEngine;
 
 // 静的リソースキャッシュの実体定義
 TitleScene::TitleResourceCache TitleScene::s_cache_;
@@ -32,7 +32,7 @@ void TitleScene::Initialize() {
 	auto tStart = std::chrono::high_resolution_clock::now();
 #endif
 	SetCursorVisible(false); // ドローン視点・コンソール画面ではOSカーソルを完全非表示
-	sceneID = SCENE::TITLE;
+	sSceneId_ = SceneId::kTitle;
 	pseudoOS_.ResetSpritePool();
 	selectionManager_.Clear();
 	lastMenuSelIdx_ = 0;

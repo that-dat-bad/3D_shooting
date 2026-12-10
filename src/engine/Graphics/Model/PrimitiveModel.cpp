@@ -8,19 +8,19 @@
 using namespace logger;
 using namespace MyMath;
 
-namespace DawnEngine {
+namespace dawnEngine {
 
-std::unique_ptr<PrimitiveModel> PrimitiveModel::instance_ = nullptr;
+std::unique_ptr<PrimitiveModel> PrimitiveModel::sInstance_ = nullptr;
 
 PrimitiveModel* PrimitiveModel::GetInstance() {
-	if (instance_ == nullptr) {
-		instance_ = std::make_unique<PrimitiveModel>();
+	if (sInstance_ == nullptr) {
+		sInstance_ = std::make_unique<PrimitiveModel>();
 	}
-	return instance_.get();
+	return sInstance_.get();
 }
 
 void PrimitiveModel::Finalize() {
-	instance_.reset();
+	sInstance_.reset();
 }
 
 void PrimitiveModel::Initialize(DirectXCommon* dxCommon) {
@@ -518,4 +518,4 @@ void PrimitiveModel::CreatePrimitiveBuffers() {
 	triMapped[2] = { {0.0f, 1.0f, 0.0f, 1.0f}, {0.0f, 1.0f}, {0.0f, 0.0f, 1.0f} };
 	triangleVertexBuffer_->Unmap(0, nullptr);
 }
-} // namespace DawnEngine
+} // namespace dawnEngine

@@ -12,34 +12,34 @@
 #include "../Scene/TitleScene.h"
 #include "HitchDetector.h"
 #include "../Audio/GameSound.h"
-using namespace DawnEngine;
+using namespace dawnEngine;
 
 
 
 void Game::Initialize() {
 	// 1. 基盤システムの初期化
-	winApp = std::make_unique<WinApp>();
-	winApp->Initialize(L"Dawn", L"1.0");
-	DirectXCommon::GetInstance()->Initialize(winApp.get());
-	Input::GetInstance()->Initialize(GetModuleHandle(nullptr), winApp->GetHwnd());
+	winApp_ = std::make_unique<WinApp>();
+	winApp_->Initialize(L"Dawn", L"1.0");
+	DirectXCommon::GetInstance()->Initialize(winApp_.get());
+	Input::GetInstance()->Initialize(GetModuleHandle(nullptr), winApp_->GetHwnd());
 	// アプリ層からWinキー誤爆防止（DISCL_NOWINKEY）を有効にしたい場合は以下を呼ぶ
 	// Input::GetInstance()->SetWinKeyDisabled(true);
 
-	srvManager = std::make_unique<SrvManager>();
-	srvManager->Initialize(DirectXCommon::GetInstance());
+	srvManager_ = std::make_unique<SrvManager>();
+	srvManager_->Initialize(DirectXCommon::GetInstance());
 
 	// 2. マネージャ類の初期化
 	SpriteCommon::GetInstance()->Initialize(DirectXCommon::GetInstance());
-	TextureManager::GetInstance()->Initialize(DirectXCommon::GetInstance(), srvManager.get());
-	ModelManager::GetInstance()->Initialize(DirectXCommon::GetInstance(), srvManager.get());
+	TextureManager::GetInstance()->Initialize(DirectXCommon::GetInstance(), srvManager_.get());
+	ModelManager::GetInstance()->Initialize(DirectXCommon::GetInstance(), srvManager_.get());
 	CameraManager::GetInstance()->Initialize();
-	ParticleManager::GetInstance()->Initialize(DirectXCommon::GetInstance(), srvManager.get());
-	GPUParticleManager::GetInstance()->Initialize(DirectXCommon::GetInstance(), srvManager.get());
+	ParticleManager::GetInstance()->Initialize(DirectXCommon::GetInstance(), srvManager_.get());
+	GPUParticleManager::GetInstance()->Initialize(DirectXCommon::GetInstance(), srvManager_.get());
 
 	Object3dCommon::GetInstance()->Initialize(DirectXCommon::GetInstance());
-	SkyboxCommon::GetInstance()->Initialize(DirectXCommon::GetInstance(), srvManager.get());
+	SkyboxCommon::GetInstance()->Initialize(DirectXCommon::GetInstance(), srvManager_.get());
 	PrimitiveModel::GetInstance()->Initialize(DirectXCommon::GetInstance());
-	AeroVaporMeshRenderer::GetInstance()->Initialize(DirectXCommon::GetInstance(), srvManager.get());
+	AeroVaporMeshRenderer::GetInstance()->Initialize(DirectXCommon::GetInstance(), srvManager_.get());
 	AudioManager::GetInstance()->Initialize();
 	GameSound::GetInstance()->Initialize();
 
@@ -76,23 +76,23 @@ void Game::Initialize() {
 	};
 	ModelManager::GetInstance()->LoadModelsParallel(modelRequests);
 
-	imguiManager = std::make_unique<ImGuiManager>();
-	imguiManager->Initialize(winApp.get(), DirectXCommon::GetInstance(), srvManager.get());
+	imguiManager_ = std::make_unique<ImGuiManager>();
+	imguiManager_->Initialize(winApp_.get(), DirectXCommon::GetInstance(), srvManager_.get());
 
 	// 4. ポストエフェクト初期化
-	DirectXCommon::GetInstance()->SetupRenderTextureSRV(srvManager.get());
-	DirectXCommon::GetInstance()->SetupDepthTextureSRV(srvManager.get());
-	PostEffect::GetInstance()->Initialize(DirectXCommon::GetInstance(), srvManager.get());
+	DirectXCommon::GetInstance()->SetupRenderTextureSRV(srvManager_.get());
+	DirectXCommon::GetInstance()->SetupDepthTextureSRV(srvManager_.get());
+	PostEffect::GetInstance()->Initialize(DirectXCommon::GetInstance(), srvManager_.get());
 
 	// 5. シーンマネージャの生成
-	sceneManager = std::make_unique<SceneManager>(std::make_unique<SceneFactory>()); // 内部で初期シーンの Initialize が走る
+	sceneManager_ = std::make_unique<SceneManager>(std::make_unique<SceneFactory>()); // 内部で初期シーンの Initialize が走る
 
 	// 全シーン事前ウォームアップ
-	sceneManager->PrewarmAllScenes();
+	sceneManager_->PrewarmAllScenes();
 
 #ifdef USE_IMGUI
 	// 6. Win32 ネイティブ UIエディタ別ウィンドウの初期化
-	UIEditorWindow::GetInstance()->Initialize(winApp->GetHwnd());
+	UIEditorWindow::GetInstance()->Initialize(winApp_->GetHwnd());
 #endif
 }
 
@@ -100,9 +100,9 @@ void Game::Update() {
 	// システムの更新
 	Input::GetInstance()->Update();
 	FontManager::GetInstance()->Update();
-	imguiManager->Begin();
+	imguiManager_->Begin();
 
-	sceneManager->Update();
+	sceneManager_->Update();
 	// カメラ更新
 	CameraManager::GetInstance()->Update();
 
@@ -168,12 +168,12 @@ void Game::Update() {
 void Game::Draw() {
 	// 描画前処理
 	DirectXCommon::GetInstance()->PreDraw();
-	srvManager->PreDraw();
+	srvManager_->PreDraw();
 	PrimitiveModel::GetInstance()->Reset(); // プリミティブの描画カウントをリセット
 	AeroVaporMeshRenderer::GetInstance()->Reset();
 	// 3Dオブジェクト・パーティクル描画
 	Object3dCommon::GetInstance()->SetupCommonState();
-	sceneManager->Draw();
+	sceneManager_->Draw();
 	ParticleManager::GetInstance()->Draw();
 
 	// 描画後処理
@@ -181,10 +181,10 @@ void Game::Draw() {
 
 	// 2D UI・テキスト描画
 	SpriteCommon::GetInstance()->SetupCommonState();
-	sceneManager->DrawUI();
+	sceneManager_->DrawUI();
 	TextRenderer::GetInstance()->Draw();
 
-	imguiManager->End();
+	imguiManager_->End();
 
 	// フレーム終了処理
 	DirectXCommon::GetInstance()->EndFrame();
@@ -195,7 +195,7 @@ void Game::Draw() {
 void Game::Run() {
 	// メインループ
 	while (true) {
-		if (winApp->ProcessMessage()) {
+		if (winApp_->ProcessMessage()) {
 			break;
 		}
 
@@ -221,13 +221,13 @@ void Game::Finalize() {
 	DirectXCommon::GetInstance()->WaitForGPU();
 
 	// 2. シーンを先に解放し、タイトル静的リソースキャッシュもグラフィックス基盤破棄前にクリーンアップ
-	sceneManager.reset();
+	sceneManager_.reset();
 	TitleScene::ClearStaticCache();
 
 	// 3. ImGuiの終了処理と解放
-	if (imguiManager) {
-		imguiManager->Finalize();
-		imguiManager.reset();
+	if (imguiManager_) {
+		imguiManager_->Finalize();
+		imguiManager_.reset();
 	}
 
 	// 4. マネージャ・シングルトン類の終了処理
@@ -250,8 +250,8 @@ void Game::Finalize() {
 	PostEffect::GetInstance()->Finalize();
 
 	// 5. SRVマネージャの終了処理
-	srvManager->Finalize();
-	srvManager.reset();
+	srvManager_->Finalize();
+	srvManager_.reset();
 
 	// 6. 基盤システムの終了処理
 	DirectXCommon::GetInstance()->Finalize();
@@ -262,8 +262,8 @@ void Game::Finalize() {
 #endif
 
 	// 8. ウィンドウの終了処理
-	if (winApp) {
-		winApp->Finalize();
-		winApp.reset();
+	if (winApp_) {
+		winApp_->Finalize();
+		winApp_.reset();
 	}
 }

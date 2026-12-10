@@ -2,7 +2,7 @@
 #include <cstdint>
 #include "Collider.h"
 
-namespace DawnEngine {
+namespace dawnEngine {
 
 // ============================================================
 // 3D 衝突ボディ インターフェース
@@ -21,7 +21,7 @@ public:
 	virtual ~ICollisionBody3D() = default;
 
 	/// <summary>自分のコライダー形状の種類を返す</summary>
-	virtual ColliderType3D GetColliderType3D() const { return ColliderType3D::Sphere; }
+	virtual ColliderType3D GetColliderType3D() const { return ColliderType3D::kSphere; }
 
 	/// <summary>球コライダーを返す</summary>
 	virtual SphereCollider GetSphereCollider() const { return {}; }
@@ -61,7 +61,7 @@ public:
 	virtual ~ICollisionBody2D() = default;
 
 	/// <summary>自分のコライダー形状の種類を返す</summary>
-	virtual ColliderType2D GetColliderType2D() const { return ColliderType2D::Rect; }
+	virtual ColliderType2D GetColliderType2D() const { return ColliderType2D::kRect; }
 
 	/// <summary>円コライダーを返す</summary>
 	virtual CircleCollider GetCircleCollider() const { return {}; }
@@ -87,4 +87,4 @@ public:
 	/// <summary>広域判定通過後の詳細（メッシュ等）交差判定</summary>
 	virtual bool RefineCollision([[maybe_unused]] const ICollisionBody3D* other) const { return true; }
 };
-} // namespace DawnEngine
+} // namespace dawnEngine

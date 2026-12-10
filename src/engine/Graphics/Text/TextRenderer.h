@@ -7,7 +7,7 @@
 
 using namespace MyMath;
 
-namespace DawnEngine {
+namespace dawnEngine {
 class SpriteCommon;
 
 class TextRenderer {
@@ -49,4 +49,4 @@ private:
 
     Sprite* GetNextSprite();
 };
-} // namespace DawnEngine
+} // namespace dawnEngine

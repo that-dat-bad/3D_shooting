@@ -14,7 +14,7 @@
 #include <utility>
 #include <vector>
 
-namespace DawnEngine {
+namespace dawnEngine {
 
 namespace {
 constexpr uint32_t kDefaultAtlasSize = 2048;
@@ -690,4 +690,4 @@ std::vector<std::string> FontManager::GetFontNames() const {
     }
     return names;
 }
-} // namespace DawnEngine
+} // namespace dawnEngine

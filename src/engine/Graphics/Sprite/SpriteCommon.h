@@ -5,15 +5,14 @@
 #include "../System/BlendMode.h"
 #include <memory>
 
-namespace DawnEngine {
+namespace dawnEngine {
 
 class DirectXCommon;
 
 /// <summary>
 /// スプライト描画の共通設定管理クラス
 /// </summary>
-class SpriteCommon
-{
+class SpriteCommon {
 public:
 	/// <summary>
 	/// シングルトンインスタンスの取得
@@ -38,7 +37,7 @@ public:
 	DirectXCommon* GetDirectXCommon() { return dxCommon_; }
 
 private:
-	static std::unique_ptr<SpriteCommon> instance;
+	static std::unique_ptr<SpriteCommon> sInstance_;
 	SpriteCommon(const SpriteCommon&) = delete;
 	SpriteCommon& operator=(const SpriteCommon&) = delete;
 	DirectXCommon* dxCommon_ = nullptr;
@@ -52,4 +51,4 @@ private:
 	void CreateGraphicsPipeline(DirectXCommon* dxCommon);
 };
 
-} // namespace DawnEngine
+} // namespace dawnEngine

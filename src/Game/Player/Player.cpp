@@ -12,7 +12,7 @@
 #include <cstdlib>
 
 using namespace MyMath;
-using namespace DawnEngine;
+using namespace dawnEngine;
 
 void Player::Initialize(FlightModel* flightModel, const GunPodData& gunpodData, int maxCountermeasures) {
 	flightModel_ = flightModel;

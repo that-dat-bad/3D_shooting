@@ -1,5 +1,6 @@
 #pragma once
 #include <array>
+#include <cstdint>
 #include "math/MyMath.h"
 
 class FlightModel;
@@ -154,12 +155,12 @@ public:
 	float& GetCascadePitchKdRef() { return cascadePitchKd_; }
 	float& GetCascadeYawKpRef() { return cascadeYawKp_; }
 	float& GetCascadeYawKdRef() { return cascadeYawKd_; }
-	int& GetPredictionStepsRef() { return predictionSteps_; }
+	int32_t& GetPredictionStepsRef() { return predictionSteps_; }
 	float& GetPredictionStepDtRef() { return predictionStepDt_; }
 
 	float GetLastAngleErrorDeg() const { return lastAngleErrorDeg_; }
 	const std::array<float, 180>& GetErrorHistory() const { return errorHistory_; }
-	int GetHistoryOffset() const { return historyIndex_; }
+	int32_t GetHistoryOffset() const { return historyIndex_; }
 
 private:
 	bool enabled_ = true;
@@ -205,11 +206,11 @@ private:
 	bool  hasPrevTargetDirection_ = false;
 	MyMath::Vector3 prevTargetDirection_ = { 0.0f, 0.0f, 1.0f };
 	MyMath::Vector3 filteredTargetAngVel_ = { 0.0f, 0.0f, 0.0f };
-	int   predictionSteps_ = 6;
+	int32_t   predictionSteps_ = 6;
 	float predictionStepDt_ = 0.012f;
 	float lastAngleErrorDeg_ = 0.0f;
 	std::array<float, 180> errorHistory_{};
-	int historyIndex_ = 0;
+	int32_t historyIndex_ = 0;
 
 	void RecordErrorTelemetry(float angleErrorRad);
 	MyMath::Quaternion IntegrateOrientationStep(

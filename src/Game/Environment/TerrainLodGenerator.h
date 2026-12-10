@@ -23,13 +23,13 @@ public:
 
 	/// <summary>単一チャンクの LOD0 データから指定仕様の LOD メッシュを生成する</summary>
 	static bool GenerateLodFromLod0(
-		const DawnEngine::Model::ModelData& lod0,
+		const dawnEngine::Model::ModelData& lod0,
 		float minX,
 		float maxX,
 		float minZ,
 		float maxZ,
 		const TerrainLodLevelSpec& spec,
-		DawnEngine::Model::ModelData& outLod);
+		dawnEngine::Model::ModelData& outLod);
 
 	/// <summary>パッケージ内の不足LODをマルチスレッド並列で生成する（1チャンクでも生成したら true）</summary>
 	static bool GenerateMissingLodsParallel(

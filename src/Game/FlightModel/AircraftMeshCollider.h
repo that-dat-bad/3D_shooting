@@ -5,7 +5,7 @@
 #include "../../engine/base/Math/MyMath.h"
 #include "../../engine/Physics/Collider.h"
 
-namespace DawnEngine { class Model; }
+namespace dawnEngine { class Model; }
 enum class DamagePart : uint8_t;
 struct SubColliderDef;
 
@@ -22,7 +22,7 @@ struct MeshWireEdge {
 
 struct PartMeshCollider {
 	DamagePart part{};
-	DawnEngine::AABBCollider localBounds{};
+	dawnEngine::AABBCollider localBounds{};
 	std::vector<MeshTriangle> triangles;
 	std::vector<MeshWireEdge> wireEdges;
 	std::vector<MyMath::Vector3> groundContactPoints;
@@ -42,7 +42,7 @@ struct MeshHitResult {
 class AircraftMeshCollider {
 public:
 	bool BuildFromModel(
-		const DawnEngine::Model* model,
+		const dawnEngine::Model* model,
 		const MyMath::Vector3& baseRotation = { 0.0f, 3.14159265358979323846f, 0.0f }
 	);
 
@@ -50,14 +50,14 @@ public:
 
 	bool IsValid() const { return !parts_.empty() && totalTriangleCount_ > 0; }
 	const std::vector<PartMeshCollider>& GetParts() const { return parts_; }
-	const DawnEngine::AABBCollider& GetTotalBounds() const { return totalBounds_; }
+	const dawnEngine::AABBCollider& GetTotalBounds() const { return totalBounds_; }
 	float GetBoundingRadius() const { return boundingRadius_; }
 	size_t GetTotalTriangleCount() const { return totalTriangleCount_; }
 	size_t GetTotalEdgeCount() const { return totalEdgeCount_; }
 
 	// ローカル空間でのレイ交差判定（パーツAABBで枝刈り後、三角形と厳密判定）
 	MeshHitResult IntersectRayLocal(
-		const DawnEngine::Ray& localRay,
+		const dawnEngine::Ray& localRay,
 		const std::function<bool(DamagePart)>& isPartEnabled = nullptr
 	) const;
 
@@ -74,7 +74,7 @@ public:
 
 private:
 	std::vector<PartMeshCollider> parts_;
-	DawnEngine::AABBCollider totalBounds_{};
+	dawnEngine::AABBCollider totalBounds_{};
 	float boundingRadius_ = 5.0f;
 	size_t totalTriangleCount_ = 0;
 	size_t totalEdgeCount_ = 0;

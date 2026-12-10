@@ -4,7 +4,7 @@
 #include "../../io/Input.h"
 #include "../../Audio/AudioManager.h"
 
-namespace DawnEngine {
+namespace dawnEngine {
 
 namespace {
 
@@ -22,8 +22,8 @@ void NavigateMousePointer(UISelectionManager& manager, Input* input) {
 	if (!input) return;
 	Input::MouseMove move = input->GetMouseMove();
 	if (move.lX != 0 || move.lY != 0) {
-		const int count = manager.GetButtonCount();
-		for (int i = 0; i < count; ++i) {
+		const int32_t count = manager.GetButtonCount();
+		for (int32_t i = 0; i < count; ++i) {
 			UIButton* btn = manager.GetButton(i);
 			if (btn && btn->IsMouseInside()) {
 				manager.SetSelectedIndex(i);
@@ -85,13 +85,13 @@ void UISelectionManager::ChangeInputModeState(std::unique_ptr<IUIInputModeState>
 
 void UISelectionManager::SetInputMode(UIInputMode mode) {
 	switch (mode) {
-	case UIInputMode::KeyboardGamepad:
+	case UIInputMode::kKeyboardGamepad:
 		ChangeInputModeState(std::make_unique<UIKeyboardGamepadInputState>());
 		break;
-	case UIInputMode::MousePointer:
+	case UIInputMode::kMousePointer:
 		ChangeInputModeState(std::make_unique<UIMousePointerInputState>());
 		break;
-	case UIInputMode::Both:
+	case UIInputMode::kBoth:
 	default:
 		ChangeInputModeState(std::make_unique<UIBothInputState>());
 		break;
@@ -117,8 +117,8 @@ void UISelectionManager::Update() {
 	}
 
 	Input* input = Input::GetInstance();
-	int count = static_cast<int>(buttons_.size());
-	const int prevSelected = selectedIndex_;
+	int32_t count = static_cast<int32_t>(buttons_.size());
+	const int32_t prevSelected = selectedIndex_;
 
 	// 入力モード状態に応じたナビゲーション処理 (State Pattern)
 	inputModeState_->HandleNavigation(*this, input);
@@ -128,7 +128,7 @@ void UISelectionManager::Update() {
 	}
 
 	// ボタンの更新
-	for (int i = 0; i < count; ++i) {
+	for (int32_t i = 0; i < count; ++i) {
 		buttons_[i]->SetSelected(i == selectedIndex_);
 		buttons_[i]->Update();
 	}
@@ -140,4 +140,4 @@ void UISelectionManager::Update() {
 		buttons_[selectedIndex_]->Click();
 	}
 }
-} // namespace DawnEngine
+} // namespace dawnEngine

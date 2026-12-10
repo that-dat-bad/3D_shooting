@@ -8,7 +8,7 @@
 #include <cmath>
 
 using namespace MyMath;
-using namespace DawnEngine;
+using namespace dawnEngine;
 
 void GpuExplosionEmitter::EmitMultiStage(
 	const Vector3& position,

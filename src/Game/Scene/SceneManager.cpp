@@ -11,18 +11,18 @@
 #include "../../../external/imgui/imgui.h"
 #include "../../engine/Debug/UIEditorWindow.h"
 #endif
-using namespace DawnEngine;
+using namespace dawnEngine;
 
-const char* SceneManager::GetSceneName(int sceneID) {
+const char* SceneManager::GetSceneName(SceneId sceneID) {
 	switch (sceneID) {
-	case SCENE::TITLE: return "TITLE";
-	case SCENE::STAGE: return "STAGE";
-	case SCENE::CLEAR: return "CLEAR";
-	case SCENE::GAMEOVER: return "GAMEOVER";
-	case SCENE::DEBUG: return "DEBUG";
-	case SCENE::MISSION_EDITOR: return "MISSION_EDITOR";
-	case SCENE::EFFECT_EDITOR: return "EFFECT_EDITOR";
-	case SCENE::AIRCRAFT_EDITOR: return "AIRCRAFT_EDITOR";
+	case SceneId::kTitle: return "TITLE";
+	case SceneId::kStage: return "STAGE";
+	case SceneId::kClear: return "CLEAR";
+	case SceneId::kGameOver: return "GAMEOVER";
+	case SceneId::kDebug: return "DEBUG";
+	case SceneId::kMissionEditor: return "MISSION_EDITOR";
+	case SceneId::kEffectEditor: return "EFFECT_EDITOR";
+	case SceneId::kAircraftEditor: return "AIRCRAFT_EDITOR";
 	default: return "UNKNOWN";
 	}
 }
@@ -62,10 +62,10 @@ SceneManager::SceneManager(std::unique_ptr<AbstractSceneFactory> factory)
 #endif
 
 	// 初期シーン生成
-	currentScene = sceneFactory_->CreateScene(SCENE::TITLE);
-	currentScene->Initialize();
-	currentSceneID = SCENE::TITLE;
-	IScene::SetSceneID(SCENE::TITLE);
+	currentScene_ = sceneFactory_->CreateScene(SceneId::kTitle);
+	currentScene_->Initialize();
+	currentSceneID_ = SceneId::kTitle;
+	IScene::SetSceneID(SceneId::kTitle);
 
 #ifdef _DEBUG
 	auto tEnd = std::chrono::high_resolution_clock::now();
@@ -78,9 +78,9 @@ SceneManager::SceneManager(std::unique_ptr<AbstractSceneFactory> factory)
 }
 
 SceneManager::~SceneManager() {
-	if (currentScene != nullptr) {
-		currentScene->Finalize();
-		currentScene.reset();
+	if (currentScene_ != nullptr) {
+		currentScene_->Finalize();
+		currentScene_.reset();
 	}
 	for (auto& [id, scene] : scenePool_) {
 		if (scene != nullptr) {
@@ -91,20 +91,20 @@ SceneManager::~SceneManager() {
 	scenePool_.clear();
 }
 
-void SceneManager::SwitchScene(int nextSceneID) {
+void SceneManager::SwitchScene(SceneId nextSceneID) {
 #ifdef _DEBUG
 	auto tTotalStart = std::chrono::high_resolution_clock::now();
 #endif
-	int prevSceneID = currentSceneID;
+	SceneId prevSceneID = currentSceneID_;
 
 	// 1. 直前のシーンの Finalize
 #ifdef _DEBUG
 	auto tFinStart = std::chrono::high_resolution_clock::now();
 #endif
-	if (currentScene != nullptr) {
-		currentScene->Finalize();
+	if (currentScene_ != nullptr) {
+		currentScene_->Finalize();
 		// 現在のシーンを破棄せず、次回のためにキャッシュプールに退避
-		scenePool_[currentSceneID] = std::move(currentScene);
+		scenePool_[currentSceneID_] = std::move(currentScene_);
 	}
 #ifdef _DEBUG
 	auto tFinEnd = std::chrono::high_resolution_clock::now();
@@ -116,11 +116,11 @@ void SceneManager::SwitchScene(int nextSceneID) {
 	auto it = scenePool_.find(nextSceneID);
 	bool fromCache = false;
 	if (it != scenePool_.end() && it->second != nullptr) {
-		currentScene = std::move(it->second);
+		currentScene_ = std::move(it->second);
 		scenePool_.erase(it);
 		fromCache = true;
 	} else {
-		currentScene = sceneFactory_->CreateScene(nextSceneID);
+		currentScene_ = sceneFactory_->CreateScene(nextSceneID);
 	}
 #ifdef _DEBUG
 	auto tRetEnd = std::chrono::high_resolution_clock::now();
@@ -129,15 +129,15 @@ void SceneManager::SwitchScene(int nextSceneID) {
 	// 3. 次のシーンの Initialize
 	auto tInitStart = std::chrono::high_resolution_clock::now();
 #endif
-	if (currentScene != nullptr) {
-		currentScene->Initialize();
+	if (currentScene_ != nullptr) {
+		currentScene_->Initialize();
 	}
 #ifdef _DEBUG
 	auto tInitEnd = std::chrono::high_resolution_clock::now();
 	double initializeMs = std::chrono::duration<double, std::milli>(tInitEnd - tInitStart).count();
 #endif
 
-	currentSceneID = nextSceneID;
+	currentSceneID_ = nextSceneID;
 	IScene::SetSceneID(nextSceneID);
 
 #ifdef _DEBUG
@@ -179,8 +179,8 @@ void SceneManager::SwitchScene(int nextSceneID) {
 		"  * Initialize (Next Scene) : %8.2f ms (%7.4f s)\n"
 		"  => TOTAL TRANSITION TIME  : %8.2f ms (%7.4f s)\n\n",
 		timeBuf,
-		GetSceneName(prevSceneID), prevSceneID,
-		GetSceneName(nextSceneID), nextSceneID,
+		GetSceneName(prevSceneID), static_cast<int32_t>(prevSceneID),
+		GetSceneName(nextSceneID), static_cast<int32_t>(nextSceneID),
 		fromCache ? "CACHED (Pool Reused)" : "NEW (Allocated)",
 		finalizeMs, finalizeMs / 1000.0,
 		retrieveMs, retrieveMs / 1000.0,
@@ -196,7 +196,7 @@ void SceneManager::PrewarmAllScenes() {
 #ifdef _DEBUG
 	auto tStart = std::chrono::high_resolution_clock::now();
 #endif
-	std::vector<int> preloadIDs = { SCENE::STAGE, SCENE::GAMEOVER, SCENE::CLEAR };
+	std::vector<SceneId> preloadIDs = { SceneId::kStage, SceneId::kGameOver, SceneId::kClear };
 #ifdef _DEBUG
 	prewarmRecords_.clear();
 
@@ -206,8 +206,8 @@ void SceneManager::PrewarmAllScenes() {
 		"======================================================================\n";
 #endif
 
-	for (int id : preloadIDs) {
-		if (scenePool_.find(id) == scenePool_.end() && id != currentSceneID) {
+	for (SceneId id : preloadIDs) {
+		if (scenePool_.find(id) == scenePool_.end() && id != currentSceneID_) {
 #ifdef _DEBUG
 			auto sStart = std::chrono::high_resolution_clock::now();
 #endif
@@ -227,14 +227,14 @@ void SceneManager::PrewarmAllScenes() {
 
 			char buf[128];
 			snprintf(buf, sizeof(buf), "  * Prewarmed Scene %-10s (ID: %d): %8.2f ms (%7.4f s)\n",
-				GetSceneName(id), id, ms, ms / 1000.0);
+				GetSceneName(id), static_cast<int32_t>(id), ms, ms / 1000.0);
 			prewarmLog += buf;
 #endif
 		}
 	}
 
 	// 初期シーンが確実にタイトル画面であることを保証
-	IScene::SetSceneID(SCENE::TITLE);
+	IScene::SetSceneID(SceneId::kTitle);
 
 #ifdef _DEBUG
 	auto tEnd = std::chrono::high_resolution_clock::now();
@@ -257,8 +257,8 @@ void SceneManager::Update() {
 	}
 
 	// 現在のシーンの更新
-	if (currentScene != nullptr) {
-		currentScene->Update();
+	if (currentScene_ != nullptr) {
+		currentScene_->Update();
 	}
 
 #ifdef USE_IMGUI
@@ -271,41 +271,41 @@ void SceneManager::Update() {
 #ifdef USE_IMGUI
 	// ファンクションキーによるデバッグシーン切り替えショートカット
 	if (Input::GetInstance()->TriggerKey(DIK_F5)) {
-		IScene::SetSceneID(SCENE::TITLE);
+		IScene::SetSceneID(SceneId::kTitle);
 	} else if (Input::GetInstance()->TriggerKey(DIK_F6)) {
-		IScene::SetSceneID(SCENE::STAGE);
+		IScene::SetSceneID(SceneId::kStage);
 	} else if (Input::GetInstance()->TriggerKey(DIK_F7)) {
-		IScene::SetSceneID(SCENE::GAMEOVER);
+		IScene::SetSceneID(SceneId::kGameOver);
 	} else if (Input::GetInstance()->TriggerKey(DIK_F8)) {
-		IScene::SetSceneID(SCENE::CLEAR);
+		IScene::SetSceneID(SceneId::kClear);
 	} else if (Input::GetInstance()->TriggerKey(DIK_F9)) {
-		IScene::SetSceneID(SCENE::EFFECT_EDITOR);
+		IScene::SetSceneID(SceneId::kEffectEditor);
 	} else if (Input::GetInstance()->TriggerKey(DIK_F10)) {
-		IScene::SetSceneID(SCENE::AIRCRAFT_EDITOR);
+		IScene::SetSceneID(SceneId::kAircraftEditor);
 	}
 
 	if (ImGui::BeginMainMenuBar()) {
 		if (ImGui::BeginMenu("Scene")) {
-			if (ImGui::MenuItem("Title (F5)", nullptr, currentSceneID == SCENE::TITLE)) {
-				IScene::SetSceneID(SCENE::TITLE);
+			if (ImGui::MenuItem("Title (F5)", nullptr, currentSceneID_ == SceneId::kTitle)) {
+				IScene::SetSceneID(SceneId::kTitle);
 			}
-			if (ImGui::MenuItem("Stage (F6)", nullptr, currentSceneID == SCENE::STAGE)) {
-				IScene::SetSceneID(SCENE::STAGE);
+			if (ImGui::MenuItem("Stage (F6)", nullptr, currentSceneID_ == SceneId::kStage)) {
+				IScene::SetSceneID(SceneId::kStage);
 			}
-			if (ImGui::MenuItem("GameOver (F7)", nullptr, currentSceneID == SCENE::GAMEOVER)) {
-				IScene::SetSceneID(SCENE::GAMEOVER);
+			if (ImGui::MenuItem("GameOver (F7)", nullptr, currentSceneID_ == SceneId::kGameOver)) {
+				IScene::SetSceneID(SceneId::kGameOver);
 			}
-			if (ImGui::MenuItem("Clear (F8)", nullptr, currentSceneID == SCENE::CLEAR)) {
-				IScene::SetSceneID(SCENE::CLEAR);
+			if (ImGui::MenuItem("Clear (F8)", nullptr, currentSceneID_ == SceneId::kClear)) {
+				IScene::SetSceneID(SceneId::kClear);
 			}
-			if (ImGui::MenuItem("Debug", nullptr, currentSceneID == SCENE::DEBUG)) {
-				IScene::SetSceneID(SCENE::DEBUG);
+			if (ImGui::MenuItem("Debug", nullptr, currentSceneID_ == SceneId::kDebug)) {
+				IScene::SetSceneID(SceneId::kDebug);
 			}
-			if (ImGui::MenuItem("Effect Manager (F9)", nullptr, currentSceneID == SCENE::EFFECT_EDITOR)) {
-				IScene::SetSceneID(SCENE::EFFECT_EDITOR);
+			if (ImGui::MenuItem("Effect Manager (F9)", nullptr, currentSceneID_ == SceneId::kEffectEditor)) {
+				IScene::SetSceneID(SceneId::kEffectEditor);
 			}
-			if (ImGui::MenuItem("Aircraft Editor (F10)", nullptr, currentSceneID == SCENE::AIRCRAFT_EDITOR)) {
-				IScene::SetSceneID(SCENE::AIRCRAFT_EDITOR);
+			if (ImGui::MenuItem("Aircraft Editor (F10)", nullptr, currentSceneID_ == SceneId::kAircraftEditor)) {
+				IScene::SetSceneID(SceneId::kAircraftEditor);
 			}
 			ImGui::Separator();
 			if (ImGui::MenuItem("Scene Profiler (F2)", nullptr, showProfilerWindow_)) {
@@ -323,11 +323,11 @@ void SceneManager::Update() {
 			if (ImGui::MenuItem("Scene Profiler (F2)", nullptr, showProfilerWindow_)) {
 				ToggleProfilerWindow();
 			}
-			if (ImGui::MenuItem("Effect Manager Scene (F9)", nullptr, currentSceneID == SCENE::EFFECT_EDITOR)) {
-				IScene::SetSceneID(SCENE::EFFECT_EDITOR);
+			if (ImGui::MenuItem("Effect Manager Scene (F9)", nullptr, currentSceneID_ == SceneId::kEffectEditor)) {
+				IScene::SetSceneID(SceneId::kEffectEditor);
 			}
-			if (ImGui::MenuItem("Aircraft Editor Scene (F10)", nullptr, currentSceneID == SCENE::AIRCRAFT_EDITOR)) {
-				IScene::SetSceneID(SCENE::AIRCRAFT_EDITOR);
+			if (ImGui::MenuItem("Aircraft Editor Scene (F10)", nullptr, currentSceneID_ == SceneId::kAircraftEditor)) {
+				IScene::SetSceneID(SceneId::kAircraftEditor);
 			}
 			ImGui::EndMenu();
 		}
@@ -339,21 +339,21 @@ void SceneManager::Update() {
 #endif
 
 	// シーン切り替え判定
-	int nextSceneID = currentScene->GetSceneID();
-	if (nextSceneID != currentSceneID) {
+	SceneId nextSceneID = currentScene_->GetSceneID();
+	if (nextSceneID != currentSceneID_) {
 		SwitchScene(nextSceneID);
 	}
 }
 
 void SceneManager::Draw() {
-	if (currentScene != nullptr) {
-		currentScene->Draw();
+	if (currentScene_ != nullptr) {
+		currentScene_->Draw();
 	}
 }
 
 void SceneManager::DrawUI() {
-	if (currentScene != nullptr) {
-		currentScene->DrawUI();
+	if (currentScene_ != nullptr) {
+		currentScene_->DrawUI();
 	}
 
 #ifdef _DEBUG
@@ -396,7 +396,7 @@ void SceneManager::DrawOverlayHUD() {
 	} else if (totalPrewarmTimeMs_ > 0.0) {
 		char line1[256];
 		snprintf(line1, sizeof(line1), "[BOOT PREWARM] Ready: %d scenes prewarmed in %.2f ms (%.4f s)",
-			static_cast<int>(prewarmRecords_.size()),
+			static_cast<int32_t>(prewarmRecords_.size()),
 			totalPrewarmTimeMs_,
 			totalPrewarmTimeMs_ / 1000.0);
 		tr->Print("HackGen", line1, 16.0f, 16.0f, 16.0f, {0.3f, 0.9f, 1.0f, 0.95f});
@@ -411,7 +411,7 @@ void SceneManager::DrawProfilerImGui() {
 	ImGui::SetNextWindowSize(ImVec2(560, 480), ImGuiCond_FirstUseEver);
 	if (ImGui::Begin("Scene Transition Profiler & Stats (F2)", &showProfilerWindow_)) {
 		ImGui::TextColored(ImVec4(0.2f, 1.0f, 0.4f, 1.0f), "/// SCENE TRANSITION BENCHMARK ///");
-		ImGui::Text("Current Active Scene: %s (ID: %d)", GetSceneName(currentSceneID), currentSceneID);
+		ImGui::Text("Current Active Scene: %s (ID: %d)", GetSceneName(currentSceneID_), static_cast<int32_t>(currentSceneID_));
 		ImGui::Checkbox("Show HUD Overlay Banner on Screen", &showOverlayBanner_);
 		ImGui::Separator();
 
@@ -457,9 +457,9 @@ void SceneManager::DrawProfilerImGui() {
 
 		// キャッシュプール状況
 		if (ImGui::CollapsingHeader("Scene Pool Cache Status", ImGuiTreeNodeFlags_DefaultOpen)) {
-			std::vector<int> checkIDs = { SCENE::TITLE, SCENE::STAGE, SCENE::CLEAR, SCENE::GAMEOVER };
-			for (int id : checkIDs) {
-				bool isCurrent = (id == currentSceneID);
+			std::vector<SceneId> checkIDs = { SceneId::kTitle, SceneId::kStage, SceneId::kClear, SceneId::kGameOver };
+			for (SceneId id : checkIDs) {
+				bool isCurrent = (id == currentSceneID_);
 				bool inPool = (scenePool_.find(id) != scenePool_.end() && scenePool_[id] != nullptr);
 				if (isCurrent) {
 					ImGui::TextColored(ImVec4(0.2f, 1.0f, 0.2f, 1.0f), "[ACTIVE]  Scene %-10s", GetSceneName(id));
@@ -474,13 +474,13 @@ void SceneManager::DrawProfilerImGui() {
 		// クイック遷移テストボタン
 		ImGui::Separator();
 		ImGui::Text("Test Quick Transition:");
-		if (ImGui::Button("Title (F5)")) { IScene::SetSceneID(SCENE::TITLE); }
+		if (ImGui::Button("Title (F5)")) { IScene::SetSceneID(SceneId::kTitle); }
 		ImGui::SameLine();
-		if (ImGui::Button("Stage (F6)")) { IScene::SetSceneID(SCENE::STAGE); }
+		if (ImGui::Button("Stage (F6)")) { IScene::SetSceneID(SceneId::kStage); }
 		ImGui::SameLine();
-		if (ImGui::Button("GameOver (F7)")) { IScene::SetSceneID(SCENE::GAMEOVER); }
+		if (ImGui::Button("GameOver (F7)")) { IScene::SetSceneID(SceneId::kGameOver); }
 		ImGui::SameLine();
-		if (ImGui::Button("Clear (F8)")) { IScene::SetSceneID(SCENE::CLEAR); }
+		if (ImGui::Button("Clear (F8)")) { IScene::SetSceneID(SceneId::kClear); }
 
 		// 遷移履歴テーブル
 		if (ImGui::CollapsingHeader("Transition History (Log)", ImGuiTreeNodeFlags_DefaultOpen)) {
@@ -493,7 +493,7 @@ void SceneManager::DrawProfilerImGui() {
 				ImGui::TableSetupColumn("Total (ms)", ImGuiTableColumnFlags_WidthFixed, 70);
 				ImGui::TableHeadersRow();
 
-				for (int i = static_cast<int>(transitionHistory_.size()) - 1; i >= 0; --i) {
+				for (int32_t i = static_cast<int32_t>(transitionHistory_.size()) - 1; i >= 0; --i) {
 					const auto& h = transitionHistory_[i];
 					ImGui::TableNextRow();
 					ImGui::TableSetColumnIndex(0);

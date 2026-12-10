@@ -3,7 +3,7 @@
 #include "Collider.h"
 #include "ICollisionBody.h"
 
-namespace DawnEngine {
+namespace dawnEngine {
 
 /// <summary>
 /// 3D衝突判定マネージャ
@@ -69,4 +69,4 @@ private:
 
 	std::list<ICollisionBody3D*> bodies_;
 };
-} // namespace DawnEngine
+} // namespace dawnEngine

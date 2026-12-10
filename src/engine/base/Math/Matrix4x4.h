@@ -128,7 +128,7 @@ namespace MyMath {
 	/// <param name="nearClip">ニアクリップ距離</param>
 	/// <param name="farClip">ファークリップ距離</param>
 	/// <returns>正射影行列</returns>
-	Matrix4x4 makeOrthographicmMatrix(float left, float top, float right, float bottom, float nearClip, float farClip);
+	Matrix4x4 MakeOrthographicMatrix(float left, float top, float right, float bottom, float nearClip, float farClip);
 
 	/// <summary>
 	/// ビューポート行列の生成

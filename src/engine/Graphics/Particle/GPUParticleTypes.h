@@ -2,7 +2,7 @@
 #include <cstdint>
 #include "../../base/Math/MyMath.h"
 
-namespace DawnEngine {
+namespace dawnEngine {
 
 /// <summary>
 /// GPU駆動パーティクルシステム共通定数・フラグ・構造体定義
@@ -205,4 +205,4 @@ struct GpuParticleEmitDesc {
 	float ringRadius = 0.0f;
 	float wakeSensitivity = 1.0f;
 };
-} // namespace DawnEngine
+} // namespace dawnEngine

@@ -87,7 +87,7 @@ public:
 
 	// 初期化処理
 	// spriteCommon: SpriteCommonポインタ
-	void Initialize(DawnEngine::SpriteCommon* spriteCommon);
+	void Initialize(dawnEngine::SpriteCommon* spriteCommon);
 
 	// 計器データの更新
 	// dt: 経過時間（秒）
@@ -103,55 +103,55 @@ public:
 
 private:
 	// 各UIText要素に共通の会話UI風2層シャドウとアンカーを設定するヘルパー
-	void SetupTextElement(DawnEngine::UIText& textElem, const std::string& initialText);
+	void SetupTextElement(dawnEngine::UIText& textElem, const std::string& initialText);
 
 private:
 	FlightInfoUIData data_{};
 	bool isVisible_ = true;
-	DawnEngine::SpriteCommon* spriteCommon_ = nullptr;
+	dawnEngine::SpriteCommon* spriteCommon_ = nullptr;
 
 	// --- 既存の文字UIクラスインスタンス群 ---
 	// 1. エンジン出力
-	DawnEngine::UIText labelThrottle_;
-	DawnEngine::UIText valThrottle_;
+	dawnEngine::UIText labelThrottle_;
+	dawnEngine::UIText valThrottle_;
 
 	// 2. 速度
-	DawnEngine::UIText labelSpeed_;
-	DawnEngine::UIText valSpeed_;
+	dawnEngine::UIText labelSpeed_;
+	dawnEngine::UIText valSpeed_;
 
 	// 3. 絶対高度
-	DawnEngine::UIText labelAlt_;
-	DawnEngine::UIText valAlt_;
+	dawnEngine::UIText labelAlt_;
+	dawnEngine::UIText valAlt_;
 
 	// 4. 相対高度
-	DawnEngine::UIText labelRalt_;
-	DawnEngine::UIText valRalt_;
+	dawnEngine::UIText labelRalt_;
+	dawnEngine::UIText valRalt_;
 
 	// 5. 機関砲弾数
-	DawnEngine::UIText labelAmmo_;
-	DawnEngine::UIText valAmmo_;
+	dawnEngine::UIText labelAmmo_;
+	dawnEngine::UIText valAmmo_;
 
 	// 6. ミサイル残弾数
-	DawnEngine::UIText labelMissile_;
-	DawnEngine::UIText valMissile_;
+	dawnEngine::UIText labelMissile_;
+	dawnEngine::UIText valMissile_;
 
 	// 7. フラップ
-	DawnEngine::UIText labelFlap_;
-	DawnEngine::UIText valFlap_;
+	dawnEngine::UIText labelFlap_;
+	dawnEngine::UIText valFlap_;
 
 	// 8. エアブレーキ
-	DawnEngine::UIText labelAirBrake_;
-	DawnEngine::UIText valAirBrake_;
+	dawnEngine::UIText labelAirBrake_;
+	dawnEngine::UIText valAirBrake_;
 
 	// 9. ランディングギア
-	DawnEngine::UIText labelGear_;
-	DawnEngine::UIText valGear_;
+	dawnEngine::UIText labelGear_;
+	dawnEngine::UIText valGear_;
 
 	// 10. 迎角リミッター
-	DawnEngine::UIText labelAoALimiter_;
-	DawnEngine::UIText valAoALimiter_;
+	dawnEngine::UIText labelAoALimiter_;
+	dawnEngine::UIText valAoALimiter_;
 
 	// 11. ドラッグシュート
-	DawnEngine::UIText labelDragChute_;
-	DawnEngine::UIText valDragChute_;
+	dawnEngine::UIText labelDragChute_;
+	dawnEngine::UIText valDragChute_;
 };

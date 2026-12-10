@@ -10,7 +10,7 @@
 
 #pragma comment(lib, "xaudio2.lib")
 
-namespace DawnEngine {
+namespace dawnEngine {
 
 struct ChunkHeader {
 	char id[4];
@@ -123,7 +123,7 @@ public:
 
 private:
 	IXAudio2* xAudio2_ = nullptr;
-	static std::unique_ptr<AudioManager> instance;
+	static std::unique_ptr<AudioManager> sInstance_;
 
 	IXAudio2MasteringVoice* masteringVoice_ = nullptr;
 	float masterVolume_ = 0.0f;
@@ -141,4 +141,4 @@ private:
 	// 内部: SourceVoice を作成して再生する共通処理
 	VoiceHandle PlayInternal(const SoundData& soundData, bool loop, float volume, float pitch);
 };
-} // namespace DawnEngine
+} // namespace dawnEngine

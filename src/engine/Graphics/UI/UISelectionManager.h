@@ -1,10 +1,11 @@
 #pragma once
 #include "UIButton.h"
 #include "UIInputModeState.h"
+#include <cstdint>
 #include <memory>
 #include <vector>
 
-namespace DawnEngine {
+namespace dawnEngine {
 
 // UI選択管理
 class UISelectionManager {
@@ -21,24 +22,24 @@ public:
 
 	void SetInputMode(UIInputMode mode);
 	void ChangeInputModeState(std::unique_ptr<IUIInputModeState> nextState);
-	UIInputMode GetInputMode() const { return inputModeState_ ? inputModeState_->GetModeId() : UIInputMode::Both; }
+	UIInputMode GetInputMode() const { return inputModeState_ ? inputModeState_->GetModeId() : UIInputMode::kBoth; }
 
-	int GetSelectedIndex() const { return selectedIndex_; }
-	void SetSelectedIndex(int index) {
-		if (!buttons_.empty() && index >= 0 && index < static_cast<int>(buttons_.size())) {
+	int32_t GetSelectedIndex() const { return selectedIndex_; }
+	void SetSelectedIndex(int32_t index) {
+		if (!buttons_.empty() && index >= 0 && index < static_cast<int32_t>(buttons_.size())) {
 			selectedIndex_ = index;
 		}
 	}
-	int GetButtonCount() const { return static_cast<int>(buttons_.size()); }
-	UIButton* GetButton(int index) const {
-		if (index >= 0 && index < static_cast<int>(buttons_.size())) {
+	int32_t GetButtonCount() const { return static_cast<int32_t>(buttons_.size()); }
+	UIButton* GetButton(int32_t index) const {
+		if (index >= 0 && index < static_cast<int32_t>(buttons_.size())) {
 			return buttons_[index];
 		}
 		return nullptr;
 	}
-	void MoveSelection(int delta) {
+	void MoveSelection(int32_t delta) {
 		if (buttons_.empty()) return;
-		const int count = static_cast<int>(buttons_.size());
+		const int32_t count = static_cast<int32_t>(buttons_.size());
 		selectedIndex_ = ((selectedIndex_ + delta) % count + count) % count;
 	}
 
@@ -48,6 +49,6 @@ public:
 private:
 	std::vector<UIButton*> buttons_;
 	std::unique_ptr<IUIInputModeState> inputModeState_;
-	int selectedIndex_ = 0;
+	int32_t selectedIndex_ = 0;
 };
-} // namespace DawnEngine
+} // namespace dawnEngine

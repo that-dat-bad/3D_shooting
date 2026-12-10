@@ -6,20 +6,19 @@
 #pragma comment(lib, "dxguid.lib")
 #include <cassert>
 
-namespace DawnEngine {
+namespace dawnEngine {
 
 
-std::unique_ptr<Input> Input::instance_ = nullptr;
+std::unique_ptr<Input> Input::sInstance_ = nullptr;
 
 Input* Input::GetInstance() {
-	if (instance_ == nullptr) {
-		instance_ = std::make_unique<Input>();
+	if (sInstance_ == nullptr) {
+		sInstance_ = std::make_unique<Input>();
 	}
-	return instance_.get();
+	return sInstance_.get();
 }
 
-void Input::Initialize(HINSTANCE hInstance, HWND hwnd, bool disableWinKey)
-{
+void Input::Initialize(HINSTANCE hInstance, HWND hwnd, bool disableWinKey) {
 	HRESULT result;
 	hwnd_ = hwnd;
 	winKeyDisabled_ = disableWinKey;
@@ -56,8 +55,7 @@ void Input::Initialize(HINSTANCE hInstance, HWND hwnd, bool disableWinKey)
 	assert(SUCCEEDED(result));
 }
 
-void Input::Update()
-{
+void Input::Update() {
 	//キー入力を保存
 	memcpy(preKeys_, keys_, sizeof(keys_));
 	memcpy(&preMouseState_, &mouseState_, sizeof(mouseState_));
@@ -119,41 +117,33 @@ Input::MouseMove Input::GetMouseMove() {
 	return tmp;
 }
 
-bool Input::PushMouse(int buttonNumber)
-{
-	if (mouseState_.rgbButtons[buttonNumber])
-	{
+bool Input::PushMouse(int buttonNumber) {
+	if (mouseState_.rgbButtons[buttonNumber]) {
 		return true;
 	}
 	return false;
 }
 
-bool Input::TriggerMouse(int buttonNumber)
-{
-	if (!preMouseState_.rgbButtons[buttonNumber] && mouseState_.rgbButtons[buttonNumber])
-	{
+bool Input::TriggerMouse(int buttonNumber) {
+	if (!preMouseState_.rgbButtons[buttonNumber] && mouseState_.rgbButtons[buttonNumber]) {
 		return true;
 	}
 	return false;
 }
 
-Input::MousePosition Input::GetMouseScreenPosition(HWND hwnd)
-{
+Input::MousePosition Input::GetMouseScreenPosition(HWND hwnd) {
 	POINT pt;
 	::GetCursorPos(&pt);
 	HWND targetHwnd = hwnd ? hwnd : hwnd_;
-	if (targetHwnd)
-	{
+	if (targetHwnd) {
 		::ScreenToClient(targetHwnd, &pt);
 	}
 	return { pt.x, pt.y };
 }
 
-Vector2 Input::GetVirtualMousePosition(float virtualWidth, float virtualHeight, HWND hwnd)
-{
+Vector2 Input::GetVirtualMousePosition(float virtualWidth, float virtualHeight, HWND hwnd) {
 	HWND targetHwnd = hwnd ? hwnd : hwnd_;
-	if (!targetHwnd)
-	{
+	if (!targetHwnd) {
 		return { 0.0f, 0.0f };
 	}
 
@@ -164,8 +154,7 @@ Vector2 Input::GetVirtualMousePosition(float virtualWidth, float virtualHeight, 
 	Vector2 mousePos = { static_cast<float>(pt.x), static_cast<float>(pt.y) };
 
 	RECT rc;
-	if (::GetClientRect(targetHwnd, &rc) && (rc.right - rc.left > 0) && (rc.bottom - rc.top > 0))
-	{
+	if (::GetClientRect(targetHwnd, &rc) && (rc.right - rc.left > 0) && (rc.bottom - rc.top > 0)) {
 		float actualW = static_cast<float>(rc.right - rc.left);
 		float actualH = static_cast<float>(rc.bottom - rc.top);
 		mousePos.x *= (virtualWidth / actualW);
@@ -175,27 +164,22 @@ Vector2 Input::GetVirtualMousePosition(float virtualWidth, float virtualHeight, 
 	return mousePos;
 }
 
-bool Input::PushKey(BYTE keyNumber)
-{
-	if (keys_[keyNumber])
-	{
+bool Input::PushKey(BYTE keyNumber) {
+	if (keys_[keyNumber]) {
 		return true;
 	}
 	return false;
 }
 
-bool Input::TriggerKey(BYTE keyNumber)
-{
-	if (!preKeys_[keyNumber]&&keys_[keyNumber])
-	{
+bool Input::TriggerKey(BYTE keyNumber) {
+	if (!preKeys_[keyNumber]&&keys_[keyNumber]) {
 		return true;
 	}
 
 	return false;
 }
 
-void Input::LockCursor()
-{
+void Input::LockCursor() {
 	if (!cursorLocked_) {
 		cursorLocked_ = true;
 		cursorLockIgnoreFrames_ = 2;
@@ -214,8 +198,7 @@ void Input::LockCursor()
 	}
 }
 
-void Input::UnlockCursor()
-{
+void Input::UnlockCursor() {
 	if (cursorLocked_) {
 		cursorLocked_ = false;
 		while (::ShowCursor(TRUE) < 0) {}
@@ -223,8 +206,7 @@ void Input::UnlockCursor()
 	}
 }
 
-void Input::ApplyKeyboardCooperativeLevel()
-{
+void Input::ApplyKeyboardCooperativeLevel() {
 	if (!keyboard_ || !hwnd_) {
 		return;
 	}
@@ -240,12 +222,11 @@ void Input::ApplyKeyboardCooperativeLevel()
 	assert(SUCCEEDED(result));
 }
 
-void Input::SetWinKeyDisabled(bool disabled)
-{
+void Input::SetWinKeyDisabled(bool disabled) {
 	if (winKeyDisabled_ == disabled) {
 		return;
 	}
 	winKeyDisabled_ = disabled;
 	ApplyKeyboardCooperativeLevel();
 }
-} // namespace DawnEngine
+} // namespace dawnEngine

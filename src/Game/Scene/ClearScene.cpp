@@ -24,14 +24,14 @@
 #ifdef USE_IMGUI
 #include "../../../external/imgui/imgui.h"
 #endif
-using namespace DawnEngine;
+using namespace dawnEngine;
 
 // 画面サイズ定数
 static constexpr float kScreenWidth = static_cast<float>(WinApp::kClientWidth);
 static constexpr float kScreenHeight = static_cast<float>(WinApp::kClientHeight);
 
 ClearScene::ClearScene() {
-	sceneID = SCENE::CLEAR;
+	sSceneId_ = SceneId::kClear;
 }
 
 ClearScene::~ClearScene() {
@@ -200,7 +200,7 @@ void ClearScene::Initialize() {
 #ifdef _DEBUG
 	auto tStart = std::chrono::high_resolution_clock::now();
 #endif
-	sceneID = SCENE::CLEAR;
+	sSceneId_ = SceneId::kClear;
 	SetOSCursorVisible(false);
 	Input::GetInstance()->UnlockCursor();
 	selectionManager_.Clear();
@@ -376,7 +376,7 @@ void ClearScene::Update() {
 
 	if (isAutoDemoActive_) {
 		UpdateAutoDemo(dt);
-		if (sceneID != SCENE::CLEAR) {
+		if (sSceneId_ != SceneId::kClear) {
 			return;
 		}
 	}
@@ -386,7 +386,7 @@ void ClearScene::Update() {
 		rewindTimer_ += dt;
 		if (rewindTimer_ >= kRewindDuration) {
 			GameResult::GetInstance().isRetry = true;
-			sceneID = SCENE::STAGE;
+			sSceneId_ = SceneId::kStage;
 			return;
 		}
 	}
@@ -395,7 +395,7 @@ void ClearScene::Update() {
 		uploadTimer_ += dt;
 		if (!isDemoUploadPreview_ && uploadTimer_ >= 1.40f) {
 			GameResult::GetInstance().titleEntryReason = TitleEntryReason::ReturnFromClear;
-			sceneID = SCENE::TITLE;
+			sSceneId_ = SceneId::kTitle;
 			return;
 		}
 	} else if (!isAutoDemoActive_) {
@@ -1263,7 +1263,7 @@ void ClearScene::UpdateAutoDemo(float dt) {
 		isAutoDemoActive_ = false;
 		isDemoUploadPreview_ = false;
 		GameResult::GetInstance().isRetry = true;
-		sceneID = SCENE::STAGE;
+		sSceneId_ = SceneId::kStage;
 		return;
 	}
 }

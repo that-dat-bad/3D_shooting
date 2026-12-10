@@ -14,7 +14,7 @@
 #include "../../engine/base/Math/MyMath.h"
 #include "../../engine/Graphics/Model/Skybox.h"
 
-namespace DawnEngine { class Camera; }
+namespace dawnEngine { class Camera; }
 
 // 機体専用エディタシーン（ハンガー／ターンテーブル型ワークベンチ）
 class AircraftEditorScene : public IScene {
@@ -42,11 +42,11 @@ private:
 	MyMath::Matrix4x4 ComputeAircraftWorldMatrix() const;
 
 	// 3Dギズモ・ガイド描画
-	void DrawFloorGrid(DawnEngine::Camera* camera);
-	void DrawWireBox(const MyMath::Vector3& center, const MyMath::Vector3& halfSize, const MyMath::Matrix4x4& worldMat, const MyMath::Vector4& color, DawnEngine::Camera* camera);
-	void DrawCrossMarker(const MyMath::Vector3& localPos, float radius, const MyMath::Matrix4x4& worldMat, const MyMath::Vector4& color, DawnEngine::Camera* camera);
-	void DrawMeshColliderGizmo(DawnEngine::Camera* camera, const MyMath::Matrix4x4& aircraftWorld);
-	void DrawAircraftGizmos(DawnEngine::Camera* camera, const MyMath::Matrix4x4& aircraftWorld, const MyMath::Matrix4x4& visualWorld);
+	void DrawFloorGrid(dawnEngine::Camera* camera);
+	void DrawWireBox(const MyMath::Vector3& center, const MyMath::Vector3& halfSize, const MyMath::Matrix4x4& worldMat, const MyMath::Vector4& color, dawnEngine::Camera* camera);
+	void DrawCrossMarker(const MyMath::Vector3& localPos, float radius, const MyMath::Matrix4x4& worldMat, const MyMath::Vector4& color, dawnEngine::Camera* camera);
+	void DrawMeshColliderGizmo(dawnEngine::Camera* camera, const MyMath::Matrix4x4& aircraftWorld);
+	void DrawAircraftGizmos(dawnEngine::Camera* camera, const MyMath::Matrix4x4& aircraftWorld, const MyMath::Matrix4x4& visualWorld);
 
 	// ImGui UI群（AircraftEditorScene_UI.cpp）
 	void DrawEditorWindows();
@@ -63,7 +63,7 @@ private:
 	AircraftConfig aircraftConfig_;
 	AircraftVisualModel visualModel_;
 	std::unique_ptr<Afterburner> afterburner_;
-	std::unique_ptr<DawnEngine::Skybox> skybox_;
+	std::unique_ptr<dawnEngine::Skybox> skybox_;
 	EnvironmentManager environmentManager_;
 	DamageModel previewDamageModel_;
 	MissileLauncherData previewMissileData_;

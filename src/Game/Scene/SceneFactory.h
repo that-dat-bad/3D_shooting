@@ -6,5 +6,5 @@
 /// </summary>
 class SceneFactory : public AbstractSceneFactory {
 public:
-	std::unique_ptr<IScene> CreateScene(int sceneID) override;
+	std::unique_ptr<IScene> CreateScene(SceneId sceneID) override;
 };

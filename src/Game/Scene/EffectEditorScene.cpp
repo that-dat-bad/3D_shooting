@@ -17,10 +17,10 @@
 #include <cstdio>
 
 using namespace MyMath;
-using namespace DawnEngine;
+using namespace dawnEngine;
 
 void EffectEditorScene::Initialize() {
-	sceneID = SCENE::EFFECT_EDITOR;
+	sSceneId_ = SceneId::kEffectEditor;
 
 	// マウスカーソルを表示
 	if (Input::GetInstance()) {

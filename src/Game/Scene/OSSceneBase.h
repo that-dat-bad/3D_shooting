@@ -11,14 +11,14 @@
 // 疑似OS環境上で動作する非戦闘シーンの共通基底クラス
 class OSSceneBase : public IScene {
 public:
-	static constexpr float kScreenWidth = static_cast<float>(DawnEngine::WinApp::kClientWidth);
-	static constexpr float kScreenHeight = static_cast<float>(DawnEngine::WinApp::kClientHeight);
+	static constexpr float kScreenWidth = static_cast<float>(dawnEngine::WinApp::kClientWidth);
+	static constexpr float kScreenHeight = static_cast<float>(dawnEngine::WinApp::kClientHeight);
 
 	OSSceneBase() = default;
 	virtual ~OSSceneBase() override = default;
 
 	// OS環境の基本初期化
-	void InitializeOS(DawnEngine::SpriteCommon* spriteCommon, DawnEngine::PseudoOS::Theme theme,
+	void InitializeOS(dawnEngine::SpriteCommon* spriteCommon, dawnEngine::PseudoOS::Theme theme,
 		const std::string& osName, const std::string& clearance,
 		const std::string& startMenuTitle,
 		const Vector4& bgPanelColor = { 0.01f, 0.02f, 0.05f, 0.95f });
@@ -39,13 +39,13 @@ protected:
 	bool isUIInitialized_ = false;
 
 	// 疑似OSデスクトップ環境
-	DawnEngine::PseudoOS pseudoOS_;
+	dawnEngine::PseudoOS pseudoOS_;
 
 	// 背景パネル
-	DawnEngine::UIPanel backgroundPanel_;
+	dawnEngine::UIPanel backgroundPanel_;
 
 	// キーボード/ゲームパッド メニュー操作マネージャー
-	DawnEngine::UISelectionManager selectionManager_;
+	dawnEngine::UISelectionManager selectionManager_;
 
 	// アニメーションタイマー＆フェード
 	float animTimer_ = 0.0f;

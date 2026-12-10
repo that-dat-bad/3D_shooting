@@ -21,7 +21,7 @@
 #include <filesystem>
 
 using namespace MyMath;
-using namespace DawnEngine;
+using namespace dawnEngine;
 namespace fs = std::filesystem;
 
 namespace {
@@ -76,7 +76,7 @@ namespace {
 }
 
 void AircraftEditorScene::Initialize() {
-	sceneID = SCENE::AIRCRAFT_EDITOR;
+	sSceneId_ = SceneId::kAircraftEditor;
 
 	// マウスカーソルを必ず表示・解放状態にする
 	if (Input::GetInstance()) {

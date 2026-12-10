@@ -1,7 +1,8 @@
 #include "FlightModel.h"
+#include <cstdint>
 #include <cmath>
 #include <algorithm>
-using namespace DawnEngine;
+using namespace dawnEngine;
 
 // --- 定数 ---
 namespace {
@@ -207,8 +208,8 @@ void FlightModel::Update(float deltaTime)
 	// 適応サブステップ分割（低空・接地時のみ高周波物理を安定積分、高空の敵AIは1ステップ）
 	const bool nearGround = (currentGroundAgl_ < 15.0f) || isOnGround_ || isBellyOnGround_ || inWaterContact_;
 	constexpr float kMaxSubDt = 1.0f / 240.0f;
-	const int subSteps = (nearGround && safeDt > 0.0f)
-		? std::clamp(static_cast<int>(std::ceil(safeDt / kMaxSubDt)), 1, 16)
+	const int32_t subSteps = (nearGround && safeDt > 0.0f)
+		? std::clamp(static_cast<int32_t>(std::ceil(safeDt / kMaxSubDt)), 1, 16)
 		: 1;
 	const float subDt = (subSteps > 0) ? (safeDt / static_cast<float>(subSteps)) : safeDt;
 
@@ -226,7 +227,7 @@ void FlightModel::Update(float deltaTime)
 		return QueryGroundAt(x, z);
 	};
 
-	for (int step = 0; step < subSteps; ++step) {
+	for (int32_t step = 0; step < subSteps; ++step) {
 		const float curSpeed = MyMath::Length(velocity_);
 		const GroundSurfaceSample stepSurf = QueryGroundAt(position_.x, position_.z);
 		const float stepAgl = (std::max)(0.0f, position_.y - stepSurf.heightY);
@@ -392,7 +393,7 @@ void FlightModel::StepLandingGear(
 	const float ext = SmoothStep(0.20f, 1.0f, gearPos);
 	const float maxTravel = (std::max)(0.10f, airframe_.GetGearMaxTravel());
 
-	for (int i = 0; i < 3; ++i) {
+	for (int32_t i = 0; i < 3; ++i) {
 		const GearLeg legEnum = static_cast<GearLeg>(i);
 		auto& leg = gearLegs_[static_cast<size_t>(i)];
 		leg.broken = airframe_.IsGearLegBroken(legEnum);

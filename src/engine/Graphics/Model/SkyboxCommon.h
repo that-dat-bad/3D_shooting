@@ -6,7 +6,7 @@
 #include "../System/BlendMode.h"
 #include <memory>
 
-namespace DawnEngine {
+namespace dawnEngine {
 
 class DirectXCommon;
 class SrvManager;
@@ -14,8 +14,7 @@ class SrvManager;
 /// <summary>
 /// スカイボックス描画の共通設定管理クラス
 /// </summary>
-class SkyboxCommon
-{
+class SkyboxCommon {
 public:
 	/// <summary>
 	/// シングルトンインスタンスの取得
@@ -42,7 +41,7 @@ private:
 	SkyboxCommon(const SkyboxCommon&) = delete;
 	SkyboxCommon& operator=(const SkyboxCommon&) = delete;
 
-	static std::unique_ptr<SkyboxCommon> instance_;
+	static std::unique_ptr<SkyboxCommon> sInstance_;
 
 	DirectXCommon* dxCommon_ = nullptr;
 	SrvManager* srvManager_ = nullptr;
@@ -55,4 +54,4 @@ private:
 	// グラフィックパイプラインの生成
 	void CreateGraphicsPipeline(DirectXCommon* dxCommon);
 };
-} // namespace DawnEngine
+} // namespace dawnEngine

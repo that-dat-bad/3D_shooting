@@ -11,15 +11,15 @@
 
 using namespace MyMath;
 
-namespace DawnEngine {
+namespace dawnEngine {
 
-std::unique_ptr<ParticleManager> ParticleManager::instance_ = nullptr;
+std::unique_ptr<ParticleManager> ParticleManager::sInstance_ = nullptr;
 
 ParticleManager* ParticleManager::GetInstance() {
-	if (instance_ == nullptr) {
-		instance_ = std::make_unique<ParticleManager>();
+	if (sInstance_ == nullptr) {
+		sInstance_ = std::make_unique<ParticleManager>();
 	}
-	return instance_.get();
+	return sInstance_.get();
 }
 
 void ParticleManager::Initialize(DirectXCommon* dxCommon, SrvManager* srvManager) {
@@ -340,7 +340,7 @@ uint32_t ParticleManager::GetGroupActiveParticleCount(const std::string& name) c
 void ParticleManager::Finalize() {
 	// リソースの解放など
 	particleGroups_.clear();
-	instance_.reset();
+	sInstance_.reset();
 }
 
 void ParticleManager::CreateParticleGroup(const std::string& name, const std::string& textureFilePath) {
@@ -617,4 +617,4 @@ void ParticleManager::CreateGraphicsPipeline() {
 		assert(SUCCEEDED(hr));
 	}
 }
-} // namespace DawnEngine
+} // namespace dawnEngine

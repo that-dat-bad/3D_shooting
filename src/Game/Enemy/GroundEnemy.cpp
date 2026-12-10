@@ -13,7 +13,7 @@
 #include "../Bullet/Bullet.h"
 #include "../Bullet/Missile.h"
 #include "../../engine/base/logger.h"
-using namespace DawnEngine;
+using namespace dawnEngine;
 
 namespace {
 	constexpr float kPI = 3.14159265358979323846f;

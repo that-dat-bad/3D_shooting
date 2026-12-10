@@ -6,7 +6,7 @@
 #include <functional>
 #include "json.hpp"
 
-namespace DawnEngine {
+namespace dawnEngine {
 
 // MCPクライアント
 class MCPClient {
@@ -71,4 +71,4 @@ private:
 	mutable std::mutex mutex_;
 	std::string lastError_;
 };
-} // namespace DawnEngine
+} // namespace dawnEngine

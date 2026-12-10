@@ -1,7 +1,8 @@
 #include "AirFrame.h"
+#include <cstdint>
 #include <algorithm>
 #include <cmath>
-using namespace DawnEngine;
+using namespace dawnEngine;
 
 void Airframe::Initialize(const AirframeData& data) {
 	// --- 既存パラメータ ---
@@ -79,7 +80,7 @@ void Airframe::Initialize(const AirframeData& data) {
 	dragChuteDeployRatio_ = 0.0f;
 	dragChuteLowSpeedTimer_ = 0.0f;
 
-	for (int i = 0; i < static_cast<int>(DamageZone::Count); ++i) {
+	for (int32_t i = 0; i < static_cast<int32_t>(DamageZone::Count); ++i) {
 		damageState_[i] = 0.0f;
 	}
 
@@ -124,7 +125,7 @@ void Airframe::CycleFlapMode() {
 		flapDesired_ = false;
 		return;
 	}
-	const int nextIdx = (static_cast<int>(flapMode_) + 1) % 4;
+	const int32_t nextIdx = (static_cast<int32_t>(flapMode_) + 1) % 4;
 	SetFlapMode(static_cast<FlapMode>(nextIdx));
 }
 
@@ -358,8 +359,8 @@ void Airframe::UpdateDragChute(float deltaTime, float speed, bool onGroundOrBell
 // 部位ダメージの適用
 // ===========================================================
 void Airframe::ApplyZoneDamage(DamageZone zone, float amount) {
-	int idx = static_cast<int>(zone);
-	if (idx < 0 || idx >= static_cast<int>(DamageZone::Count)) { return; }
+	int32_t idx = static_cast<int32_t>(zone);
+	if (idx < 0 || idx >= static_cast<int32_t>(DamageZone::Count)) { return; }
 
 	damageState_[idx] += amount;
 	if (damageState_[idx] > 1.0f) { damageState_[idx] = 1.0f; }
@@ -399,7 +400,7 @@ float Airframe::GetDamageState(DamageZone zone) const {
 	case DamageZone::FuelTank:
 		return damageModel_.IsPartLeaking(DamagePart::Tank1) || damageModel_.IsPartLeaking(DamagePart::Tank2) ? 1.0f : 0.0f;
 	default:
-		return damageState_[static_cast<int>(zone)];
+		return damageState_[static_cast<int32_t>(zone)];
 	}
 }
 

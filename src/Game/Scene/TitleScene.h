@@ -31,15 +31,15 @@ public:
 
 private:
 	// --- UI要素 ---
-	DawnEngine::UIPanel backgroundPanel_;		// 背景オーバーレイ
-	DawnEngine::UIText titleText_;				// ゲームタイトル
-	DawnEngine::UIText subtitleText_;			// サブタイトル
-	DawnEngine::UIButton startButton_;			// スタートボタン
-	DawnEngine::UIButton editorButton_;         // エディタボタン
-	DawnEngine::UIButton settingsButton_;		// 設定ボタン
-	DawnEngine::UIButton exitButton_;			// 終了ボタン
+	dawnEngine::UIPanel backgroundPanel_;		// 背景オーバーレイ
+	dawnEngine::UIText titleText_;				// ゲームタイトル
+	dawnEngine::UIText subtitleText_;			// サブタイトル
+	dawnEngine::UIButton startButton_;			// スタートボタン
+	dawnEngine::UIButton editorButton_;         // エディタボタン
+	dawnEngine::UIButton settingsButton_;		// 設定ボタン
+	dawnEngine::UIButton exitButton_;			// 終了ボタン
 
-	DawnEngine::UISelectionManager selectionManager_;
+	dawnEngine::UISelectionManager selectionManager_;
 
 	// アニメーション
 	float animTimer_ = 0.0f;		// テキストアニメーション用タイマー
@@ -64,8 +64,8 @@ private:
 	static constexpr float kTransitionDuration = 0.15f; // 0.15秒の一瞬の切り替え
 	float windowCloseTimer_ = 0.0f;     // カメラ映像ウィンドウ最小化・閉じる演出タイマー
 	static constexpr float kWindowCloseDuration = 0.35f; // スタイリッシュなウィンドウ最小化
-	std::vector<std::unique_ptr<DawnEngine::Sprite>> windowCloseMaskSprites_;   // 最小化時の外側4黒マスク
-	std::vector<std::unique_ptr<DawnEngine::Sprite>> windowCloseBorderSprites_; // 最小化ウィンドウのOSタイトルバー＆サイバー枠線
+	std::vector<std::unique_ptr<dawnEngine::Sprite>> windowCloseMaskSprites_;   // 最小化時の外側4黒マスク
+	std::vector<std::unique_ptr<dawnEngine::Sprite>> windowCloseBorderSprites_; // 最小化ウィンドウのOSタイトルバー＆サイバー枠線
 	float consoleBootTimer_ = 0.0f;     // クリック後のローディング演出タイマー
 	float currentConsoleDuration_ = 1.40f; // ログ表示時間
 	bool isRebootLog_ = false;          // ゲームオーバーからの復旧ログ表示フラグ
@@ -90,7 +90,7 @@ private:
 	static constexpr float kMenuEnterDuration = 0.35f;   // OSデスクトップ立ち上がり走査時間
 	float sortieTimer_ = 0.0f;          // 出撃シーケンスタイマー
 	static constexpr float kSortieDuration = 2.40f;      // 出撃シーケンスの総時間
-	std::unique_ptr<DawnEngine::Sprite> sortieFlashSprite_;          // 出撃トランジション用ブラックアウト
+	std::unique_ptr<dawnEngine::Sprite> sortieFlashSprite_;          // 出撃トランジション用ブラックアウト
 	bool isCursorShown_ = false;
 	void SetCursorVisible(bool visible);
 	void DrawReAuthentication();
@@ -100,34 +100,34 @@ private:
 	static constexpr float kCutDuration = 6.0f; // 1カットの長さ(秒)
 
 	// --- UI追加要素 ---
-	DawnEngine::UIText pressSpaceText_;
-	std::unique_ptr<DawnEngine::Sprite> pressSpaceBannerBg_;               // 操作案内の半透明ダーク帯
-	std::vector<std::unique_ptr<DawnEngine::Sprite>> pressSpaceBorders_;   // 操作案内帯のサイバー枠線
-	std::unique_ptr<DawnEngine::Sprite> consoleBgSprite_;                  // コンソールブート時の完全漆黒背景スプライト
-	DawnEngine::UIPanel scanlineOverlay_;
-	DawnEngine::UIPanel menuCardPanel_;                         // メニュー中央のコンソール端末ウィンドウ
-	DawnEngine::UIPanel menuHeaderPanel_;                       // コンソール端末上部ヘッダーバー
-	std::unique_ptr<DawnEngine::Sprite> headerLampSprite_;      // ヘッダーの点滅LEDランプ
-	std::unique_ptr<DawnEngine::Sprite> titleLogoSprite_;       // DAWN ロゴスプライト
-	std::vector<std::unique_ptr<DawnEngine::Sprite>> menuBorderSprites_;   // メニューカード枠線・アクセント・走査線
+	dawnEngine::UIText pressSpaceText_;
+	std::unique_ptr<dawnEngine::Sprite> pressSpaceBannerBg_;               // 操作案内の半透明ダーク帯
+	std::vector<std::unique_ptr<dawnEngine::Sprite>> pressSpaceBorders_;   // 操作案内帯のサイバー枠線
+	std::unique_ptr<dawnEngine::Sprite> consoleBgSprite_;                  // コンソールブート時の完全漆黒背景スプライト
+	dawnEngine::UIPanel scanlineOverlay_;
+	dawnEngine::UIPanel menuCardPanel_;                         // メニュー中央のコンソール端末ウィンドウ
+	dawnEngine::UIPanel menuHeaderPanel_;                       // コンソール端末上部ヘッダーバー
+	std::unique_ptr<dawnEngine::Sprite> headerLampSprite_;      // ヘッダーの点滅LEDランプ
+	std::unique_ptr<dawnEngine::Sprite> titleLogoSprite_;       // DAWN ロゴスプライト
+	std::vector<std::unique_ptr<dawnEngine::Sprite>> menuBorderSprites_;   // メニューカード枠線・アクセント・走査線
 
 	struct ButtonBorderGroup {
-		std::vector<std::unique_ptr<DawnEngine::Sprite>> outlines;   // 外周細線
-		std::vector<std::unique_ptr<DawnEngine::Sprite>> brackets;   // 四隅ブラケット
-		std::unique_ptr<DawnEngine::Sprite> indicator;               // 左端アクティブバー
+		std::vector<std::unique_ptr<dawnEngine::Sprite>> outlines;   // 外周細線
+		std::vector<std::unique_ptr<dawnEngine::Sprite>> brackets;   // 四隅ブラケット
+		std::unique_ptr<dawnEngine::Sprite> indicator;               // 左端アクティブバー
 	};
 	std::vector<ButtonBorderGroup> buttonBorders_;             // ボタンごとのサイバー枠線
-	std::vector<std::unique_ptr<DawnEngine::Sprite>> glitchSprites_;       // カメラ切替グリッチ用スプライト
+	std::vector<std::unique_ptr<dawnEngine::Sprite>> glitchSprites_;       // カメラ切替グリッチ用スプライト
 
-	void InitializeMenuCard(DawnEngine::SpriteCommon* spriteCommon);
+	void InitializeMenuCard(dawnEngine::SpriteCommon* spriteCommon);
 	void UpdateMenuConsoleVisuals();
 	void UpdateMenuWindowPosition(const Vector2& newPos);
 	void DrawMenuCard();
 	void DrawTransitionGlitch();
 
 	// --- 分割初期化・更新ヘルパー ---
-	void InitializeLocations3D(DawnEngine::Camera* titleCamera, uint32_t duskSky, uint32_t whiteSky);
-	void InitializeUI(DawnEngine::SpriteCommon* spriteCommon, bool fromCache);
+	void InitializeLocations3D(dawnEngine::Camera* titleCamera, uint32_t duskSky, uint32_t whiteSky);
+	void InitializeUI(dawnEngine::SpriteCommon* spriteCommon, bool fromCache);
 	void InitializeEntryState();
 
 	void UpdateLocations3D(float dt);
@@ -142,13 +142,13 @@ private:
 	std::vector<std::vector<Vector2>> buttonBorderBracketOffsets_;  // ボタン四隅ブラケット相対オフセット
 	std::vector<Vector2> buttonBorderIndicatorOffsets_;            // ボタンインジケーター相対オフセット
 	void DrawConsoleBoot();
-	void InitializeWindowCloseVisuals(DawnEngine::SpriteCommon* spriteCommon);
+	void InitializeWindowCloseVisuals(dawnEngine::SpriteCommon* spriteCommon);
 	void DrawWindowClose();
 	void DrawSortieSequence();
 	void StartSortieSequence();
 
 	// --- フルOSデスクトップ環境 ---
-	DawnEngine::PseudoOS pseudoOS_;
+	dawnEngine::PseudoOS pseudoOS_;
 
 	struct OSWindow {
 		int id = 0;
@@ -191,10 +191,10 @@ private:
 	Vector2 customCursorPos_ = { 640.0f, 360.0f };
 	float cursorRippleTimer_ = 0.0f;
 	Vector2 cursorRipplePos_ = { 0.0f, 0.0f };
-	std::vector<std::unique_ptr<DawnEngine::Sprite>> cursorSprites_; // 独立した専用カーソルスプライト
+	std::vector<std::unique_ptr<dawnEngine::Sprite>> cursorSprites_; // 独立した専用カーソルスプライト
 
 	// OS UI描画用スプライトプール
-	std::vector<std::unique_ptr<DawnEngine::Sprite>> osSpritePool_;
+	std::vector<std::unique_ptr<dawnEngine::Sprite>> osSpritePool_;
 	size_t osSpritePoolIdx_ = 0;
 	void DrawOSRect(const Vector2& pos, const Vector2& size, const MyMath::Vector4& color);
 	void DrawOSBorder(const Vector2& pos, const Vector2& size, const MyMath::Vector4& color, float thick = 1.5f);
@@ -211,7 +211,7 @@ private:
 		const MyMath::Vector4& greenCol,
 		const MyMath::Vector4& whiteBorderCol);
 
-	void InitializeOSDesktop(DawnEngine::SpriteCommon* spriteCommon);
+	void InitializeOSDesktop(dawnEngine::SpriteCommon* spriteCommon);
 	void ResetOSDesktopWindows();
 	void UpdateOSDesktop(float dt, const Vector2& mousePos, bool isLDown, bool isLTrig);
 	void DrawOSDesktop();
@@ -252,9 +252,9 @@ private:
 	int defconLevel_ = 2;                 // 警戒レベル
 
 	// --- OSD ---
-	std::vector<std::unique_ptr<DawnEngine::Sprite>> osdSprites_;
-	std::unique_ptr<DawnEngine::Sprite> recDotSprite_;
-	void InitializeOSD(DawnEngine::SpriteCommon* spriteCommon);
+	std::vector<std::unique_ptr<dawnEngine::Sprite>> osdSprites_;
+	std::unique_ptr<dawnEngine::Sprite> recDotSprite_;
+	void InitializeOSD(dawnEngine::SpriteCommon* spriteCommon);
 	void DrawOSD();
 
 	// ============================
@@ -314,7 +314,7 @@ private:
 	// 追加の背景セットパーツ
 	struct ExtraEnvPart {
 		std::string modelPath;
-		std::unique_ptr<DawnEngine::Object3d> object;
+		std::unique_ptr<dawnEngine::Object3d> object;
 		MyMath::Vector3 offset = { 0.0f, 0.0f, 0.0f };
 		MyMath::Vector3 rotation = { 0.0f, 0.0f, 0.0f };
 		MyMath::Vector3 scale = { 1.0f, 1.0f, 1.0f };
@@ -330,7 +330,7 @@ private:
 
 		// 背景セットモデル
 		std::string envModelPath;
-		std::unique_ptr<DawnEngine::Object3d> envObject;
+		std::unique_ptr<dawnEngine::Object3d> envObject;
 		MyMath::Vector3 envScale = { 1.0f, 1.0f, 1.0f };
 		MyMath::Vector3 envRotation = { 0.0f, 0.0f, 0.0f };
 		std::vector<ExtraEnvPart> extraEnvParts; // 道路、誘導灯、回転灯などの追加パーツ
@@ -358,16 +358,16 @@ private:
 	std::vector<LocationData> locations_;
 
 	// ロケーション共通の生成処理
-	void SetupLocation(LocationData& loc, DawnEngine::Camera* camera);
+	void SetupLocation(LocationData& loc, dawnEngine::Camera* camera);
 	// 現在ロケーションのライトを Object3dCommon に反映
 	void ApplyLocationLighting(const LocationData& loc);
 	// 現在ロケーションの周回カメラを更新
-	void UpdateLocationCamera(const LocationData& loc, float dt, bool menuMode, DawnEngine::Camera* targetCamera = nullptr);
+	void UpdateLocationCamera(const LocationData& loc, float dt, bool menuMode, dawnEngine::Camera* targetCamera = nullptr);
 	// ロケーション切替
 	void ChangeLocation(int index);
 	LocationData& CurrentLocation() { return locations_[currentLocationIndex_]; }
 
-	std::unique_ptr<DawnEngine::Skybox> skybox_ = nullptr;
+	std::unique_ptr<dawnEngine::Skybox> skybox_ = nullptr;
 	float cameraTheta_ = 0.0f;
 
 	// 誘導灯の自発光パラメータ
@@ -400,27 +400,27 @@ private:
 		bool isCached = false;
 
 		// 3D環境
-		std::unique_ptr<DawnEngine::Skybox> skybox;
+		std::unique_ptr<dawnEngine::Skybox> skybox;
 		std::vector<LocationData> locations;
 		std::unique_ptr<Afterburner> afterburner;
 
 		// 2Dスプライト
-		std::unique_ptr<DawnEngine::Sprite> consoleBgSprite;
-		std::unique_ptr<DawnEngine::Sprite> sortieFlashSprite;
-		std::unique_ptr<DawnEngine::Sprite> recDotSprite;
-		std::unique_ptr<DawnEngine::Sprite> titleLogoSprite;
-		std::unique_ptr<DawnEngine::Sprite> headerLampSprite;
-		std::unique_ptr<DawnEngine::Sprite> pressSpaceBannerBg;
+		std::unique_ptr<dawnEngine::Sprite> consoleBgSprite;
+		std::unique_ptr<dawnEngine::Sprite> sortieFlashSprite;
+		std::unique_ptr<dawnEngine::Sprite> recDotSprite;
+		std::unique_ptr<dawnEngine::Sprite> titleLogoSprite;
+		std::unique_ptr<dawnEngine::Sprite> headerLampSprite;
+		std::unique_ptr<dawnEngine::Sprite> pressSpaceBannerBg;
 
-		std::vector<std::unique_ptr<DawnEngine::Sprite>> osSpritePool;
-		std::vector<std::unique_ptr<DawnEngine::Sprite>> cursorSprites;
-		std::vector<std::unique_ptr<DawnEngine::Sprite>> windowCloseMaskSprites;
-		std::vector<std::unique_ptr<DawnEngine::Sprite>> windowCloseBorderSprites;
-		std::vector<std::unique_ptr<DawnEngine::Sprite>> menuBorderSprites;
+		std::vector<std::unique_ptr<dawnEngine::Sprite>> osSpritePool;
+		std::vector<std::unique_ptr<dawnEngine::Sprite>> cursorSprites;
+		std::vector<std::unique_ptr<dawnEngine::Sprite>> windowCloseMaskSprites;
+		std::vector<std::unique_ptr<dawnEngine::Sprite>> windowCloseBorderSprites;
+		std::vector<std::unique_ptr<dawnEngine::Sprite>> menuBorderSprites;
 		std::vector<ButtonBorderGroup> buttonBorders;
-		std::vector<std::unique_ptr<DawnEngine::Sprite>> glitchSprites;
-		std::vector<std::unique_ptr<DawnEngine::Sprite>> osdSprites;
-		std::vector<std::unique_ptr<DawnEngine::Sprite>> pressSpaceBorders;
+		std::vector<std::unique_ptr<dawnEngine::Sprite>> glitchSprites;
+		std::vector<std::unique_ptr<dawnEngine::Sprite>> osdSprites;
+		std::vector<std::unique_ptr<dawnEngine::Sprite>> pressSpaceBorders;
 
 		// 相対オフセット
 		std::vector<Vector2> menuBorderOffsets;

@@ -9,7 +9,7 @@
 
 using namespace MyMath;
 
-namespace DawnEngine {
+namespace dawnEngine {
 
 class UIText;
 
@@ -148,4 +148,4 @@ private:
 	HBRUSH hBgBrush_ = nullptr;
 	HBRUSH hEditBgBrush_ = nullptr;
 };
-} // namespace DawnEngine
+} // namespace dawnEngine

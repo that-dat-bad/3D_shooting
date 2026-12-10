@@ -14,5 +14,5 @@ public:
 	/// </summary>
 	/// <param name="sceneID">生成するシーンのID</param>
 	/// <returns>生成されたシーンのユニークポインタ</returns>
-	virtual std::unique_ptr<IScene> CreateScene(int sceneID) = 0;
+	virtual std::unique_ptr<IScene> CreateScene(SceneId sceneID) = 0;
 };

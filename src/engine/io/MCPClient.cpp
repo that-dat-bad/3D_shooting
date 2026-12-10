@@ -5,7 +5,7 @@
 #include <sstream>
 #include <chrono>
 
-namespace DawnEngine {
+namespace dawnEngine {
 
 namespace {
 // WinHTTPハンドルのRAIIラッパー
@@ -262,4 +262,4 @@ void MCPClient::PollingWorker() {
 		}
 	}
 }
-} // namespace DawnEngine
+} // namespace dawnEngine

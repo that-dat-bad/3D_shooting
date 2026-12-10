@@ -1,4 +1,5 @@
 #include "MouseAimController.h"
+#include <cstdint>
 #include <cmath>
 #include <algorithm>
 
@@ -304,10 +305,10 @@ void MouseAimController::CalculateSteeringInput(
 	MyMath::Quaternion evalOrient = orientation;
 	if (algorithmMode_ == AlgorithmMode::AnalyticalPredictor) {
 		MyMath::Vector3 predOmega = localAngularVelocity;
-		const int steps = (std::max)(1, predictionSteps_);
+		const int32_t steps = (std::max)(1, predictionSteps_);
 		const float stepDt = std::clamp(predictionStepDt_, 0.002f, 0.040f);
 		const float decay = std::exp(-5.0f * stepDt);
-		for (int i = 0; i < steps; ++i) {
+		for (int32_t i = 0; i < steps; ++i) {
 			evalOrient = IntegrateOrientationStep(evalOrient, predOmega, stepDt);
 			predOmega.x *= decay;
 			predOmega.y *= decay;
@@ -703,7 +704,7 @@ void MouseAimController::RecordErrorTelemetry(float angleErrorRad)
 	const float deg = angleErrorRad * (180.0f / kPi);
 	lastAngleErrorDeg_ = deg;
 	errorHistory_[historyIndex_] = deg;
-	historyIndex_ = (historyIndex_ + 1) % static_cast<int>(errorHistory_.size());
+	historyIndex_ = (historyIndex_ + 1) % static_cast<int32_t>(errorHistory_.size());
 }
 
 MyMath::Quaternion MouseAimController::IntegrateOrientationStep(

@@ -1,9 +1,9 @@
 #include "IScene.h"
 #include"Input.h"
 #include <cstring>
-using namespace DawnEngine;
+using namespace dawnEngine;
 
-int IScene::sceneID = SCENE::TITLE;
+SceneId IScene::sSceneId_ = SceneId::kTitle;
 
 IScene::~IScene() = default;
 
@@ -15,11 +15,11 @@ bool IScene::IsKeyPressed(BYTE keyNumber) {
 	return Input::GetInstance()->PushKey(keyNumber);
 }
 
-int IScene::GetSceneID() {
-	return sceneID;
+SceneId IScene::GetSceneID() const {
+	return sSceneId_;
 }
 
-void IScene::SetSceneID(int id) {
-	sceneID = id;
+void IScene::SetSceneID(SceneId id) {
+	sSceneId_ = id;
 }
 

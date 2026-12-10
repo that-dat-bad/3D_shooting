@@ -8,13 +8,12 @@
 #include <memory>
 #include "../base/Math/Vector2.h"
 
-namespace DawnEngine {
+namespace dawnEngine {
 
 /// <summary>
 /// 入力管理クラス
 /// </summary>
-class Input
-{
+class Input {
 public:
 	template <class T> using ComPtr = Microsoft::WRL::ComPtr<T>;
 
@@ -144,7 +143,7 @@ private:
 
 	Input(const Input&) = delete;
 	Input& operator=(const Input&) = delete;
-	static std::unique_ptr<Input> instance_;
+	static std::unique_ptr<Input> sInstance_;
 
 	ComPtr<IDirectInput8> directInput_;
 	ComPtr<IDirectInputDevice8> keyboard_;
@@ -160,4 +159,4 @@ private:
 	bool winKeyDisabled_ = false;   // Windowsキー無効化フラグ（DISCL_NOWINKEY）
 };
 
-} // namespace DawnEngine
+} // namespace dawnEngine

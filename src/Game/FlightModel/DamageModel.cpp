@@ -1,9 +1,10 @@
 #include "DamageModel.h"
+#include <cstdint>
 #include "../../engine/Physics/Collision3DManager.h"
 #include <cmath>
 #include <algorithm>
 #include <cstdlib>
-using namespace DawnEngine;
+using namespace dawnEngine;
 
 // ============================================================
 // 定数
@@ -40,7 +41,7 @@ void DamageModel::Initialize()
 
 	// --- パーツ定義テーブル ---
 	auto SetDef = [this](DamagePart part, float hp, ArmorMaterial mat, float dmgMult = 1.0f, bool canSep = false) {
-		int idx = static_cast<int>(part);
+		int32_t idx = static_cast<int32_t>(part);
 		partDefs_[idx] = { hp, mat, dmgMult, canSep };
 		partStates_[idx].currentHP = hp;
 		partStates_[idx].maxHP = hp;
@@ -238,7 +239,7 @@ HitResult DamageModel::ProcessHit(DamagePart part, float rawDamage)
 		return result;
 	}
 
-	int idx = static_cast<int>(part);
+	int32_t idx = static_cast<int32_t>(part);
 	if (idx < 0 || idx >= kPartCount) return result;
 
 	DamagePartState& state = partStates_[idx];
@@ -288,7 +289,7 @@ HitResult DamageModel::ProcessHit(DamagePart part, float rawDamage)
 			}
 		}
 		// オイル漏れ
-		DamagePartState& oilState = partStates_[static_cast<int>(DamagePart::Oil1)];
+		DamagePartState& oilState = partStates_[static_cast<int32_t>(DamagePart::Oil1)];
 		if (RandomFloat() < 0.3f && !oilState.HasFlag(PartStatus::Leaking)) {
 			oilState.SetFlag(PartStatus::Leaking);
 			oilState.leakRate = 0.5f;
@@ -500,7 +501,7 @@ void DamageModel::ApplyChainDamage(DamagePart hitPart, float damage, HitResult& 
 // ============================================================
 void DamageModel::ForceDestroyPart(DamagePart part)
 {
-	const int idx = static_cast<int>(part);
+	const int32_t idx = static_cast<int32_t>(part);
 	if (idx < 0 || idx >= kPartCount) {
 		return;
 	}
@@ -546,7 +547,7 @@ void DamageModel::ApplyOnKillEffects(DamagePart part, float /*totalDamage*/, Hit
 	case DamagePart::Engine1:
 		// エンジン破壊 → 高確率で火災
 		if (RandomFloat() < 0.7f) {
-			partStates_[static_cast<int>(part)].SetFlag(PartStatus::OnFire);
+			partStates_[static_cast<int32_t>(part)].SetFlag(PartStatus::OnFire);
 			result.fireStarted = true;
 		}
 		// 操縦系統への連鎖
@@ -558,7 +559,7 @@ void DamageModel::ApplyOnKillEffects(DamagePart part, float /*totalDamage*/, Hit
 	case DamagePart::Tank1:
 	case DamagePart::Tank2: {
 		// 燃料タンク破壊 → 火災 + 大量漏れ
-		DamagePartState& st = partStates_[static_cast<int>(part)];
+		DamagePartState& st = partStates_[static_cast<int32_t>(part)];
 		if (RandomFloat() < 0.5f) {
 			st.SetFlag(PartStatus::OnFire);
 			result.fireStarted = true;
@@ -577,7 +578,7 @@ void DamageModel::ApplyOnKillEffects(DamagePart part, float /*totalDamage*/, Hit
 	case DamagePart::Oil1:
 		// オイルライン完全破壊 → エンジン過熱→火災
 		if (RandomFloat() < 0.5f) {
-			partStates_[static_cast<int>(DamagePart::Engine1)].SetFlag(PartStatus::OnFire);
+			partStates_[static_cast<int32_t>(DamagePart::Engine1)].SetFlag(PartStatus::OnFire);
 		}
 		break;
 
@@ -592,7 +593,7 @@ void DamageModel::ApplyOnKillEffects(DamagePart part, float /*totalDamage*/, Hit
 // ============================================================
 void DamageModel::UpdateEffects(float dt)
 {
-	for (int i = 0; i < kPartCount; ++i) {
+	for (int32_t i = 0; i < kPartCount; ++i) {
 		DamagePartState& state = partStates_[i];
 
 		// --- 火災ダメージ ---
@@ -613,14 +614,14 @@ void DamageModel::UpdateEffects(float dt)
 				DamagePart current = static_cast<DamagePart>(i);
 				// エンジン火災 → 胴体前部に延焼
 				if (current == DamagePart::Engine1) {
-					partStates_[static_cast<int>(DamagePart::Fuse)].SetFlag(PartStatus::OnFire);
+					partStates_[static_cast<int32_t>(DamagePart::Fuse)].SetFlag(PartStatus::OnFire);
 				}
 				// タンク火災 → 翼に延焼
 				if (current == DamagePart::Tank1) {
-					partStates_[static_cast<int>(DamagePart::Wing_L)].SetFlag(PartStatus::OnFire);
+					partStates_[static_cast<int32_t>(DamagePart::Wing_L)].SetFlag(PartStatus::OnFire);
 				}
 				if (current == DamagePart::Tank2) {
-					partStates_[static_cast<int>(DamagePart::Wing_R)].SetFlag(PartStatus::OnFire);
+					partStates_[static_cast<int32_t>(DamagePart::Wing_R)].SetFlag(PartStatus::OnFire);
 				}
 			}
 		}
@@ -677,7 +678,7 @@ bool DamageModel::ProcessGroundCollisionStep(
 		if (isInvulnerable_ || dmg <= 0.0f) {
 			return;
 		}
-		const int idx = static_cast<int>(part);
+		const int32_t idx = static_cast<int32_t>(part);
 		if (idx < 0 || idx >= kPartCount) {
 			return;
 		}
@@ -810,7 +811,7 @@ bool DamageModel::ProcessGroundCollisionStep(
 				(part == DamagePart::Tank1 || part == DamagePart::Tank2 || part == DamagePart::Engine1)) {
 				const float fireProb = 1.0f - std::exp(-0.08f * safeDt);
 				if (RandomFloat() < fireProb) {
-					partStates_[static_cast<int>(part)].SetFlag(PartStatus::OnFire);
+					partStates_[static_cast<int32_t>(part)].SetFlag(PartStatus::OnFire);
 				}
 			}
 		}
@@ -850,9 +851,9 @@ bool DamageModel::ProcessGroundCollisionStep(
 			float partMaxImpactVn = 0.0f;
 			float partMaxTanSpeed = 0.0f;
 			SurfaceMaterial partMat = SurfaceMaterial::DirtGrass;
-			for (int sx = -1; sx <= 1; sx += 2) {
-				for (int sy = -1; sy <= 1; sy += 2) {
-					for (int sz = -1; sz <= 1; sz += 2) {
+			for (int32_t sx = -1; sx <= 1; sx += 2) {
+				for (int32_t sy = -1; sy <= 1; sy += 2) {
+					for (int32_t sz = -1; sz <= 1; sz += 2) {
 						const MyMath::Vector3 localPt = {
 							col.center.x + static_cast<float>(sx) * col.halfSize.x,
 							col.center.y + static_cast<float>(sy) * col.halfSize.y,
@@ -935,7 +936,7 @@ bool DamageModel::IsCriticallyDamaged() const
 
 bool DamageModel::HasActiveFire() const
 {
-	for (int i = 0; i < kPartCount; ++i) {
+	for (int32_t i = 0; i < kPartCount; ++i) {
 		if (partStates_[i].HasFlag(PartStatus::OnFire)) return true;
 	}
 	return false;
@@ -1050,7 +1051,7 @@ float DamageModel::GetDragIncreaseFactor() const
 {
 	// 破壊・切断されたパーツの数に応じて空気抵抗が増加
 	float increase = 0.0f;
-	for (int i = 0; i < kPartCount; ++i) {
+	for (int32_t i = 0; i < kPartCount; ++i) {
 		const auto& st = partStates_[i];
 		if (st.HasFlag(PartStatus::Destroyed)) {
 			increase += 0.03f;  // 破壊パーツ1つにつき3%の抵抗増加

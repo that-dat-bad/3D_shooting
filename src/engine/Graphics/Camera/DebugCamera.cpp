@@ -3,7 +3,7 @@
 using namespace MyMath;
 #include<cmath>
 
-namespace DawnEngine {
+namespace dawnEngine {
 
 
 Matrix4x4 MakeLookAtMatrix(const Vector3& eye, const Vector3& target, const Vector3& up) {
@@ -74,4 +74,4 @@ void DebugCamera::Update(const BYTE* key, const DIMOUSESTATE2& mouseState) {
     // 3. LookAtビュー行列を生成
     viewMatrix_ = MakeLookAtMatrix(eyePosition, pivot_, { 0.0f, 1.0f, 0.0f });
 }
-} // namespace DawnEngine
+} // namespace dawnEngine

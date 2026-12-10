@@ -1,5 +1,6 @@
 #pragma once
 #include "IScene.h"
+#include <cstdint>
 #include <memory>
 #include <unordered_map>
 #include <vector>
@@ -10,8 +11,8 @@
 /// シーン遷移の計測データ記録構造体
 /// </summary>
 struct SceneTransitionRecord {
-	int fromSceneID = -1;
-	int toSceneID = -1;
+	SceneId fromSceneID = SceneId::kNone;
+	SceneId toSceneID = SceneId::kNone;
 	bool isCached = false;
 	double finalizeTimeMs = 0.0;
 	double retrieveTimeMs = 0.0;
@@ -24,7 +25,7 @@ struct SceneTransitionRecord {
 /// 起動時事前ウォームアップ記録構造体
 /// </summary>
 struct ScenePrewarmRecord {
-	int sceneID = -1;
+	SceneId sceneID = SceneId::kNone;
 	double timeMs = 0.0;
 };
 
@@ -33,12 +34,12 @@ struct ScenePrewarmRecord {
 /// </summary>
 class SceneManager {
 private:
-	std::unique_ptr<IScene> currentScene = nullptr;
-	int currentSceneID; // 現在管理しているシーンIDを保持
+	std::unique_ptr<IScene> currentScene_ = nullptr;
+	SceneId currentSceneID_ = SceneId::kNone; // 現在管理しているシーンIDを保持
 	std::unique_ptr<AbstractSceneFactory> sceneFactory_; // シーンファクトリ
 
 	// シーンキャッシュプール
-	std::unordered_map<int, std::unique_ptr<IScene>> scenePool_;
+	std::unordered_map<SceneId, std::unique_ptr<IScene>> scenePool_;
 
 	// --- シーン遷移プロファイリング情報 ---
 	SceneTransitionRecord lastTransition_;
@@ -51,7 +52,7 @@ private:
 	bool showOverlayBanner_ = true;   // 画面HUD表示フラグ
 
 	/// <summary>シーン切り替え処理</summary>
-	void SwitchScene(int nextSceneID);
+	void SwitchScene(SceneId nextSceneID);
 
 	/// <summary>ログファイルへの追記とデバッグ出力</summary>
 	void AppendLog(const std::string& logText);
@@ -88,7 +89,7 @@ public:
 	void PrewarmAllScenes();
 
 	/// <summary>シーンIDに対応する名称文字列を取得</summary>
-	static const char* GetSceneName(int sceneID);
+	static const char* GetSceneName(SceneId sceneID);
 
 	/// <summary>直近の遷移記録を取得</summary>
 	const SceneTransitionRecord& GetLastTransition() const { return lastTransition_; }
@@ -98,4 +99,4 @@ public:
 
 	/// <summary>プロファイラウィンドウの表示切替</summary>
 	void ToggleProfilerWindow() { showProfilerWindow_ = !showProfilerWindow_; }
-};
+};

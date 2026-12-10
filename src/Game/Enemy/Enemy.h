@@ -16,7 +16,7 @@
 #include "../System/GameResult.h"
 
 class Bullet;
-namespace DawnEngine { class EffectHandle; }
+namespace dawnEngine { class EffectHandle; }
 class TerrainChunkManager;
 
 namespace EnemyWaypointDefaults {
@@ -42,8 +42,8 @@ namespace EnemyWaypointDefaults {
 	inline constexpr float kMuzzleFlashDuration = 0.08f;
 }
 
-namespace DawnEngine { class Object3dCommon; }
-namespace DawnEngine { class Camera; }
+namespace dawnEngine { class Object3dCommon; }
+namespace dawnEngine { class Camera; }
 
 namespace AI {
 	class BehaviorTree;
@@ -65,7 +65,7 @@ enum class TypeBState {
 };
 
 // 空中ターゲット
-class Enemy : public DawnEngine::ICollisionBody3D {
+class Enemy : public dawnEngine::ICollisionBody3D {
 public:
 	Enemy();
 	~Enemy();
@@ -100,7 +100,7 @@ public:
 
 	// 描画
 	void Draw();
-	void DrawEffects(DawnEngine::Camera* camera = nullptr);
+	void DrawEffects(dawnEngine::Camera* camera = nullptr);
 
 	// ダメージ処理
 	// damage: ダメージ量
@@ -201,13 +201,13 @@ public:
 	void RebuildBehaviorTree();
 
 	// === ICollisionBody3D 実装 ===
-	DawnEngine::SphereCollider GetSphereCollider() const override {
+	dawnEngine::SphereCollider GetSphereCollider() const override {
 		return { flightModel_.GetPosition(), collisionRadius_ };
 	}
-	uint32_t GetCollisionAttribute() const override { return DawnEngine::CollisionAttribute::kEnemy; }
-	uint32_t GetCollisionMask() const override { return DawnEngine::CollisionMask::kEnemy; }
-	bool RefineCollision(const DawnEngine::ICollisionBody3D* other) const override;
-	void OnCollision(DawnEngine::ICollisionBody3D* other) override;
+	uint32_t GetCollisionAttribute() const override { return dawnEngine::CollisionAttribute::kEnemy; }
+	uint32_t GetCollisionMask() const override { return dawnEngine::CollisionMask::kEnemy; }
+	bool RefineCollision(const dawnEngine::ICollisionBody3D* other) const override;
+	void OnCollision(dawnEngine::ICollisionBody3D* other) override;
 	bool IsCollisionActive() const override { return isAlive_ && !IsAlly() && !isInDivePass_; }
 
 private:
@@ -249,7 +249,7 @@ private:
 	int muzzleFlashCount_ = 0;
 
 	// 描画用3Dオブジェクト
-	std::unique_ptr<DawnEngine::Object3d> object3d_ = nullptr;
+	std::unique_ptr<dawnEngine::Object3d> object3d_ = nullptr;
 	AircraftVisualModel visualModel_;
 	bool useVisualModel_ = false;
 	std::unique_ptr<Afterburner> afterburner_ = nullptr;
@@ -297,8 +297,8 @@ private:
 	float engineCoreMaxHp_ = 50.0f;
 	int brokenPart_ = 0; // 0: None, 1: PortWing, 2: StbdWing, 3: EngineCore
 	std::string pendingBrokenPartLog_;
-	DawnEngine::EffectHandle* damageSmokeEffect_ = nullptr;
-	DawnEngine::EffectHandle* crashPlumeEffect_ = nullptr;
+	dawnEngine::EffectHandle* damageSmokeEffect_ = nullptr;
+	dawnEngine::EffectHandle* crashPlumeEffect_ = nullptr;
 
 	// AI設定・ステート
 	AIType aiType_ = AIType::ChaseAttack;

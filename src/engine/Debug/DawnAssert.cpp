@@ -5,8 +5,7 @@
 
 #ifdef ASSERT_ENABLED
 
-bool ReportAssertionFailure(const char* expression, const char* message, const char* file, int line)
-{
+bool ReportAssertionFailure(const char* expression, const char* message, const char* file, int line) {
     auto toWideString = [](const std::string& str) -> std::wstring {
         if (str.empty()) return L"";
         int size_needed = MultiByteToWideChar(CP_UTF8, 0, &str[0], (int)str.size(), NULL, 0);
@@ -32,12 +31,10 @@ bool ReportAssertionFailure(const char* expression, const char* message, const c
         MB_ABORTRETRYIGNORE | MB_ICONERROR | MB_DEFBUTTON2 | MB_SETFOREGROUND
     );
 
-    if (result == IDABORT)
-    {
+    if (result == IDABORT) {
         ExitProcess(3);
     }
-    else if (result == IDRETRY)
-    {
+    else if (result == IDRETRY) {
         return true;
     }
 

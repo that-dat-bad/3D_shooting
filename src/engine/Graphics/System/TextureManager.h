@@ -9,7 +9,7 @@
 #include <memory>
 using namespace MyMath;
 
-namespace DawnEngine {
+namespace dawnEngine {
 
 class SrvManager;
 class DirectXCommon;
@@ -17,8 +17,7 @@ class DirectXCommon;
 /// <summary>
 /// テクスチャ管理クラス
 /// </summary>
-class TextureManager
-{
+class TextureManager {
 public:
 	/// <summary>
 	/// シングルトンインスタンスの取得
@@ -85,12 +84,11 @@ public:
 
 private:
 
-	static std::unique_ptr<TextureManager> instance_;
+	static std::unique_ptr<TextureManager> sInstance_;
 	TextureManager(const TextureManager&) = delete;
 	TextureManager& operator=(const TextureManager&) = delete;
 
-	struct TextureData
-	{
+	struct TextureData {
 		std::string filePath;
 		DirectX::TexMetadata metadata{};
 		Microsoft::WRL::ComPtr<ID3D12Resource> resource;
@@ -116,4 +114,4 @@ private:
 	uint32_t fallbackCubemapSrvIndex_ = 0;
 	void CreateFallbackWhiteCubemap();
 };
-} // namespace DawnEngine
+} // namespace dawnEngine

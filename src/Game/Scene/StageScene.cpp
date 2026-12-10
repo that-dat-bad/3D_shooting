@@ -3,7 +3,7 @@
 
 using namespace MyMath;
 using namespace StageSceneInternal;
-using namespace DawnEngine;
+using namespace dawnEngine;
 
 void StageScene::Initialize() {
 #ifdef _DEBUG
@@ -11,7 +11,7 @@ void StageScene::Initialize() {
 	double assetsMs = 0.0;
 	bool ranAssets = false;
 #endif
-	sceneID = SCENE::STAGE;
+	sSceneId_ = SceneId::kStage;
 
 	if (!isAssetsInitialized_) {
 #ifdef _DEBUG
@@ -729,7 +729,7 @@ void StageScene::Update() {
 	}
 
 	// 飛行・エンジン・シーカー・地上音・警告オーディオ更新
-	if (!isGameOver_ && !isMissionCleared_ && GetEndSequence() == StageEndSequence::None) {
+	if (!isGameOver_ && !isMissionCleared_ && GetEndSequence() == StageEndSequence::kNone) {
 		const bool engineAlive =
 			!flightModel_.GetAirframe().GetDamageModel().IsPartDestroyed(DamagePart::Engine1) &&
 			flightModel_.GetAirframe().GetCurrentInternalFuel() > 0.0f;
@@ -772,7 +772,7 @@ void StageScene::Update() {
 			res.clearTimeSeconds = missionElapsedTime_;
 			res.playerHPRemaining = playerHP_;
 			res.playerMaxHP = playerMaxHP_;
-			sceneID = SCENE::CLEAR;
+			sSceneId_ = SceneId::kClear;
 			return;
 		}
 	}
@@ -1022,7 +1022,7 @@ void StageScene::DrawUI() {
 	// 2. 戦闘HUD描画
 	float hudThreshold = combatBootSequence_.IsQuickMode() ? sortieIntroDuration_ : 4.00f;
 	if (sortieIntroTimer_ >= hudThreshold) {
-		if (GetEndSequence() == StageEndSequence::None && !isMissionCleared_ && !isMissionFailed_ && !isGameOver_) {
+		if (GetEndSequence() == StageEndSequence::kNone && !isMissionCleared_ && !isMissionFailed_ && !isGameOver_) {
 			hud_.Draw();
 			infoUI_.Draw();
 			const float screenW = static_cast<float>(WinApp::kClientWidth);
@@ -1122,8 +1122,8 @@ bool StageScene::IsGameplayActive() const {
 	        !isGameOver_ &&
 	        !isMissionFailed_ &&
 	        !isMissionCleared_ &&
-	        GetEndSequence() == StageEndSequence::None &&
-	        sceneID == SCENE::STAGE);
+	        GetEndSequence() == StageEndSequence::kNone &&
+	        sSceneId_ == SceneId::kStage);
 }
 
 void StageScene::SetPaused(bool paused) {
@@ -1202,7 +1202,7 @@ void StageScene::UpdatePauseMenu() {
 			::SetCursor(::LoadCursor(nullptr, IDC_ARROW));
 
 			GameResult::GetInstance().titleEntryReason = TitleEntryReason::InitialBoot;
-			sceneID = SCENE::TITLE;
+			sSceneId_ = SceneId::kTitle;
 		}
 		return;
 	}

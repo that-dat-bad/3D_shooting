@@ -7,7 +7,7 @@
 #include "../../../external/imgui/imgui.h"
 #endif // USE_IMGUI
 
-namespace DawnEngine {
+namespace dawnEngine {
 
 void GPUParticleManager::CreateBuffers() {
 	// u0..u5 用に連続した6個のUAVディスクリプタを割り当て
@@ -362,4 +362,4 @@ void GPUParticleManager::DrawImGui() {
 	ImGui::End();
 #endif
 }
-} // namespace DawnEngine
+} // namespace dawnEngine

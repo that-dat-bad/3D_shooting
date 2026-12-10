@@ -9,38 +9,40 @@
 #include "EffectEditorScene.h"
 #include "AircraftEditorScene.h"
 #endif
-using namespace DawnEngine;
+using namespace dawnEngine;
 
-std::unique_ptr<IScene> SceneFactory::CreateScene(int sceneID) {
+std::unique_ptr<IScene> SceneFactory::CreateScene(SceneId sceneID) {
 	std::unique_ptr<IScene> newScene = nullptr;
 
 	switch (sceneID) {
-	case SCENE::TITLE:
+	case SceneId::kTitle:
 		newScene = std::make_unique<TitleScene>();
 		break;
-	case SCENE::STAGE:
+	case SceneId::kStage:
 		newScene = std::make_unique<StageScene>();
 		break;
-	case SCENE::CLEAR:
+	case SceneId::kClear:
 		newScene = std::make_unique<ClearScene>();
 		break;
-	case SCENE::GAMEOVER:
+	case SceneId::kGameOver:
 		newScene = std::make_unique<GameOverScene>();
 		break;
 #ifdef USE_IMGUI
-	case SCENE::DEBUG:
+	case SceneId::kDebug:
 		newScene = std::make_unique<DebugScene>();
 		break;
-	case SCENE::MISSION_EDITOR:
+	case SceneId::kMissionEditor:
 		newScene = std::make_unique<MissionEditorScene>();
 		break;
-	case SCENE::EFFECT_EDITOR:
+	case SceneId::kEffectEditor:
 		newScene = std::make_unique<EffectEditorScene>();
 		break;
-	case SCENE::AIRCRAFT_EDITOR:
+	case SceneId::kAircraftEditor:
 		newScene = std::make_unique<AircraftEditorScene>();
 		break;
 #endif
+	default:
+		break;
 	}
 
 	return newScene;

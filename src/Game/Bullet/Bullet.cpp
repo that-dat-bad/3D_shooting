@@ -1,7 +1,7 @@
 #include "Bullet.h"
 
 using namespace MyMath;
-using namespace DawnEngine;
+using namespace dawnEngine;
 
 void Bullet::Spawn(const Vector3& position, const Vector3& velocity, float damage, bool isEnemyBullet) {
 	position_ = position;

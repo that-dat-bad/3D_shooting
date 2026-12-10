@@ -16,15 +16,14 @@
 #include "../base/Math/MyMath.h"
 using namespace MyMath;
 
-namespace DawnEngine {
+namespace dawnEngine {
 
 class SrvManager;
 
 /// <summary>
 /// DirectX12基盤管理クラス
 /// </summary>
-class DirectXCommon
-{
+class DirectXCommon {
 public:
 	/// <summary>
 	/// シングルトンインスタンスの取得
@@ -134,7 +133,7 @@ public:
 private:
 	DirectXCommon(const DirectXCommon&) = delete;
 	DirectXCommon& operator=(const DirectXCommon&) = delete;
-	static std::unique_ptr<DirectXCommon> instance_;
+	static std::unique_ptr<DirectXCommon> sInstance_;
 
 
 	Microsoft::WRL::ComPtr<IDXGIFactory7> dxgiFactory_ = nullptr;
@@ -241,4 +240,4 @@ private:
 
 	void UpdateFixFPS();
 };
-} // namespace DawnEngine
+} // namespace dawnEngine

@@ -7,7 +7,7 @@
 #include "Game.h"
 #include <dxgidebug.h>
 #include <filesystem>
-using namespace DawnEngine;
+using namespace dawnEngine;
 
 int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE, LPSTR, int) {
 	// 作業ディレクトリが Resources / assets を含むディレクトリになるよう調整

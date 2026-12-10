@@ -7,10 +7,10 @@ public:
 	void Initialize();
 
 	// 環境全体の更新
-	void Update(DawnEngine::Camera* camera, float deltaTime);
+	void Update(dawnEngine::Camera* camera, float deltaTime);
 
 	// 環境構成要素の描画
-	void Draw(DawnEngine::Camera* camera);
+	void Draw(dawnEngine::Camera* camera);
 
 	// 太陽クラスの参照取得
 	Sun& GetSun() { return sun_; }

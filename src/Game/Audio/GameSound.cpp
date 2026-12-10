@@ -1,7 +1,7 @@
 #include "GameSound.h"
 #include <algorithm>
 #include <cmath>
-using namespace DawnEngine;
+using namespace dawnEngine;
 
 GameSound* GameSound::GetInstance() {
 	static GameSound instance;

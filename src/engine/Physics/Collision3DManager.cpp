@@ -2,7 +2,7 @@
 #include <cmath>
 #include <algorithm>
 
-namespace DawnEngine {
+namespace dawnEngine {
 
 // ============================================================
 // 登録・クリア
@@ -71,17 +71,17 @@ bool Collision3DManager::CheckBodyCollision(ICollisionBody3D* a, ICollisionBody3
 	ColliderType3D typeA = a->GetColliderType3D();
 	ColliderType3D typeB = b->GetColliderType3D();
 
-	if (typeA == ColliderType3D::Sphere && typeB == ColliderType3D::Sphere) {
+	if (typeA == ColliderType3D::kSphere && typeB == ColliderType3D::kSphere) {
 		return CheckSphereSphere(a->GetSphereCollider(), b->GetSphereCollider());
 	}
-	if (typeA == ColliderType3D::AABB && typeB == ColliderType3D::AABB) {
+	if (typeA == ColliderType3D::kAABB && typeB == ColliderType3D::kAABB) {
 		return CheckAABBAABB(a->GetAABBCollider(), b->GetAABBCollider());
 	}
 	// Sphere vs AABB
-	if (typeA == ColliderType3D::Sphere && typeB == ColliderType3D::AABB) {
+	if (typeA == ColliderType3D::kSphere && typeB == ColliderType3D::kAABB) {
 		return CheckSphereAABB(a->GetSphereCollider(), b->GetAABBCollider());
 	}
-	if (typeA == ColliderType3D::AABB && typeB == ColliderType3D::Sphere) {
+	if (typeA == ColliderType3D::kAABB && typeB == ColliderType3D::kSphere) {
 		return CheckSphereAABB(b->GetSphereCollider(), a->GetAABBCollider());
 	}
 
@@ -173,8 +173,7 @@ bool Collision3DManager::RayTriangleIntersect(
 	const MyMath::Vector3& v0,
 	const MyMath::Vector3& v1,
 	const MyMath::Vector3& v2,
-	RaycastHit* outHit)
-{
+	RaycastHit* outHit) {
 	const float kEpsilon = 1e-6f;
 
 	MyMath::Vector3 edge1 = MyMath::Subtract(v1, v0);
@@ -227,4 +226,4 @@ bool Collision3DManager::RayTriangleIntersect(
 bool Collision3DManager::CheckGroundCollision(const MyMath::Vector3& position, float groundY) {
 	return position.y <= groundY;
 }
-} // namespace DawnEngine
+} // namespace dawnEngine

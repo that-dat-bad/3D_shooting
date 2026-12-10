@@ -10,7 +10,7 @@
 
 using namespace MyMath;
 
-namespace DawnEngine {
+namespace dawnEngine {
 
 // UI要素の基底クラス
 class UIElement {
@@ -240,4 +240,4 @@ protected:
 	float loopScale_ = 1.0f;
 	float loopAlpha_ = 1.0f;
 };
-} // namespace DawnEngine
+} // namespace dawnEngine

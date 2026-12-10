@@ -143,7 +143,7 @@ public:
 
 	// 初期化
 	// spriteCommon: SpriteCommon
-	void Initialize(DawnEngine::SpriteCommon* spriteCommon);
+	void Initialize(dawnEngine::SpriteCommon* spriteCommon);
 
 	// 更新
 	// dt: 経過時間
@@ -206,15 +206,15 @@ private:
 	bool isShuttingDown_ = false;
 	float shutdownTimer_ = 0.0f;
 	// --- 2D描画ヘルパー ---
-	DawnEngine::Sprite* AcquireRectSprite();
-	DawnEngine::Sprite* AcquireRingSprite();
-	DawnEngine::Sprite* AcquireDotSprite();
-	void DrawLine(const Vector2& p1, const Vector2& p2, float thickness, const Vector4& color, DawnEngine::BlendMode blendMode = DawnEngine::BlendMode::kNormal);
-	void DrawRect(const Vector2& pos, const Vector2& size, const Vector4& color, const Vector2& anchor = { 0.0f, 0.0f }, DawnEngine::BlendMode blendMode = DawnEngine::BlendMode::kNormal);
+	dawnEngine::Sprite* AcquireRectSprite();
+	dawnEngine::Sprite* AcquireRingSprite();
+	dawnEngine::Sprite* AcquireDotSprite();
+	void DrawLine(const Vector2& p1, const Vector2& p2, float thickness, const Vector4& color, dawnEngine::BlendMode blendMode = dawnEngine::BlendMode::kNormal);
+	void DrawRect(const Vector2& pos, const Vector2& size, const Vector4& color, const Vector2& anchor = { 0.0f, 0.0f }, dawnEngine::BlendMode blendMode = dawnEngine::BlendMode::kNormal);
 	void DrawBorderedPanel(const Vector2& pos, const Vector2& size, const Vector4& bgColor, const Vector4& borderColor, float borderWidth = 1.5f);
 	void DrawTargetBrackets(const Vector2& center, float halfSize, float cornerLen, float thickness, const Vector4& color);
-	void DrawRing(const Vector2& center, float radius, const Vector4& color, DawnEngine::BlendMode blendMode = DawnEngine::BlendMode::kNormal, float thickness = 1.6f);
-	void DrawDot(const Vector2& center, float radius, const Vector4& color, DawnEngine::BlendMode blendMode = DawnEngine::BlendMode::kNormal);
+	void DrawRing(const Vector2& center, float radius, const Vector4& color, dawnEngine::BlendMode blendMode = dawnEngine::BlendMode::kNormal, float thickness = 1.6f);
+	void DrawDot(const Vector2& center, float radius, const Vector4& color, dawnEngine::BlendMode blendMode = dawnEngine::BlendMode::kNormal);
 
 	// 3Dワールド座標から2Dスクリーン座標への投影
 	bool ProjectToScreen(const Vector3& worldPos, const Matrix4x4& vpMat, float screenW, float screenH, Vector2& outScreen) const;
@@ -236,21 +236,21 @@ private:
 	void DrawBoresightReticle(const Vector2& noseScreen, float reticleScale, float alpha);
 
 private:
-	DawnEngine::SpriteCommon* spriteCommon_ = nullptr;
+	dawnEngine::SpriteCommon* spriteCommon_ = nullptr;
 
 	// DX12 安全複数描画用スプライトプール
-	std::vector<std::unique_ptr<DawnEngine::Sprite>> rectSpritePool_;
+	std::vector<std::unique_ptr<dawnEngine::Sprite>> rectSpritePool_;
 	size_t rectSpritePoolIndex_ = 0;
-	std::vector<std::unique_ptr<DawnEngine::Sprite>> ringSpritePool_;
+	std::vector<std::unique_ptr<dawnEngine::Sprite>> ringSpritePool_;
 	size_t ringSpritePoolIndex_ = 0;
-	std::vector<std::unique_ptr<DawnEngine::Sprite>> dotSpritePool_;
+	std::vector<std::unique_ptr<dawnEngine::Sprite>> dotSpritePool_;
 	size_t dotSpritePoolIndex_ = 0;
 
 	// 右上操作ガイド用マウスアイコンスプライト
-	std::unique_ptr<DawnEngine::Sprite> mouseLmbSprite_;
-	std::unique_ptr<DawnEngine::Sprite> mouseRmbSprite_;
-	std::unique_ptr<DawnEngine::Sprite> mouseWheelSprite_;
-	std::unique_ptr<DawnEngine::Sprite> mouseMoveSprite_;
+	std::unique_ptr<dawnEngine::Sprite> mouseLmbSprite_;
+	std::unique_ptr<dawnEngine::Sprite> mouseRmbSprite_;
+	std::unique_ptr<dawnEngine::Sprite> mouseWheelSprite_;
+	std::unique_ptr<dawnEngine::Sprite> mouseMoveSprite_;
 
 	// キャッシュデータ
 	StageHUDData hudData_{};

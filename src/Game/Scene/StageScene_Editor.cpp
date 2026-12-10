@@ -1,5 +1,5 @@
 #include "StageSceneInternal.h"
-using namespace DawnEngine;
+using namespace dawnEngine;
 
 #ifdef USE_IMGUI
 void StageScene::DrawAircraftTuningEditor() {

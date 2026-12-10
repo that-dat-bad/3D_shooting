@@ -3,7 +3,7 @@
 #include "../../engine/Graphics/Model/PrimitiveModel.h"
 #include "../../engine/Graphics/System/TextureManager.h"
 #include "../../engine/Graphics/PostProcess/PostEffect.h"
-using namespace DawnEngine;
+using namespace dawnEngine;
 
 void Sun::Initialize() {
 	UpdateLight();

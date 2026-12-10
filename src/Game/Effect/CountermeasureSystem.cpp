@@ -7,7 +7,7 @@
 #include <cmath>
 
 using namespace MyMath;
-using namespace DawnEngine;
+using namespace dawnEngine;
 
 namespace {
 	constexpr int kPairsPerSalvo = 4;

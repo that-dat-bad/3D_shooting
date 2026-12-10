@@ -2,7 +2,7 @@
 #include <d3d12.h>
 #include <wrl/client.h>
 
-namespace DawnEngine {
+namespace dawnEngine {
 
 class DirectXCommon;
 class SrvManager;
@@ -10,8 +10,7 @@ class SrvManager;
 /// <summary>
 /// 3Dモデルの共通設定やリソースを管理するクラス
 /// </summary>
-class ModelCommon
-{
+class ModelCommon {
 public:
 	/// <summary>
 	/// 初期化処理
@@ -43,4 +42,4 @@ private:
 };
 
 
-} // namespace DawnEngine
+} // namespace dawnEngine

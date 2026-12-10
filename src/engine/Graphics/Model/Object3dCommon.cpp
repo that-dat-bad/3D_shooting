@@ -3,24 +3,23 @@
 #include "../base/logger.h"
 using namespace logger;
 
-namespace DawnEngine {
+namespace dawnEngine {
 
 
-std::unique_ptr<Object3dCommon> Object3dCommon::instance = nullptr;
+std::unique_ptr<Object3dCommon> Object3dCommon::sInstance_ = nullptr;
 
 Object3dCommon* Object3dCommon::GetInstance() {
-	if (instance == nullptr) {
-		instance = std::make_unique<Object3dCommon>();
+	if (sInstance_ == nullptr) {
+		sInstance_ = std::make_unique<Object3dCommon>();
 	}
-	return instance.get();
+	return sInstance_.get();
 }
 
 void Object3dCommon::Finalize() {
-	instance.reset();
+	sInstance_.reset();
 }
 
-void Object3dCommon::Initialize(DirectXCommon* dxCommon)
-{
+void Object3dCommon::Initialize(DirectXCommon* dxCommon) {
 	dxCommon_ = dxCommon;
 	// ライト設定
 	directionalLightResource_ = DirectXCommon::GetInstance()->CreateBufferResource(sizeof(DirectionalLight));
@@ -59,8 +58,7 @@ void Object3dCommon::Initialize(DirectXCommon* dxCommon)
 	CreateGraphicsPipeline(dxCommon_);
 }
 
-void Object3dCommon::SetupCommonState()
-{
+void Object3dCommon::SetupCommonState() {
 #ifdef _DEBUG
 	assert(dxCommon_ != nullptr);
 #endif // _DEBUG
@@ -73,8 +71,7 @@ void Object3dCommon::SetupCommonState()
 	commandList->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
 }
 
-void Object3dCommon::CreateRootSignature(DirectXCommon* dxCommon)
-{
+void Object3dCommon::CreateRootSignature(DirectXCommon* dxCommon) {
 	D3D12_ROOT_SIGNATURE_DESC descriptionRootSignature{};
 	descriptionRootSignature.Flags = D3D12_ROOT_SIGNATURE_FLAG_ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT;
 
@@ -149,8 +146,7 @@ void Object3dCommon::CreateRootSignature(DirectXCommon* dxCommon)
 
 
 
-void Object3dCommon::CreateGraphicsPipeline(DirectXCommon* dxCommon)
-{
+void Object3dCommon::CreateGraphicsPipeline(DirectXCommon* dxCommon) {
 	CreateRootSignature(dxCommon);
 	D3D12_INPUT_ELEMENT_DESC inputElementDescs[5] = {};
 	inputElementDescs[0] = { "POSITION", 0, DXGI_FORMAT_R32G32B32A32_FLOAT, 0, 0, D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0 };
@@ -212,8 +208,7 @@ void Object3dCommon::CreateGraphicsPipeline(DirectXCommon* dxCommon)
 	}
 }
 
-void Object3dCommon::SetBlendMode(BlendMode mode)
-{
+void Object3dCommon::SetBlendMode(BlendMode mode) {
 	ID3D12GraphicsCommandList* commandList = dxCommon_->GetCommandList();
 	if (isWireframeMode_) {
 		commandList->SetPipelineState(wireframePipelineStates_[static_cast<size_t>(mode)].Get());
@@ -221,4 +216,4 @@ void Object3dCommon::SetBlendMode(BlendMode mode)
 		commandList->SetPipelineState(graphicsPipelineStates_[static_cast<size_t>(mode)].Get());
 	}
 }
-} // namespace DawnEngine
+} // namespace dawnEngine

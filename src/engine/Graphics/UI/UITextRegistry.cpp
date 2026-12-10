@@ -6,7 +6,7 @@
 #include <iomanip>
 #include <map>
 
-namespace DawnEngine {
+namespace dawnEngine {
 
 // 文字列トリム用ヘルパー
 static inline std::string Trim(const std::string& str) {
@@ -266,4 +266,4 @@ void UITextRegistry::SaveConfig(const std::string& filePath) {
 
 	WriteIniFile(filePath, ini);
 }
-} // namespace DawnEngine
+} // namespace dawnEngine

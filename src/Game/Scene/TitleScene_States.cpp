@@ -1,7 +1,7 @@
 #include "TitleSceneInternal.h"
 
 using namespace TitleSceneInternal;
-using namespace DawnEngine;
+using namespace dawnEngine;
 
 void TitleScene::ChangeState(std::unique_ptr<ITitleSceneState> nextState) {
 	if (!nextState) {
@@ -579,7 +579,7 @@ void TitleSortieSequenceState::Update(TitleScene& scene, float dt) {
 	scene.SetCursorVisible(false); // OSカーソル非表示を徹底
 	scene.sortieTimer_ += dt;
 	if (scene.sortieTimer_ >= TitleScene::kSortieDuration) {
-		scene.sceneID = SCENE::STAGE; // 出撃演出完了後にステージへシームレス移行
+		scene.sSceneId_ = SceneId::kStage; // 出撃演出完了後にステージへシームレス移行
 	}
 
 	// 出撃シーケンス中もマウスカーソルの自由な移動を維持

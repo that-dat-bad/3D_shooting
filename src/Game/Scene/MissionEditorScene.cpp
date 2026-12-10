@@ -6,10 +6,10 @@
 #ifdef USE_IMGUI
 #include "../../../external/imgui/imgui.h"
 #endif
-using namespace DawnEngine;
+using namespace dawnEngine;
 
 void MissionEditorScene::Initialize() {
-	sceneID = SCENE::MISSION_EDITOR;
+	sSceneId_ = SceneId::kMissionEditor;
 
 	auto& mm = MissionManager::GetInstance();
 	missionMapView_.Initialize();

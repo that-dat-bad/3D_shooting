@@ -8,15 +8,14 @@ using namespace MyMath;
 
 #include "../System/BlendMode.h"
 
-namespace DawnEngine {
+namespace dawnEngine {
 class SpriteCommon;
 class DirectXCommon;
 
 /// <summary>
 /// 2Dスプライトの描画を行うクラス
 /// </summary>
-class Sprite
-{
+class Sprite {
 public:
 	/// <summary>
 	/// スプライトの初期化
@@ -122,4 +121,4 @@ private:
 	Vector2 size_ = { 100.0f,100.0f };
 	BlendMode blendMode_ = BlendMode::kNormal;
 };
-} // namespace DawnEngine
+} // namespace dawnEngine

@@ -1,7 +1,7 @@
 #include "GameOverSceneInternal.h"
 
 using namespace GameOverSceneInternal;
-using namespace DawnEngine;
+using namespace dawnEngine;
 
 void GameOverScene::DrawCrashRecoveryWindow(const PseudoOS::Window& win) {
 	TextRenderer* tr = TextRenderer::GetInstance();

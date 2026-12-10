@@ -3,7 +3,7 @@
 #include "../../../external/imgui/imgui.h"
 #endif
 #include <cmath>
-using namespace DawnEngine;
+using namespace dawnEngine;
 
 void MissionMapView::Initialize() {
 	cameraPos_ = { 0.0f, 0.0f };

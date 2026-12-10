@@ -5,7 +5,7 @@
 
 #pragma comment(lib, "Dbghelp.lib")
 
-namespace DawnEngine {
+namespace dawnEngine {
 
 void Dump::Install() {
 	SetUnhandledExceptionFilter(ExportDump);
@@ -41,4 +41,4 @@ LONG WINAPI Dump::ExportDump(EXCEPTION_POINTERS* exception) {
 	CloseHandle(dumpFileHandle);
 	return EXCEPTION_EXECUTE_HANDLER;
 }
-} // namespace DawnEngine
+} // namespace dawnEngine

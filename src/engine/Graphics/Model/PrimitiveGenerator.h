@@ -2,7 +2,7 @@
 #include <vector>
 #include "PrimitiveModel.h"
 
-namespace DawnEngine {
+namespace dawnEngine {
 
 class PrimitiveGenerator {
 public:
@@ -18,4 +18,4 @@ public:
 	// 円錐の頂点データを生成
 	static std::vector<PrimitiveModel::VertexData> CreateCone(int segments, float height, float radius);
 };
-} // namespace DawnEngine
+} // namespace dawnEngine

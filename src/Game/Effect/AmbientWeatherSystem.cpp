@@ -7,7 +7,7 @@
 #include <cmath>
 
 using namespace MyMath;
-using namespace DawnEngine;
+using namespace dawnEngine;
 
 namespace {
 	constexpr float kCrystalMinLife = 9.5f;

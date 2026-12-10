@@ -2,7 +2,7 @@
 #include <d3d12.h>
 #include <cassert>
 
-namespace DawnEngine {
+namespace dawnEngine {
 
 enum class BlendMode {
 	kOpaque,	//!< 不透明
@@ -82,4 +82,4 @@ inline D3D12_BLEND_DESC GetBlendDesc(BlendMode mode) {
 
 	return blendDesc;
 }
-} // namespace DawnEngine
+} // namespace dawnEngine

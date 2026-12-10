@@ -10,7 +10,7 @@
 
 using namespace MyMath;
 
-namespace DawnEngine {
+namespace dawnEngine {
 
 /// <summary>
 /// プリミティブ形状 描画管理クラス
@@ -75,7 +75,7 @@ private:
 	PrimitiveModel(const PrimitiveModel&) = delete;
 	PrimitiveModel& operator=(const PrimitiveModel&) = delete;
 
-	static std::unique_ptr<PrimitiveModel> instance_;
+	static std::unique_ptr<PrimitiveModel> sInstance_;
 
 	DirectXCommon* dxCommon_ = nullptr;
 
@@ -150,4 +150,4 @@ private:
 	void CallDrawCommand(D3D12_VERTEX_BUFFER_VIEW& vbView, uint32_t vertexCount, const Vector3& scale, const Quaternion& rotate, const Vector3& translate, const Vector4& color, uint32_t textureIndex, Camera* camera, BlendMode blendMode);
 	void CallDrawCommand(D3D12_VERTEX_BUFFER_VIEW& vbView, uint32_t vertexCount, const Matrix4x4& wMatrix, const Vector4& color, uint32_t textureIndex, Camera* camera, BlendMode blendMode);
 };
-} // namespace DawnEngine
+} // namespace dawnEngine

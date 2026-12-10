@@ -3,15 +3,15 @@
 #include <algorithm>
 #include <cassert>
 
-namespace DawnEngine {
+namespace dawnEngine {
 
-std::unique_ptr<GPUParticleManager> GPUParticleManager::instance_ = nullptr;
+std::unique_ptr<GPUParticleManager> GPUParticleManager::sInstance_ = nullptr;
 
 GPUParticleManager* GPUParticleManager::GetInstance() {
-	if (!instance_) {
-		instance_ = std::make_unique<GPUParticleManager>();
+	if (!sInstance_) {
+		sInstance_ = std::make_unique<GPUParticleManager>();
 	}
-	return instance_.get();
+	return sInstance_.get();
 }
 
 void GPUParticleManager::Initialize(DirectXCommon* dxCommon, SrvManager* srvManager) {
@@ -531,4 +531,4 @@ void GPUParticleManager::Draw(const Matrix4x4& viewProjection, const Matrix4x4& 
 		commandList->ResourceBarrier(2, copyBarriers);
 	}
 }
-} // namespace DawnEngine
+} // namespace dawnEngine

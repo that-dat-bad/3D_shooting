@@ -72,7 +72,7 @@ struct TerrainPackageWaterData {
 // 1つのLODメッシュデータ
 struct TerrainPackageLodData {
 	LodMetaHeader header{};
-	DawnEngine::Model::ModelData modelData;
+	dawnEngine::Model::ModelData modelData;
 };
 
 // 1チャンクの全データ（メタ情報 + 全LODモデル）

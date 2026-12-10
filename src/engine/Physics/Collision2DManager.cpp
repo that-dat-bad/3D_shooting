@@ -2,7 +2,7 @@
 #include <cmath>
 #include <algorithm>
 
-namespace DawnEngine {
+namespace dawnEngine {
 
 // ============================================================
 // 登録・クリア
@@ -63,17 +63,17 @@ bool Collision2DManager::CheckBodyCollision(ICollisionBody2D* a, ICollisionBody2
 	ColliderType2D typeA = a->GetColliderType2D();
 	ColliderType2D typeB = b->GetColliderType2D();
 
-	if (typeA == ColliderType2D::Circle && typeB == ColliderType2D::Circle) {
+	if (typeA == ColliderType2D::kCircle && typeB == ColliderType2D::kCircle) {
 		return CheckCircleCircle(a->GetCircleCollider(), b->GetCircleCollider());
 	}
-	if (typeA == ColliderType2D::Rect && typeB == ColliderType2D::Rect) {
+	if (typeA == ColliderType2D::kRect && typeB == ColliderType2D::kRect) {
 		return CheckRectRect(a->GetRectCollider(), b->GetRectCollider());
 	}
 	// Circle vs Rect
-	if (typeA == ColliderType2D::Circle && typeB == ColliderType2D::Rect) {
+	if (typeA == ColliderType2D::kCircle && typeB == ColliderType2D::kRect) {
 		return CheckCircleRect(a->GetCircleCollider(), b->GetRectCollider());
 	}
-	if (typeA == ColliderType2D::Rect && typeB == ColliderType2D::Circle) {
+	if (typeA == ColliderType2D::kRect && typeB == ColliderType2D::kCircle) {
 		return CheckCircleRect(b->GetCircleCollider(), a->GetRectCollider());
 	}
 
@@ -120,4 +120,4 @@ bool Collision2DManager::CheckPointCircle(const Vector2& point, const CircleColl
 	float distSq = dx * dx + dy * dy;
 	return distSq <= circle.radius * circle.radius;
 }
-} // namespace DawnEngine
+} // namespace dawnEngine

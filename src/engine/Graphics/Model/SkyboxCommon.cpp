@@ -4,19 +4,19 @@
 #include "../base/logger.h"
 using namespace logger;
 
-namespace DawnEngine {
+namespace dawnEngine {
 
-std::unique_ptr<SkyboxCommon> SkyboxCommon::instance_ = nullptr;
+std::unique_ptr<SkyboxCommon> SkyboxCommon::sInstance_ = nullptr;
 
 SkyboxCommon* SkyboxCommon::GetInstance() {
-	if (instance_ == nullptr) {
-		instance_ = std::make_unique<SkyboxCommon>();
+	if (sInstance_ == nullptr) {
+		sInstance_ = std::make_unique<SkyboxCommon>();
 	}
-	return instance_.get();
+	return sInstance_.get();
 }
 
 void SkyboxCommon::Finalize() {
-	instance_.reset();
+	sInstance_.reset();
 }
 
 void SkyboxCommon::Initialize(DirectXCommon* dxCommon, SrvManager* srvManager) {
@@ -124,4 +124,4 @@ void SkyboxCommon::CreateGraphicsPipeline(DirectXCommon* dxCommon) {
 	HRESULT hr = dxCommon->GetDevice()->CreateGraphicsPipelineState(&graphicsPipelineStateDesc, IID_PPV_ARGS(&graphicsPipelineState_));
 	assert(SUCCEEDED(hr));
 }
-} // namespace DawnEngine
+} // namespace dawnEngine

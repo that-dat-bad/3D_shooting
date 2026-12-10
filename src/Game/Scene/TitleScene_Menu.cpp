@@ -1,7 +1,7 @@
 #include "TitleSceneInternal.h"
 
 using namespace TitleSceneInternal;
-using namespace DawnEngine;
+using namespace dawnEngine;
 
 void TitleScene::InitializeUI(SpriteCommon* spriteCommon, bool fromCache) {
 	// ============================

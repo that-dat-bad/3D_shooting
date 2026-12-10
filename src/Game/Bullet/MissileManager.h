@@ -6,11 +6,11 @@
 #include "Missile.h"
 #include "../../engine/base/Math/MyMath.h"
 
-namespace DawnEngine { class Camera; }
+namespace dawnEngine { class Camera; }
 class Enemy;
 class EnemyManager;
 class GroundEnemy;
-namespace DawnEngine { class Object3d; }
+namespace dawnEngine { class Object3d; }
 class TerrainChunkManager;
 
 // IRシーカーの状態
@@ -78,7 +78,7 @@ public:
 	void Update(float dt, EnemyManager& enemyManager, TerrainChunkManager* terrain);
 
 	// 飛翔中ミサイル描画
-	void Draw(DawnEngine::Camera* camera);
+	void Draw(dawnEngine::Camera* camera);
 
 	// 自機翼下パイロン懸架中の未発射ミサイル描画
 	void DrawMountedMissile(
@@ -86,7 +86,7 @@ public:
 		const MyMath::Vector3& right,
 		const MyMath::Vector3& up,
 		const MyMath::Vector3& forward,
-		DawnEngine::Camera* camera
+		dawnEngine::Camera* camera
 	);
 
 	// アクセッサ
@@ -118,7 +118,7 @@ private:
 		const MyMath::Vector3& up,
 		const MyMath::Vector3& forward,
 		bool isBurning,
-		DawnEngine::Camera* camera
+		dawnEngine::Camera* camera
 	);
 
 	std::vector<Missile> missiles_;
@@ -129,6 +129,6 @@ private:
 	float aspectLockSpeedMultiplier_ = 1.0f;
 
 	std::string customModelPath_;
-	std::vector<std::unique_ptr<DawnEngine::Object3d>> customModelPool_;
+	std::vector<std::unique_ptr<dawnEngine::Object3d>> customModelPool_;
 	size_t customModelPoolIndex_ = 0;
 };

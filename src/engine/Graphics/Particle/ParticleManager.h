@@ -15,7 +15,7 @@
 
 using namespace MyMath;
 
-namespace DawnEngine {
+namespace dawnEngine {
 
 namespace ParticleHeightCapDefaults {
 	inline constexpr float kNoHeightLimit = 0.0f;
@@ -120,8 +120,7 @@ struct ParticleGroup {
 /// <summary>
 /// CPU駆動型パーティクルシステム管理クラス
 /// </summary>
-class ParticleManager
-{
+class ParticleManager {
 public: // シングルトンパターン
 	/// <summary>
 	/// シングルトンインスタンスの取得
@@ -161,7 +160,7 @@ private:
 	ParticleManager(const ParticleManager&) = delete;
 	ParticleManager& operator=(const ParticleManager&) = delete;
 
-	static std::unique_ptr<ParticleManager> instance_;
+	static std::unique_ptr<ParticleManager> sInstance_;
 
 	// メンバ変数
 	DirectXCommon* dxCommon_ = nullptr;
@@ -208,4 +207,4 @@ private: // 内部関数
 	void CreateGraphicsPipeline();
 	void CreateModel(); // 板ポリゴンの作成
 };
-} // namespace DawnEngine
+} // namespace dawnEngine

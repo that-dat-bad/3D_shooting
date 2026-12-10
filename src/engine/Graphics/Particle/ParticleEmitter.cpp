@@ -3,7 +3,7 @@
 #include "../base/Math/MyMath.h"
 using namespace MyMath;
 
-namespace DawnEngine {
+namespace dawnEngine {
 
 ParticleEmitter::ParticleEmitter(const std::string& name, const Transform& transform, uint32_t count, float frequency)
 	: name_(name), transform_(transform), count_(count), frequency_(frequency), frequencyTime_(0.0f) {
@@ -23,4 +23,4 @@ void ParticleEmitter::Update() {
 void ParticleEmitter::Emit() {
 	ParticleManager::GetInstance()->Emit(name_, transform_.translate, params_, count_);
 }
-} // namespace DawnEngine
+} // namespace dawnEngine

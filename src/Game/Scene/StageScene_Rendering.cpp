@@ -1,7 +1,7 @@
 #include "StageSceneInternal.h"
 
 using namespace MyMath;
-using namespace DawnEngine;
+using namespace dawnEngine;
 
 // ===========================================================
 // 地面描画

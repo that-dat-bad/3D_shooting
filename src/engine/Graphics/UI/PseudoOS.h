@@ -7,7 +7,7 @@
 #include "../../base/Math/Vector4.h"
 #include "../Sprite/Sprite.h"
 
-namespace DawnEngine {
+namespace dawnEngine {
 
 class SpriteCommon;
 using Vector4 = MyMath::Vector4;
@@ -223,4 +223,4 @@ private:
 	float windowAnimTimer_ = 0.0f;
 	float windowAnimDuration_ = 0.35f;
 };
-} // namespace DawnEngine
+} // namespace dawnEngine

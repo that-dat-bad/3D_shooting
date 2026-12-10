@@ -17,7 +17,7 @@
 #include "../../engine/Graphics/Particle/EffectManager.h"
 #include "../../engine/Graphics/Particle/ParticleManager.h"
 #include "../../engine/base/logger.h"
-using namespace DawnEngine;
+using namespace dawnEngine;
 
 namespace {
 	constexpr size_t kCanyonControlPointCount = 9;

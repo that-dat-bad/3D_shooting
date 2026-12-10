@@ -31,8 +31,8 @@
 #endif
 
 namespace TitleSceneInternal {
-	static constexpr float kScreenWidth = static_cast<float>(DawnEngine::WinApp::kClientWidth);   // 1280
-	static constexpr float kScreenHeight = static_cast<float>(DawnEngine::WinApp::kClientHeight); // 720
+	static constexpr float kScreenWidth = static_cast<float>(dawnEngine::WinApp::kClientWidth);   // 1280
+	static constexpr float kScreenHeight = static_cast<float>(dawnEngine::WinApp::kClientHeight); // 720
 	static constexpr float kDegToRad = 3.14159265f / 180.0f;
 
 	inline bool TitleAssetExists(const std::string& path) {

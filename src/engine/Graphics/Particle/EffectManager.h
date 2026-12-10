@@ -16,7 +16,7 @@
 
 using namespace MyMath;
 
-namespace DawnEngine {
+namespace dawnEngine {
 
 // エフェクトの停止条件
 enum class EffectStopCondition : int {
@@ -313,7 +313,7 @@ private:
 
 	void EnsureCoreParticleGroupsCreated();
 
-	static std::unique_ptr<EffectManager> instance_;
+	static std::unique_ptr<EffectManager> sInstance_;
 
 	std::list<std::unique_ptr<IEffect>> effects_;
 	std::vector<EffectPreset> presets_;
@@ -338,4 +338,4 @@ private:
 	std::string statusMessage_;
 #endif
 };
-} // namespace DawnEngine
+} // namespace dawnEngine

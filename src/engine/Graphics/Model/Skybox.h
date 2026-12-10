@@ -7,14 +7,13 @@
 
 using namespace MyMath;
 
-namespace DawnEngine {
+namespace dawnEngine {
 
 class SkyboxCommon;
 class Camera;
 class SrvManager;
 
-class Skybox
-{
+class Skybox {
 public:
 	struct SkyboxVertex {
 		Vector4 position;
@@ -77,4 +76,4 @@ private:
 	static const uint32_t kVertexCount = 24;  // 6面 × 4頂点
 	static const uint32_t kIndexCount = 36;   // 6面 × 2三角形 × 3頂点
 };
-} // namespace DawnEngine
+} // namespace dawnEngine

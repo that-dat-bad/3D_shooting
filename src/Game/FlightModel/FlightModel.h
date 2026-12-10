@@ -153,7 +153,7 @@ public:
 
 	// メッシュコライダー構築
 	bool BuildMeshCollider(
-		const DawnEngine::Model* model,
+		const dawnEngine::Model* model,
 		const MyMath::Vector3& baseRotation = { 0.0f, 3.14159265358979323846f, 0.0f }) {
 		return airframe_.GetDamageModel().BuildMeshCollider(model, baseRotation);
 	}

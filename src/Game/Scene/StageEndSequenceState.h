@@ -4,18 +4,18 @@ class StageScene;
 
 // ゲームオーバー・クリア演出シーケンス識別子
 enum class StageEndSequence {
-	None,
+	kNone,
 	// ゲームオーバー演出
-	GameOver_Critical,      // HUD赤反転、警告点滅
-	GameOver_SignalLost,    // シグナルロスト演出
-	GameOver_CrtShutdown,   // CRT電源切断演出
+	kGameOverCritical,      // HUD赤反転、警告点滅
+	kGameOverSignalLost,    // シグナルロスト演出
+	kGameOverCrtShutdown,   // CRT電源切断演出
 	// 時間切れ離脱演出
-	TimeOver_Abort,         // 離脱指示
-	TimeOver_Withdraw,      // 急上昇加速離脱
+	kTimeOverAbort,         // 離脱指示
+	kTimeOverWithdraw,      // 急上昇加速離脱
 	// ステージクリア演出
-	Clear_HudShutdown,      // HUD順次消去
-	Clear_AutopilotReturn,  // オートパイロット離脱
-	Clear_TacticalMapZoom   // 戦術マップ演出
+	kClearHudShutdown,      // HUD順次消去
+	kClearAutopilotReturn,  // オートパイロット離脱
+	kClearTacticalMapZoom   // 戦術マップ演出
 };
 
 // ステージ終了シーケンス状態基底インターフェース (State Pattern)
@@ -35,7 +35,7 @@ class StageEndNoneState : public IStageEndSequenceState {
 public:
 	void Update(StageScene& scene, float dt) override;
 	void DrawUI(StageScene& scene) override;
-	StageEndSequence GetSequenceId() const override { return StageEndSequence::None; }
+	StageEndSequence GetSequenceId() const override { return StageEndSequence::kNone; }
 };
 
 // ゲームオーバー系共通基底クラス (墜落物理・炎上トレイル共有)
@@ -50,7 +50,7 @@ class StageGameOverCriticalState : public StageGameOverBaseState {
 public:
 	void Update(StageScene& scene, float dt) override;
 	void DrawUI(StageScene& scene) override;
-	StageEndSequence GetSequenceId() const override { return StageEndSequence::GameOver_Critical; }
+	StageEndSequence GetSequenceId() const override { return StageEndSequence::kGameOverCritical; }
 };
 
 // ゲームオーバー Phase 2: 通信減衰・途絶
@@ -58,7 +58,7 @@ class StageGameOverSignalLostState : public StageGameOverBaseState {
 public:
 	void Update(StageScene& scene, float dt) override;
 	void DrawUI(StageScene& scene) override;
-	StageEndSequence GetSequenceId() const override { return StageEndSequence::GameOver_SignalLost; }
+	StageEndSequence GetSequenceId() const override { return StageEndSequence::kGameOverSignalLost; }
 };
 
 // ゲームオーバー Phase 3: CRT電源切断
@@ -66,7 +66,7 @@ class StageGameOverCrtShutdownState : public StageGameOverBaseState {
 public:
 	void Update(StageScene& scene, float dt) override;
 	void DrawUI(StageScene& scene) override;
-	StageEndSequence GetSequenceId() const override { return StageEndSequence::GameOver_CrtShutdown; }
+	StageEndSequence GetSequenceId() const override { return StageEndSequence::kGameOverCrtShutdown; }
 };
 
 // 時間切れ離脱 Phase 1: 水平復帰・離脱指示
@@ -74,7 +74,7 @@ class StageTimeOverAbortState : public IStageEndSequenceState {
 public:
 	void Update(StageScene& scene, float dt) override;
 	void DrawUI(StageScene& scene) override;
-	StageEndSequence GetSequenceId() const override { return StageEndSequence::TimeOver_Abort; }
+	StageEndSequence GetSequenceId() const override { return StageEndSequence::kTimeOverAbort; }
 };
 
 // 時間切れ離脱 Phase 2: 急上昇加速離脱
@@ -82,7 +82,7 @@ class StageTimeOverWithdrawState : public IStageEndSequenceState {
 public:
 	void Update(StageScene& scene, float dt) override;
 	void DrawUI(StageScene& scene) override;
-	StageEndSequence GetSequenceId() const override { return StageEndSequence::TimeOver_Withdraw; }
+	StageEndSequence GetSequenceId() const override { return StageEndSequence::kTimeOverWithdraw; }
 };
 
 // ステージクリア Phase 1: HUD順次消去
@@ -90,7 +90,7 @@ class StageClearHudShutdownState : public IStageEndSequenceState {
 public:
 	void Update(StageScene& scene, float dt) override;
 	void DrawUI(StageScene& scene) override;
-	StageEndSequence GetSequenceId() const override { return StageEndSequence::Clear_HudShutdown; }
+	StageEndSequence GetSequenceId() const override { return StageEndSequence::kClearHudShutdown; }
 };
 
 // ステージクリア Phase 2: オートパイロット上昇離脱
@@ -98,7 +98,7 @@ class StageClearAutopilotReturnState : public IStageEndSequenceState {
 public:
 	void Update(StageScene& scene, float dt) override;
 	void DrawUI(StageScene& scene) override;
-	StageEndSequence GetSequenceId() const override { return StageEndSequence::Clear_AutopilotReturn; }
+	StageEndSequence GetSequenceId() const override { return StageEndSequence::kClearAutopilotReturn; }
 };
 
 // ステージクリア Phase 3: 戦術マップ移行
@@ -106,5 +106,5 @@ class StageClearTacticalMapZoomState : public IStageEndSequenceState {
 public:
 	void Update(StageScene& scene, float dt) override;
 	void DrawUI(StageScene& scene) override;
-	StageEndSequence GetSequenceId() const override { return StageEndSequence::Clear_TacticalMapZoom; }
+	StageEndSequence GetSequenceId() const override { return StageEndSequence::kClearTacticalMapZoom; }
 };

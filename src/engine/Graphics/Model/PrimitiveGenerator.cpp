@@ -2,7 +2,7 @@
 #include <cmath>
 #include "PrimitiveGenerator.h"
 
-namespace DawnEngine {
+namespace dawnEngine {
 
 std::vector<PrimitiveModel::VertexData> PrimitiveGenerator::CreateRing(int segments, float innerR, float outerR) {
 	std::vector<PrimitiveModel::VertexData> vertices;
@@ -119,4 +119,4 @@ std::vector<PrimitiveModel::VertexData> PrimitiveGenerator::CreateCone(int segme
 
 	return vertices;
 }
-} // namespace DawnEngine
+} // namespace dawnEngine

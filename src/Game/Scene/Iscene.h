@@ -1,19 +1,21 @@
 #pragma once
+#include <cstdint>
 #include"Input.h"
 
 /// <summary>
 /// シーンの種類を定義する列挙型
 /// </summary>
-enum SCENE {
-	TITLE,
-	STAGE,
-	CLEAR,
-	GAMEOVER,
-	RESULT = GAMEOVER, // 互換性エイリアス
-	DEBUG,
-	MISSION_EDITOR,
-	EFFECT_EDITOR,
-	AIRCRAFT_EDITOR,
+enum class SceneId : int32_t {
+	kNone = -1,
+	kTitle = 0,
+	kStage,
+	kClear,
+	kGameOver,
+	kResult = kGameOver, // 互換性エイリアス
+	kDebug,
+	kMissionEditor,
+	kEffectEditor,
+	kAircraftEditor,
 };
 
 /// <summary>
@@ -21,7 +23,7 @@ enum SCENE {
 /// </summary>
 class IScene {
 protected:
-	static int sceneID;
+	static SceneId sSceneId_;
 
 public:
 	/// <summary>初期化処理</summary>
@@ -48,10 +50,10 @@ public:
 	/// 次のシーンを設定する
 	/// </summary>
 	/// <param name="id">遷移先のシーンID</param>
-	static void SetSceneID(int id);
+	static void SetSceneID(SceneId id);
 
 	/// <summary>
 	/// 現在のシーンIDを取得する
 	/// </summary>
-	int GetSceneID();
+	SceneId GetSceneID() const;
 };

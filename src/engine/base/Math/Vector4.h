@@ -7,4 +7,3 @@ namespace MyMath {
 	/// </summary>
 	struct Vector4 { float x, y, z, w; };
 }
-

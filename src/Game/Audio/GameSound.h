@@ -65,43 +65,43 @@ private:
 	bool initialized_ = false;
 
 	// ロード済みサウンドデータ
-	DawnEngine::SoundData bgmTitle_{};
-	DawnEngine::SoundData bgmCombat_{};
-	DawnEngine::SoundData loopJetEngine_{};
-	DawnEngine::SoundData loopAfterburner_{};
-	DawnEngine::SoundData loopSeekerGrowl_{};
-	DawnEngine::SoundData loopSeekerLock_{};
+	dawnEngine::SoundData bgmTitle_{};
+	dawnEngine::SoundData bgmCombat_{};
+	dawnEngine::SoundData loopJetEngine_{};
+	dawnEngine::SoundData loopAfterburner_{};
+	dawnEngine::SoundData loopSeekerGrowl_{};
+	dawnEngine::SoundData loopSeekerLock_{};
 
-	DawnEngine::SoundData seAbIgnite_{};
-	DawnEngine::SoundData seGunShot_{};
-	DawnEngine::SoundData seMissileLaunch_{};
-	DawnEngine::SoundData seFlarePop_{};
-	DawnEngine::SoundData seWeaponSwitch_{};
-	DawnEngine::SoundData seHitImpact_{};
-	DawnEngine::SoundData seExplosion_{};
-	DawnEngine::SoundData seUiMove_{};
-	DawnEngine::SoundData seUiClick_{};
-	DawnEngine::SoundData seBootActivate_{};
-	DawnEngine::SoundData seRadioOpen_{};
-	DawnEngine::SoundData seWarningBeep_{};
-	DawnEngine::SoundData seMissionClear_{};
-	DawnEngine::SoundData seAlarm_{};
-	DawnEngine::SoundData loopGroundRoll_{};
-	DawnEngine::SoundData loopBellyScrape_{};
-	DawnEngine::SoundData loopGearHydraulic_{};
-	DawnEngine::SoundData seTouchdown_{};
-	DawnEngine::SoundData seDragChute_{};
+	dawnEngine::SoundData seAbIgnite_{};
+	dawnEngine::SoundData seGunShot_{};
+	dawnEngine::SoundData seMissileLaunch_{};
+	dawnEngine::SoundData seFlarePop_{};
+	dawnEngine::SoundData seWeaponSwitch_{};
+	dawnEngine::SoundData seHitImpact_{};
+	dawnEngine::SoundData seExplosion_{};
+	dawnEngine::SoundData seUiMove_{};
+	dawnEngine::SoundData seUiClick_{};
+	dawnEngine::SoundData seBootActivate_{};
+	dawnEngine::SoundData seRadioOpen_{};
+	dawnEngine::SoundData seWarningBeep_{};
+	dawnEngine::SoundData seMissionClear_{};
+	dawnEngine::SoundData seAlarm_{};
+	dawnEngine::SoundData loopGroundRoll_{};
+	dawnEngine::SoundData loopBellyScrape_{};
+	dawnEngine::SoundData loopGearHydraulic_{};
+	dawnEngine::SoundData seTouchdown_{};
+	dawnEngine::SoundData seDragChute_{};
 
 	// アクティブなループボイスハンドル
-	DawnEngine::VoiceHandle hBgmTitle_ = 0;
-	DawnEngine::VoiceHandle hBgmCombat_ = 0;
-	DawnEngine::VoiceHandle hJetEngine_ = 0;
-	DawnEngine::VoiceHandle hAfterburner_ = 0;
-	DawnEngine::VoiceHandle hSeekerGrowl_ = 0;
-	DawnEngine::VoiceHandle hSeekerLock_ = 0;
-	DawnEngine::VoiceHandle hGroundRoll_ = 0;
-	DawnEngine::VoiceHandle hBellyScrape_ = 0;
-	DawnEngine::VoiceHandle hGearHydraulic_ = 0;
+	dawnEngine::VoiceHandle hBgmTitle_ = 0;
+	dawnEngine::VoiceHandle hBgmCombat_ = 0;
+	dawnEngine::VoiceHandle hJetEngine_ = 0;
+	dawnEngine::VoiceHandle hAfterburner_ = 0;
+	dawnEngine::VoiceHandle hSeekerGrowl_ = 0;
+	dawnEngine::VoiceHandle hSeekerLock_ = 0;
+	dawnEngine::VoiceHandle hGroundRoll_ = 0;
+	dawnEngine::VoiceHandle hBellyScrape_ = 0;
+	dawnEngine::VoiceHandle hGearHydraulic_ = 0;
 
 	// 多重発火抑制・状態遷移用タイマー
 	float uiMoveCooldown_ = 0.0f;

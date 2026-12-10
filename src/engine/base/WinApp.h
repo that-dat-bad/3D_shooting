@@ -3,7 +3,7 @@
 #include <cstdint>
 #include <string>
 
-namespace DawnEngine {
+namespace dawnEngine {
 
 /// <summary>
 /// Windowsアプリケーション管理クラス
@@ -49,4 +49,4 @@ private:
 	HWND hwnd_ = nullptr;
 	WNDCLASS wc_{};
 };
-} // namespace DawnEngine
+} // namespace dawnEngine

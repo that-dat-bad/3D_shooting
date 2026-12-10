@@ -9,7 +9,7 @@
 #include "../Effect/CountermeasureSystem.h"
 
 class BulletManager;
-namespace DawnEngine { class Camera; }
+namespace dawnEngine { class Camera; }
 class MissileManager;
 
 // プレイヤー: 入力収集・機体操縦・武装・カウンターメジャーを統合管理
@@ -91,7 +91,7 @@ public:
 		float fixedDeltaTime,
 		const Command& cmd,
 		const ControlPermissions& perms,
-		const DawnEngine::Camera* activeCamera,
+		const dawnEngine::Camera* activeCamera,
 		bool isFreeViewActive);
 
 	FrameEvents UpdateWeapons(
@@ -102,7 +102,7 @@ public:
 		bool canFireWeapon,
 		BulletManager& bulletManager,
 		MissileManager& missileManager,
-		DawnEngine::Camera* activeCamera);
+		dawnEngine::Camera* activeCamera);
 
 	void UpdateSystems(float gameDeltaTime, bool updateGunPod = true);
 

@@ -1,11 +1,10 @@
 #include "TypewriterEffect.h"
 #include <cmath>
 
-namespace DawnEngine {
+namespace dawnEngine {
 
 TypewriterEffect::TypewriterEffect(const std::string& fullText, float charInterval, bool showCursor)
-	: charInterval_(charInterval), showCursor_(showCursor)
-{
+	: charInterval_(charInterval), showCursor_(showCursor) {
 	SetText(fullText, charInterval);
 }
 
@@ -66,8 +65,7 @@ void TypewriterEffect::Skip() {
 
 std::string TypewriterEffect::GetTextByProgress(
 	const std::string& fullText, float progress, bool showCursor,
-	float blinkTimer, float blinkRate, const std::string& cursor)
-{
+	float blinkTimer, float blinkRate, const std::string& cursor) {
 	float clampedProgress = (std::max)(0.0f, (std::min)(1.0f, progress));
 	size_t totalChars = CountUtf8Chars(fullText);
 	size_t charCount = static_cast<size_t>(clampedProgress * static_cast<float>(totalChars));
@@ -110,4 +108,4 @@ std::string TypewriterEffect::GetUtf8Substr(const std::string& str, size_t charC
 	}
 	return str.substr(0, byteIdx);
 }
-} // namespace DawnEngine
+} // namespace dawnEngine

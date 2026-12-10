@@ -22,7 +22,7 @@ namespace GroundWaypointDefaults {
 }
 
 class FlightModel;
-namespace DawnEngine { class Camera; }
+namespace dawnEngine { class Camera; }
 
 // 地上目標のAIタイプ
 enum class GroundAIType {
@@ -54,7 +54,7 @@ struct GroundEnemyParam {
 };
 
 // 地上敵クラス
-class GroundEnemy : public DawnEngine::ICollisionBody3D {
+class GroundEnemy : public dawnEngine::ICollisionBody3D {
 public:
 	GroundEnemy() = default;
 	virtual ~GroundEnemy() = default;
@@ -77,8 +77,8 @@ public:
 
 	// 描画
 	// camera: カメラ
-	void Draw(DawnEngine::Camera* camera);
-	void DrawEffects(DawnEngine::Camera* camera);
+	void Draw(dawnEngine::Camera* camera);
+	void DrawEffects(dawnEngine::Camera* camera);
 
 	// ダメージ処理
 	// damage: ダメージ量
@@ -114,34 +114,34 @@ public:
 	const char* GetAITypeString() const;
 
 	// === ICollisionBody3D 実装 ===
-	DawnEngine::SphereCollider GetSphereCollider() const override {
+	dawnEngine::SphereCollider GetSphereCollider() const override {
 		return { position_, param_.collisionRadius };
 	}
-	uint32_t GetCollisionAttribute() const override { return DawnEngine::CollisionAttribute::kEnemy; }
-	uint32_t GetCollisionMask() const override { return DawnEngine::CollisionMask::kEnemy; }
-	void OnCollision(DawnEngine::ICollisionBody3D* other) override;
+	uint32_t GetCollisionAttribute() const override { return dawnEngine::CollisionAttribute::kEnemy; }
+	uint32_t GetCollisionMask() const override { return dawnEngine::CollisionMask::kEnemy; }
+	void OnCollision(dawnEngine::ICollisionBody3D* other) override;
 	bool IsCollisionActive() const override { return isAlive_ && IsHostile(); }
 
 private:
 	// AI更新
 	void UpdateAI(float deltaTime);
 	void UpdateWatchtower(float deltaTime);
-	void DrawWatchtower(DawnEngine::Camera* camera);
+	void DrawWatchtower(dawnEngine::Camera* camera);
 
 	// 射撃処理
 	void Fire();
 
 	// 対空砲台の描画
-	void DrawTurret(DawnEngine::Camera* camera);
+	void DrawTurret(dawnEngine::Camera* camera);
 
 	// 地上施設の描画
-	void DrawStructure(DawnEngine::Camera* camera);
+	void DrawStructure(dawnEngine::Camera* camera);
 
 	// 地上車両の描画
-	void DrawVehicle(DawnEngine::Camera* camera);
+	void DrawVehicle(dawnEngine::Camera* camera);
 
 	// 撃破演出の描画
-	void DrawDestroyed(DawnEngine::Camera* camera);
+	void DrawDestroyed(dawnEngine::Camera* camera);
 
 private:
 	// 基本情報
@@ -191,7 +191,7 @@ private:
 	float smokeEmitTimer_ = 0.0f;    // 撃破後の発煙タイマー
 
 	// 監視塔演出用状態
-	std::unique_ptr<DawnEngine::Object3d> towerObject_ = nullptr;
+	std::unique_ptr<dawnEngine::Object3d> towerObject_ = nullptr;
 	uint32_t ringTexIndex_ = 0;
 	float watchtowerYaw_ = 0.0f;
 	bool isIgnited_ = false;

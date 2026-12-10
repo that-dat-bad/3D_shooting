@@ -3,7 +3,7 @@
 
 using namespace MyMath;
 using namespace StageSceneInternal;
-using namespace DawnEngine;
+using namespace dawnEngine;
 
 // ============================================================
 // プレイヤー入力・操縦更新
@@ -40,7 +40,7 @@ void StageScene::UpdateFlightControls(float gameDeltaTime) {
 	}
 
 	// ゲームオーバー中・クリア演出中・終了シーケンス中は操作遮断
-	if (isGameOver_ || isMissionCleared_ || GetEndSequence() != StageEndSequence::None) {
+	if (isGameOver_ || isMissionCleared_ || GetEndSequence() != StageEndSequence::kNone) {
 		flightModel_.SetControlInput(0.0f, 0.0f, 0.0f);
 		return;
 	}
@@ -848,7 +848,7 @@ void StageScene::UpdateRadioCommunications(float gameDeltaTime) {
 	if (sortieIntroTimer_ < sortieIntroDuration_ ||
 	    isGameOver_ ||
 	    isMissionCleared_ ||
-	    GetEndSequence() != StageEndSequence::None) {
+	    GetEndSequence() != StageEndSequence::kNone) {
 		return;
 	}
 
@@ -966,13 +966,13 @@ void StageScene::UpdateCamera(float gameDeltaTime) {
 			}
 			playerCamera_.SnapTo(camPos, lookTarget);
 		}
-	} else if (GetEndSequence() == StageEndSequence::Clear_TacticalMapZoom) {
+	} else if (GetEndSequence() == StageEndSequence::kClearTacticalMapZoom) {
 		float zoomProg = std::clamp((endSeqTimer_ - 2.8f) / 1.5f, 0.0f, 1.0f);
 		float easeZoom = zoomProg * zoomProg;
 		Vector3 mapCamPos = { pos.x, pos.y + 25.0f + 1600.0f * easeZoom, pos.z };
 		Vector3 mapLookTarget = { pos.x, pos.y, pos.z + 0.1f };
 		playerCamera_.SnapTo(mapCamPos, mapLookTarget);
-	} else if (isGameOver_ && GetEndSequence() != StageEndSequence::TimeOver_Abort && GetEndSequence() != StageEndSequence::TimeOver_Withdraw) {
+	} else if (isGameOver_ && GetEndSequence() != StageEndSequence::kTimeOverAbort && GetEndSequence() != StageEndSequence::kTimeOverWithdraw) {
 		// エースコンバット風 撃墜・炎上追尾カメラ
 		Vector3 velDir = gameOverVelocity_;
 		Vector3 horizDir = { velDir.x, 0.0f, velDir.z };
@@ -1455,7 +1455,7 @@ void StageScene::UpdateDebugAndStatusUI(float gameDeltaTime) {
 // ============================================================
 void StageScene::UpdatePostEffects(float deltaTime) {
 	// ゲームオーバー演出やクリア演出のポストエフェクトは UpdateEndSequence で一元管理するためここでは干渉しない
-	if (isGameOver_ || GetEndSequence() != StageEndSequence::None) {
+	if (isGameOver_ || GetEndSequence() != StageEndSequence::kNone) {
 		return;
 	}
 
@@ -1605,7 +1605,7 @@ void StageScene::UpdatePostEffects(float deltaTime) {
 	}
 
 	// 3. Gフォースによるビネット
-	if (!isMissionCleared_ && GetEndSequence() == StageEndSequence::None) {
+	if (!isMissionCleared_ && GetEndSequence() == StageEndSequence::kNone) {
 		float blackout = flightModel_.GetBlackoutFactor();
 		float redout = flightModel_.GetRedoutFactor();
 		if (blackout > 0.0f || redout > 0.0f) {
@@ -1640,7 +1640,7 @@ void StageScene::UpdatePostEffects(float deltaTime) {
 		!isMissionCleared_ &&
 		!isMissionFailed_ &&
 		!isGameOver_ &&
-		GetEndSequence() == StageEndSequence::None &&
+		GetEndSequence() == StageEndSequence::kNone &&
 		!combatBootSequence_.IsWaitingForSpace();
 	hudData.showReticles = showGameplayReticles;
 	hudData.mouseAimEnabled = player_.IsMouseAimEnabled() && showGameplayReticles;

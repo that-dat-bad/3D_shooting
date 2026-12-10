@@ -17,10 +17,10 @@
 #include "../../engine/Graphics/Particle/ParticleManager.h"
 #include "../../engine/Graphics/Particle/GPUParticleManager.h"
 #include "../../engine/Graphics/Text/TextRenderer.h"
-using namespace DawnEngine;
+using namespace dawnEngine;
 
 void DebugScene::Initialize() {
-	sceneID = SCENE::DEBUG;
+	sSceneId_ = SceneId::kDebug;
 
 	// --- 3Dオブジェクト ---
 

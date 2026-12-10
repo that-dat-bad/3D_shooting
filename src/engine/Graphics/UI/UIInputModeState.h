@@ -1,15 +1,15 @@
 #pragma once
 
-namespace DawnEngine {
+namespace dawnEngine {
 
 class UISelectionManager;
 class Input;
 
 // 入力モード識別子
 enum class UIInputMode {
-	KeyboardGamepad,
-	MousePointer,
-	Both
+	kKeyboardGamepad,
+	kMousePointer,
+	kBoth
 };
 
 // UI入力モード状態基底インターフェース (State Pattern)
@@ -26,7 +26,7 @@ class UIKeyboardGamepadInputState : public IUIInputModeState {
 public:
 	void HandleNavigation(UISelectionManager& manager, Input* input) override;
 	bool CheckConfirm(UISelectionManager& manager, Input* input) override;
-	UIInputMode GetModeId() const override { return UIInputMode::KeyboardGamepad; }
+	UIInputMode GetModeId() const override { return UIInputMode::kKeyboardGamepad; }
 };
 
 // マウスポインター入力状態
@@ -34,7 +34,7 @@ class UIMousePointerInputState : public IUIInputModeState {
 public:
 	void HandleNavigation(UISelectionManager& manager, Input* input) override;
 	bool CheckConfirm(UISelectionManager& manager, Input* input) override;
-	UIInputMode GetModeId() const override { return UIInputMode::MousePointer; }
+	UIInputMode GetModeId() const override { return UIInputMode::kMousePointer; }
 };
 
 // キーボード・マウス両対応入力状態
@@ -42,6 +42,6 @@ class UIBothInputState : public IUIInputModeState {
 public:
 	void HandleNavigation(UISelectionManager& manager, Input* input) override;
 	bool CheckConfirm(UISelectionManager& manager, Input* input) override;
-	UIInputMode GetModeId() const override { return UIInputMode::Both; }
+	UIInputMode GetModeId() const override { return UIInputMode::kBoth; }
 };
-} // namespace DawnEngine
+} // namespace dawnEngine

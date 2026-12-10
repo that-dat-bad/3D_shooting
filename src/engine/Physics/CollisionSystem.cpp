@@ -1,6 +1,6 @@
 #include "CollisionSystem.h"
 
-namespace DawnEngine {
+namespace dawnEngine {
 
 void CollisionSystem::UpdateAll() {
 	// 3D判定を先に実行
@@ -13,4 +13,4 @@ void CollisionSystem::ClearAll() {
 	manager3d_.Clear();
 	manager2d_.Clear();
 }
-} // namespace DawnEngine
+} // namespace dawnEngine

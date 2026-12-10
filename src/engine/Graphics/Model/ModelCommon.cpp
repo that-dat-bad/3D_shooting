@@ -4,7 +4,7 @@
 #include "../System/SrvManager.h"
 #include <cassert>
 
-namespace DawnEngine {
+namespace dawnEngine {
 
 void ModelCommon::Initialize(DirectXCommon* dxCommon, SrvManager* srvManager) {
 	dxCommon_ = dxCommon;
@@ -94,4 +94,4 @@ void ModelCommon::CreateSkinningPipeline() {
 	hr = device->CreateComputePipelineState(&psoDesc, IID_PPV_ARGS(&skinningPipelineState_));
 	assert(SUCCEEDED(hr));
 }
-} // namespace DawnEngine
+} // namespace dawnEngine

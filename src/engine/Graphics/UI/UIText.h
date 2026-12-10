@@ -4,7 +4,7 @@
 #include <memory>
 #include "../Sprite/Sprite.h"
 
-namespace DawnEngine {
+namespace dawnEngine {
 
 class SpriteCommon;
 
@@ -39,8 +39,7 @@ public:
 	// 2層ドロップシャドウの設定
 	void SetDualDropShadow(bool enable,
 		const Vector2& innerOffset = { 1.2f, 1.5f }, const Vector4& innerColor = { 0.02f, 0.04f, 0.08f, 0.62f },
-		const Vector2& outerOffset = { 2.2f, 2.8f }, const Vector4& outerColor = { 0.02f, 0.04f, 0.08f, 0.34f })
-	{
+		const Vector2& outerOffset = { 2.2f, 2.8f }, const Vector4& outerColor = { 0.02f, 0.04f, 0.08f, 0.34f }) {
 		hasDropShadow_ = enable;
 		shadowOffset_ = innerOffset;
 		shadowColor_ = innerColor;
@@ -82,4 +81,4 @@ private:
 	float outlineThickness_ = 1.0f;
 	Vector4 outlineColor_ = {0.0f, 0.0f, 0.0f, 1.0f};
 };
-} // namespace DawnEngine
+} // namespace dawnEngine

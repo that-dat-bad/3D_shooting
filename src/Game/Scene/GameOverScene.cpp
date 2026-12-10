@@ -20,14 +20,14 @@
 #ifdef USE_IMGUI
 #include "../../../external/imgui/imgui.h"
 #endif
-using namespace DawnEngine;
+using namespace dawnEngine;
 
 // 画面サイズ定数
 static constexpr float kScreenWidth = static_cast<float>(WinApp::kClientWidth);
 static constexpr float kScreenHeight = static_cast<float>(WinApp::kClientHeight);
 
 GameOverScene::GameOverScene() {
-	sceneID = SCENE::GAMEOVER;
+	sSceneId_ = SceneId::kGameOver;
 }
 
 GameOverScene::~GameOverScene() {
@@ -209,7 +209,7 @@ void GameOverScene::Initialize() {
 #ifdef _DEBUG
 	auto tStart = std::chrono::high_resolution_clock::now();
 #endif
-	sceneID = SCENE::GAMEOVER;
+	sSceneId_ = SceneId::kGameOver;
 	SetOSCursorVisible(false);
 	Input::GetInstance()->UnlockCursor();
 	selectionManager_.Clear();
@@ -353,7 +353,7 @@ void GameOverScene::Update() {
 
 		if (retryGlitchTimer_ >= 0.70f) {
 			postEffect->ClearActiveEffects();
-			sceneID = SCENE::STAGE;
+			sSceneId_ = SceneId::kStage;
 			return;
 		}
 	}
@@ -376,7 +376,7 @@ void GameOverScene::Update() {
 		if (rebootTimer_ >= 0.65f) {
 			postEffect->ClearActiveEffects();
 			GameResult::GetInstance().titleEntryReason = TitleEntryReason::RebootFromGameOver;
-			sceneID = SCENE::TITLE;
+			sSceneId_ = SceneId::kTitle;
 			return;
 		}
 	} else {

@@ -12,9 +12,9 @@
 #include "../../engine/Graphics/Model/Object3d.h"
 #include "../../engine/base/Math/MyMath.h"
 
-namespace DawnEngine { class Object3dCommon; }
-namespace DawnEngine { class Camera; }
-namespace DawnEngine { class Model; }
+namespace dawnEngine { class Object3dCommon; }
+namespace dawnEngine { class Camera; }
+namespace dawnEngine { class Model; }
 
 // 地形の描画モード
 enum class TerrainMode {
@@ -27,7 +27,7 @@ struct TerrainLodMesh {
 	uint32_t lodLevel = 0;       // LODレベル
 	float switchDistance = 0.0f; // 切り替え距離
 	std::string fullPath;        // ModelManagerキー
-	DawnEngine::Model* model = nullptr;      // モデル参照（実体はModelManager管理）
+	dawnEngine::Model* model = nullptr;      // モデル参照（実体はModelManager管理）
 	uint32_t triangleCount = 0;  // 三角形数
 	Vector4 originalBaseColor = { 1.0f, 1.0f, 1.0f, 1.0f };
 };
@@ -74,11 +74,11 @@ struct TerrainChunk {
 	int currentLodIndex = 0;
 
 	// 飛行場整地前の元頂点配列 (LOD別・遅延スナップショット)
-	std::vector<std::vector<DawnEngine::Model::VertexData>> baseLodVertices;
+	std::vector<std::vector<dawnEngine::Model::VertexData>> baseLodVertices;
 	bool isGradedByAirfield = false;
 
 	// 描画用オブジェクト（LOD切替時は Model* を差し替える）
-	std::unique_ptr<DawnEngine::Object3d> object3d;
+	std::unique_ptr<dawnEngine::Object3d> object3d;
 
 	bool isLoaded = false;
 	bool isVisible = false;
@@ -98,8 +98,8 @@ public:
 	// camera: 描画カメラ
 	// terrainPath: .terrain / chunks_info.json / .obj のいずれか
 	void Initialize(
-		DawnEngine::Object3dCommon* object3dCommon,
-		DawnEngine::Camera* camera,
+		dawnEngine::Object3dCommon* object3dCommon,
+		dawnEngine::Camera* camera,
 		const std::string& terrainPath = "Resources/terrains/demo2/chunks.terrain");
 
 	// .terrain パッケージから直接読み込み（未存在時は同階層の chunks_info.json へフォールバック）
@@ -115,12 +115,12 @@ public:
 	// 更新
 	// viewerPos: 視点座標
 	// overrideCamera: 指定時はアクティブカメラの代わりにこのカメラを使用
-	void Update(const Vector3& viewerPos, DawnEngine::Camera* overrideCamera = nullptr);
+	void Update(const Vector3& viewerPos, dawnEngine::Camera* overrideCamera = nullptr);
 
 	// 描画
 	void Draw();
-	void DrawContourMap(DawnEngine::Camera* cam);
-	void SetCamera(DawnEngine::Camera* cam) { camera_ = cam; }
+	void DrawContourMap(dawnEngine::Camera* cam);
+	void SetCamera(dawnEngine::Camera* cam) { camera_ = cam; }
 
 	// 終了処理
 	void Finalize();
@@ -234,7 +234,7 @@ private:
 	void LoadWaterFromJson(const std::string& jsonPath);
 	float GetEffectiveSwitchDistance(const TerrainChunk& chunk, int lodIndex) const;
 	void ApplyDebugLodColors(bool enable);
-	static void BuildChunkHeightGrid(TerrainChunk& chunk, const DawnEngine::Model* model);
+	static void BuildChunkHeightGrid(TerrainChunk& chunk, const dawnEngine::Model* model);
 
 	TerrainMode mode_ = TerrainMode::Chunked;
 	std::string singleMeshPath_ = "Resources/terrains/demo.obj";
@@ -244,11 +244,11 @@ private:
 	TerrainPackageHeader packageHeader_{};
 	uint32_t maxLodCount_ = 1;
 
-	std::unique_ptr<DawnEngine::Object3d> singleMeshObject_;
+	std::unique_ptr<dawnEngine::Object3d> singleMeshObject_;
 	std::vector<TerrainChunk> chunks_;
 
-	DawnEngine::Object3dCommon* object3dCommon_ = nullptr;
-	DawnEngine::Camera* camera_ = nullptr;
+	dawnEngine::Object3dCommon* object3dCommon_ = nullptr;
+	dawnEngine::Camera* camera_ = nullptr;
 
 	bool isLoaded_ = false;
 	bool isVisible_ = true;
@@ -283,8 +283,8 @@ private:
 	std::chrono::steady_clock::time_point lastWaterTick_{};
 	bool hasWaterTick_ = false;
 	std::vector<RiverSpline> rivers_;
-	std::unique_ptr<DawnEngine::Object3d> oceanObject_;
-	std::unique_ptr<DawnEngine::Object3d> riverObject_;
+	std::unique_ptr<dawnEngine::Object3d> oceanObject_;
+	std::unique_ptr<dawnEngine::Object3d> riverObject_;
 
 	// 飛行場メタ情報・適用済みキャッシュ
 	std::vector<AirfieldDefinition> terrainAirfields_;

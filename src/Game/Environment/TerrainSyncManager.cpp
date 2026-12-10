@@ -7,7 +7,7 @@
 #ifdef USE_IMGUI
 #include "../../../external/imgui/imgui.h"
 #endif
-using namespace DawnEngine;
+using namespace dawnEngine;
 
 TerrainSyncManager* TerrainSyncManager::GetInstance() {
 	static TerrainSyncManager instance;

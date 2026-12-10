@@ -5,7 +5,7 @@
 #include "../../../external/DirectXTex/DirectXTex.h"
 #include "../../../external/DirectXTex/d3dx12.h"
 
-namespace DawnEngine {
+namespace dawnEngine {
 
 struct ID3D12Resource;
 struct D3D12_CPU_DESCRIPTOR_HANDLE;
@@ -19,4 +19,4 @@ struct TextureAsset {
 	D3D12_GPU_DESCRIPTOR_HANDLE gpuHandle;
 	DirectX::TexMetadata metadata;
 };
-} // namespace DawnEngine
+} // namespace dawnEngine

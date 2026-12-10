@@ -1,7 +1,7 @@
 #include "ImGuiManager.h"
 #include "../Graphics/System/SrvManager.h" 
 
-namespace DawnEngine {
+namespace dawnEngine {
 
 void ImGuiManager::Initialize([[maybe_unused]]WinApp* winApp, [[maybe_unused]] DirectXCommon* dxCommon, [[maybe_unused]] SrvManager* srvManager) {
 #ifdef USE_IMGUI
@@ -24,7 +24,7 @@ void ImGuiManager::Initialize([[maybe_unused]]WinApp* winApp, [[maybe_unused]] D
 		dxCommon_->GetDevice(),
 		DirectXCommon::kSwapChainBufferCount_,
 		dxCommon_->GetRTVFormat(),
-		srvManager_->descriptorHeap_.Get(), // SRVヒープ
+		srvManager_->GetDescriptorHeap(), // SRVヒープ
 		srvManager_->GetCPUDescriptorHandle(index), // CPUハンドル
 		srvManager_->GetGPUDescriptorHandle(index)  // GPUハンドル
 	);
@@ -56,4 +56,4 @@ void ImGuiManager::Finalize() {
 	ImGui::DestroyContext();
 #endif // USE_IMGUI
 }
-} // namespace DawnEngine
+} // namespace dawnEngine

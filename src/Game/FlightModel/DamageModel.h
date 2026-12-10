@@ -6,7 +6,7 @@
 #include "AircraftMeshCollider.h"
 #include "GroundSurface.h"
 
-namespace DawnEngine { class Model; }
+namespace dawnEngine { class Model; }
 
 // ============================================================
 // パーツ定義
@@ -117,7 +117,7 @@ public:
 
 	// メッシュコライダー構築＆部位ボックス自動フィット
 	bool BuildMeshCollider(
-		const DawnEngine::Model* model,
+		const dawnEngine::Model* model,
 		const MyMath::Vector3& baseRotation = { 0.0f, 3.14159265358979323846f, 0.0f }
 	);
 	const AircraftMeshCollider& GetMeshCollider() const { return meshCollider_; }
@@ -230,7 +230,7 @@ public:
 	// パーツ状態の取得
 	// ============================================================
 
-	const DamagePartState& GetPartState(DamagePart part) const { return partStates_[static_cast<int>(part)]; }
+	const DamagePartState& GetPartState(DamagePart part) const { return partStates_[static_cast<int32_t>(part)]; }
 	bool IsPartDestroyed(DamagePart part) const { return GetPartState(part).HasFlag(PartStatus::Destroyed); }
 	bool IsPartOnFire(DamagePart part) const { return GetPartState(part).HasFlag(PartStatus::OnFire); }
 	bool IsPartLeaking(DamagePart part) const { return GetPartState(part).HasFlag(PartStatus::Leaking); }
@@ -262,7 +262,7 @@ public:
 	static const char* GetPartName(DamagePart part);
 	const std::vector<SubColliderDef>& GetSubColliders() const { return subColliders_; }
 
-	static constexpr int kPartCount = static_cast<int>(DamagePart::Count);
+	static constexpr int32_t kPartCount = static_cast<int32_t>(DamagePart::Count);
 
 private:
 	// 連鎖ダメージ適用

@@ -14,7 +14,7 @@
 #include "GPUParticleTypes.h"
 #include "ParticleManager.h"
 
-namespace DawnEngine {
+namespace dawnEngine {
 
 /// <summary>
 /// GPU駆動型パーティクルシステム管理クラス（65,536粒子 Compute + 2バケット ExecuteIndirect）
@@ -31,8 +31,8 @@ public:
 	static constexpr size_t kPerFrameCbAlignment = GPUParticleConstants::kPerFrameCbAlignment;
 	static constexpr uint32_t kParticleFlagFadeOut = GPUParticleFlags::kFadeOut;
 
-	using ParticleCS = DawnEngine::ParticleCS;
-	using GpuEmitRequest = DawnEngine::GpuEmitRequest;
+	using ParticleCS = dawnEngine::ParticleCS;
+	using GpuEmitRequest = dawnEngine::GpuEmitRequest;
 
 	static GPUParticleManager* GetInstance();
 
@@ -102,7 +102,7 @@ private:
 	GPUParticleManager(const GPUParticleManager&) = delete;
 	GPUParticleManager& operator=(const GPUParticleManager&) = delete;
 
-	static std::unique_ptr<GPUParticleManager> instance_;
+	static std::unique_ptr<GPUParticleManager> sInstance_;
 
 	DirectXCommon* dxCommon_ = nullptr;
 	SrvManager* srvManager_ = nullptr;
@@ -229,4 +229,4 @@ private:
 	float guiEmitRadius_ = 5.0f;
 	float guiEmitFrequency_ = 0.0f;
 };
-} // namespace DawnEngine
+} // namespace dawnEngine

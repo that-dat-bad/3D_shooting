@@ -2,7 +2,7 @@
 #include "../Environment/TerrainChunkManager.h"
 #include <filesystem>
 #include <algorithm>
-using namespace DawnEngine;
+using namespace dawnEngine;
 
 MissionSyncManager* MissionSyncManager::GetInstance() {
 	static MissionSyncManager instance;

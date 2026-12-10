@@ -24,12 +24,12 @@ public:
 	// aircraftPosition: 機体座標
 	// aircraftRotation: 機体回転
 	// camera: カメラ
-	void Draw(const MyMath::Vector3& aircraftPosition, const MyMath::Vector3& aircraftRotation, DawnEngine::Camera* camera);
+	void Draw(const MyMath::Vector3& aircraftPosition, const MyMath::Vector3& aircraftRotation, dawnEngine::Camera* camera);
 
 	// 描画
 	// aircraftWorldMatrix: ワールド行列
 	// camera: カメラ
-	void Draw(const MyMath::Matrix4x4& aircraftWorldMatrix, DawnEngine::Camera* camera);
+	void Draw(const MyMath::Matrix4x4& aircraftWorldMatrix, dawnEngine::Camera* camera);
 
 	// ========================================================
 	// パラメータカスタマイズ
@@ -83,7 +83,7 @@ public:
 
 private:
 	// ノズル個別描画
-	void DrawSingleNozzle(const MyMath::Matrix4x4& nozzleWorldMatrix, DawnEngine::Camera* camera);
+	void DrawSingleNozzle(const MyMath::Matrix4x4& nozzleWorldMatrix, dawnEngine::Camera* camera);
 
 	// ノズル設定
 	bool isTwinEngine_ = true;

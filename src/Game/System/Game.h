@@ -57,17 +57,13 @@ public:
 	bool IsEndRequest() const { return endRequest_; }
 
 private:
-	std::unique_ptr<DawnEngine::WinApp> winApp = nullptr;
-	std::unique_ptr<DawnEngine::SrvManager> srvManager = nullptr;
-	std::unique_ptr<DawnEngine::ImGuiManager> imguiManager = nullptr;
-
-
-
-
+	std::unique_ptr<dawnEngine::WinApp> winApp_ = nullptr;
+	std::unique_ptr<dawnEngine::SrvManager> srvManager_ = nullptr;
+	std::unique_ptr<dawnEngine::ImGuiManager> imguiManager_ = nullptr;
 
 	// ゲーム終了フラグ
 	bool endRequest_ = false;
 
-	//シーン管理
-	std::unique_ptr<SceneManager> sceneManager = nullptr;
+	// シーン管理
+	std::unique_ptr<SceneManager> sceneManager_ = nullptr;
 };

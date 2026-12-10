@@ -8,7 +8,7 @@
 #include <memory>
 #include "../Sprite/Sprite.h"
 
-namespace DawnEngine {
+namespace dawnEngine {
 
 class SpriteCommon;
 
@@ -51,7 +51,7 @@ public:
 	bool IsClicked() const { return isClicked_; }
 
 	// 状態取得
-	State GetState() const { return currentState_ ? currentState_->GetStateId() : State::Normal; }
+	State GetState() const { return currentState_ ? currentState_->GetStateId() : State::kNormal; }
 
 	// 状態遷移 (State Pattern)
 	void ChangeState(std::unique_ptr<IUIButtonState> nextState);
@@ -138,4 +138,4 @@ private:
 	bool enablePromptDecorators_ = true;
 	float promptBlinkTimer_ = 0.0f;
 };
-} // namespace DawnEngine
+} // namespace dawnEngine

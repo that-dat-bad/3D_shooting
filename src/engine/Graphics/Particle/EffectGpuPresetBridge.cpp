@@ -13,7 +13,7 @@
 
 using namespace MyMath;
 
-namespace DawnEngine {
+namespace dawnEngine {
 
 namespace {
 	GPUParticleShape ParseShapeType(const std::string& raw) {
@@ -324,4 +324,4 @@ void EffectGpuPresetBridge::DrawImGuiControls(EffectParticleLayer& layer) {
 	}
 }
 #endif
-} // namespace DawnEngine
+} // namespace dawnEngine

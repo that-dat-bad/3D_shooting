@@ -6,15 +6,15 @@
 #include <algorithm>
 #include <cmath>
 #include <random>
-using namespace DawnEngine;
+using namespace dawnEngine;
 
-std::unique_ptr<DebrisManager> DebrisManager::instance_ = nullptr;
+std::unique_ptr<DebrisManager> DebrisManager::sInstance_ = nullptr;
 
 DebrisManager* DebrisManager::GetInstance() {
-	if (!instance_) {
-		instance_ = std::make_unique<DebrisManager>(PassKey{});
+	if (!sInstance_) {
+		sInstance_ = std::make_unique<DebrisManager>(PassKey{});
 	}
-	return instance_.get();
+	return sInstance_.get();
 }
 
 namespace {

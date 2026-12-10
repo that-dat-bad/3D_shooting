@@ -4,7 +4,7 @@
 #include <algorithm>
 #include <cctype>
 
-namespace DawnEngine {
+namespace dawnEngine {
 
 std::string ConfigFile::Trim(const std::string& str) {
 	size_t first = str.find_first_not_of(" \t\r\n");
@@ -191,4 +191,4 @@ bool ConfigFile::HasKey(const std::string& section, const std::string& key) cons
 std::vector<std::string> ConfigFile::GetSections() const {
 	return sectionOrder_;
 }
-} // namespace DawnEngine
+} // namespace dawnEngine

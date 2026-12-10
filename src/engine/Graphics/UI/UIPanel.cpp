@@ -2,7 +2,7 @@
 #include "../Sprite/SpriteCommon.h"
 #include "../System/TextureManager.h"
 
-namespace DawnEngine {
+namespace dawnEngine {
 
 void UIPanel::Initialize(SpriteCommon* spriteCommon) {
 	spriteCommon_ = spriteCommon;
@@ -33,4 +33,4 @@ void UIPanel::Draw() {
 		backgroundSprite_->Draw();
 	}
 }
-} // namespace DawnEngine
+} // namespace dawnEngine

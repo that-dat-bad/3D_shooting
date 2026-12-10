@@ -2,7 +2,7 @@
 #include<cassert>
 #include "DirectXCommon.h"
 
-namespace DawnEngine {
+namespace dawnEngine {
 
 void SrvManager::Initialize(DirectXCommon* dxCommon) {
 	dxCommon_ = dxCommon;
@@ -37,10 +37,8 @@ uint32_t SrvManager::Allocate() {
 	return index;
 }
 
-bool SrvManager::CanAllocate() const
-{
-	if (useIndex_<kMaxSRVCount_)
-	{
+bool SrvManager::CanAllocate() const {
+	if (useIndex_<kMaxSRVCount_) {
 		return true;
 	}
 	return false;
@@ -104,9 +102,8 @@ void SrvManager::CreateUAVforStructuredBuffer(uint32_t srvIndex, ID3D12Resource*
 	dxCommon_->GetDevice()->CreateUnorderedAccessView(pResource, nullptr, &uavDesc, GetCPUDescriptorHandle(srvIndex));
 }
 
-void SrvManager::Finalize()
-{
+void SrvManager::Finalize() {
 	descriptorHeap_.Reset();
 	useIndex_ = 0;
 }
-} // namespace DawnEngine
+} // namespace dawnEngine

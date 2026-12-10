@@ -10,36 +10,31 @@
 #include <chrono>
 #include <algorithm>
 
-namespace DawnEngine {
+namespace dawnEngine {
 
-std::unique_ptr<ModelManager> ModelManager::instance_ = nullptr;
+std::unique_ptr<ModelManager> ModelManager::sInstance_ = nullptr;
 
 ModelManager::ModelManager() = default;
 ModelManager::~ModelManager() = default;
 
-ModelManager* ModelManager::GetInstance()
-{
-	if (instance_ == nullptr) {
-		instance_ = std::make_unique<ModelManager>();
+ModelManager* ModelManager::GetInstance() {
+	if (sInstance_ == nullptr) {
+		sInstance_ = std::make_unique<ModelManager>();
 	}
-	return instance_.get();
+	return sInstance_.get();
 }
 
-void ModelManager::Initialize(DirectXCommon* dxCommon, SrvManager* srvManager)
-{
+void ModelManager::Initialize(DirectXCommon* dxCommon, SrvManager* srvManager) {
 	modelCommon_ = std::make_unique<ModelCommon>();
 	modelCommon_->Initialize(dxCommon, srvManager);
 }
 
-void ModelManager::Finalize()
-{
-	instance_.reset();
+void ModelManager::Finalize() {
+	sInstance_.reset();
 }
 
-void ModelManager::LoadModel(const std::string& filePath)
-{
-	if (models_.contains(filePath))
-	{
+void ModelManager::LoadModel(const std::string& filePath) {
+	if (models_.contains(filePath)) {
 		return;
 	}
 	
@@ -59,8 +54,7 @@ void ModelManager::LoadModel(const std::string& filePath)
 	models_.insert(std::make_pair(filePath, std::move(model)));
 }
 
-void ModelManager::LoadModelsParallel(const std::vector<std::string>& filePaths, bool useFastObjLoader)
-{
+void ModelManager::LoadModelsParallel(const std::vector<std::string>& filePaths, bool useFastObjLoader) {
 	std::vector<std::string> toLoad;
 	for (const auto& path : filePaths) {
 		if (!models_.contains(path)) {
@@ -123,10 +117,8 @@ void ModelManager::LoadModelsParallel(const std::vector<std::string>& filePaths,
 	lastParallelWorkerCount_ = static_cast<uint32_t>(workerCount);
 }
 
-Model* ModelManager::FindModel(const std::string& filePath)
-{
-	if (models_.contains(filePath))
-	{
+Model* ModelManager::FindModel(const std::string& filePath) {
+	if (models_.contains(filePath)) {
 		//読み込みモデルを戻り値としてreturn
 		return models_.at(filePath).get();
 	}
@@ -135,8 +127,7 @@ Model* ModelManager::FindModel(const std::string& filePath)
 	return nullptr;
 }
 
-Model::Animation ModelManager::LoadAnimation(const std::string& filePath)
-{
+Model::Animation ModelManager::LoadAnimation(const std::string& filePath) {
 	std::string fullPath;
 	if (std::filesystem::exists(filePath)) {
 		fullPath = filePath;
@@ -146,8 +137,7 @@ Model::Animation ModelManager::LoadAnimation(const std::string& filePath)
 	return Model::LoadAnimationFile("", fullPath,"");
 }
 
-std::vector<std::string> ModelManager::LoadAnimationNames(const std::string& filePath)
-{
+std::vector<std::string> ModelManager::LoadAnimationNames(const std::string& filePath) {
 	std::string fullPath;
 	if (std::filesystem::exists(filePath)) {
 		fullPath = filePath;
@@ -156,4 +146,4 @@ std::vector<std::string> ModelManager::LoadAnimationNames(const std::string& fil
 	}
 	return Model::LoadAnimationNames("", fullPath);
 }
-} // namespace DawnEngine
+} // namespace dawnEngine
