@@ -2,6 +2,7 @@
 #include <cmath>
 
 using namespace MyMath;
+using namespace DawnEngine;
 
 namespace {
 	// 直交正規基底からクォータニオンを計算

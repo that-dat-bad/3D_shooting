@@ -6,6 +6,7 @@
 #ifdef USE_IMGUI
 #include "../../../external/imgui/imgui.h"
 #endif
+using namespace DawnEngine;
 
 void MissionEditorScene::Initialize() {
 	sceneID = SCENE::MISSION_EDITOR;

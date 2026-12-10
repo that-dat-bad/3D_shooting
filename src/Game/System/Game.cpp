@@ -12,6 +12,7 @@
 #include "../Scene/TitleScene.h"
 #include "HitchDetector.h"
 #include "../Audio/GameSound.h"
+using namespace DawnEngine;
 
 
 

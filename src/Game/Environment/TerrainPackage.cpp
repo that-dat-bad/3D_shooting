@@ -5,6 +5,7 @@
 #include <fstream>
 #include <limits>
 #include <Windows.h>
+using namespace DawnEngine;
 
 namespace {
 	constexpr char kWaterMagic[4] = { 'W', 'A', 'T', 'R' };

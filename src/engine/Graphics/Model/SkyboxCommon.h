@@ -6,6 +6,8 @@
 #include "../System/BlendMode.h"
 #include <memory>
 
+namespace DawnEngine {
+
 class DirectXCommon;
 class SrvManager;
 
@@ -53,3 +55,4 @@ private:
 	// グラフィックパイプラインの生成
 	void CreateGraphicsPipeline(DirectXCommon* dxCommon);
 };
+} // namespace DawnEngine

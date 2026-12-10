@@ -3,6 +3,7 @@
 #include <unordered_set>
 
 using namespace TitleSceneInternal;
+using namespace DawnEngine;
 
 namespace {
 bool IsForbiddenLineStart(const std::string& ch) {

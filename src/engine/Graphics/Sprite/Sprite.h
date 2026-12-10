@@ -7,6 +7,8 @@ using namespace MyMath;
 #include<string>
 
 #include "../System/BlendMode.h"
+
+namespace DawnEngine {
 class SpriteCommon;
 class DirectXCommon;
 
@@ -21,7 +23,7 @@ public:
 	/// </summary>
 	/// <param name="spriteCommon">SpriteCommonポインタ</param>
 	/// <param name="textureFilePath">テクスチャのファイルパス</param>
-	void Initialize(SpriteCommon* spriteCommon, std::string textureFilePath = "");
+	void Initialize(SpriteCommon* spriteCommon, const std::string& textureFilePath = "");
 
 	/// <summary>
 	/// 毎フレームの更新処理
@@ -37,7 +39,7 @@ public:
 	/// テクスチャの変更
 	/// </summary>
 	/// <param name="textureFilePath">新しいテクスチャパス</param>
-	void ChangeTexture(std::string textureFilePath);
+	void ChangeTexture(const std::string& textureFilePath);
 
 	//--アクセッサ--//
 	//---セッター---//
@@ -120,3 +122,4 @@ private:
 	Vector2 size_ = { 100.0f,100.0f };
 	BlendMode blendMode_ = BlendMode::kNormal;
 };
+} // namespace DawnEngine

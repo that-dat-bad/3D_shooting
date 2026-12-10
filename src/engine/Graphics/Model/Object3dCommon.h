@@ -7,6 +7,8 @@
 #include "../../engine/base/Math/MyMath.h"
 #include <memory> 
 
+namespace DawnEngine {
+
 class DirectXCommon;
 class Camera;
 using namespace MyMath;
@@ -138,3 +140,4 @@ private:
 	//グラフィックパイプラインの生成
 	void CreateGraphicsPipeline(DirectXCommon* dxCommon);
 };
+} // namespace DawnEngine

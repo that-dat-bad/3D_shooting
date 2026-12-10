@@ -4,6 +4,8 @@
 #include "../../io/Input.h"
 #include "../../Audio/AudioManager.h"
 
+namespace DawnEngine {
+
 namespace {
 
 void NavigateKeyboardGamepad(UISelectionManager& manager, Input* input) {
@@ -138,3 +140,4 @@ void UISelectionManager::Update() {
 		buttons_[selectedIndex_]->Click();
 	}
 }
+} // namespace DawnEngine

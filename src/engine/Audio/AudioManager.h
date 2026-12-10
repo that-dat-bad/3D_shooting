@@ -10,6 +10,8 @@
 
 #pragma comment(lib, "xaudio2.lib")
 
+namespace DawnEngine {
+
 struct ChunkHeader {
 	char id[4];
 	int32_t size;
@@ -139,3 +141,4 @@ private:
 	// 内部: SourceVoice を作成して再生する共通処理
 	VoiceHandle PlayInternal(const SoundData& soundData, bool loop, float volume, float pitch);
 };
+} // namespace DawnEngine

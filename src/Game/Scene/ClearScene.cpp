@@ -24,6 +24,7 @@
 #ifdef USE_IMGUI
 #include "../../../external/imgui/imgui.h"
 #endif
+using namespace DawnEngine;
 
 // 画面サイズ定数
 static constexpr float kScreenWidth = static_cast<float>(WinApp::kClientWidth);

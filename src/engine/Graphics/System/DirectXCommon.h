@@ -3,8 +3,6 @@
 #include <dxgi1_6.h>
 #include <wrl.h>
 #include"../../engine/base/WinApp.h"
-
-class SrvManager;
 #include <array>
 #include <dxcapi.h>
 #pragma comment(lib, "dxcompiler.lib")
@@ -17,6 +15,10 @@ class SrvManager;
 #include <vector>
 #include "../base/Math/MyMath.h"
 using namespace MyMath;
+
+namespace DawnEngine {
+
+class SrvManager;
 
 /// <summary>
 /// DirectX12基盤管理クラス
@@ -239,3 +241,4 @@ private:
 
 	void UpdateFixFPS();
 };
+} // namespace DawnEngine

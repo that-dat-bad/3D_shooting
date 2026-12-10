@@ -2,6 +2,8 @@
 #include <cmath>
 #include "PrimitiveGenerator.h"
 
+namespace DawnEngine {
+
 std::vector<PrimitiveModel::VertexData> PrimitiveGenerator::CreateRing(int segments, float innerR, float outerR) {
 	std::vector<PrimitiveModel::VertexData> vertices;
 	float angleStep = (2.0f * float(M_PI)) / segments;
@@ -117,3 +119,4 @@ std::vector<PrimitiveModel::VertexData> PrimitiveGenerator::CreateCone(int segme
 
 	return vertices;
 }
+} // namespace DawnEngine

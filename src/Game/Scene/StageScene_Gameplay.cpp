@@ -3,6 +3,7 @@
 
 using namespace MyMath;
 using namespace StageSceneInternal;
+using namespace DawnEngine;
 
 // ============================================================
 // プレイヤー入力・操縦更新

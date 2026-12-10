@@ -6,6 +6,7 @@
 #include <cmath>
 
 using namespace MyMath;
+using namespace DawnEngine;
 
 void RadioCommunicator::Initialize(SpriteCommon* spriteCommon) {
 	spriteCommon_ = spriteCommon;

@@ -3,6 +3,8 @@
 #include <unordered_map>
 #include <vector>
 
+namespace DawnEngine {
+
 // CFG/INI設定ファイルパーサー
 class ConfigFile {
 public:
@@ -54,3 +56,4 @@ private:
 	std::vector<std::string> sectionOrder_;
 	std::unordered_map<std::string, std::vector<std::string>> keyOrder_;
 };
+} // namespace DawnEngine

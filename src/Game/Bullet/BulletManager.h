@@ -3,7 +3,7 @@
 #include <cstdint>
 #include "Bullet.h"
 
-class Camera;
+namespace DawnEngine { class Camera; }
 
 // 弾丸マネージャー
 class BulletManager {
@@ -19,7 +19,7 @@ public:
 	void Update(float dt);
 
 	// 描画
-	void Draw(Camera* camera);
+	void Draw(DawnEngine::Camera* camera);
 
 	// 弾丸生成
 	// position : 発射位置
@@ -39,7 +39,7 @@ private:
 		const MyMath::Vector3& p1,
 		const MyMath::Vector3& p2,
 		int segmentIndex,
-		Camera* camera,
+		DawnEngine::Camera* camera,
 		uint32_t texIndex
 	);
 

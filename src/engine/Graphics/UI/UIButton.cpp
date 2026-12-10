@@ -9,6 +9,18 @@
 #include <algorithm>
 #include <cmath>
 
+namespace DawnEngine {
+
+namespace {
+	constexpr float kFrameDeltaTime = 1.0f / 60.0f;
+	constexpr float kPromptBlinkPeriod = 0.36f;
+	constexpr float kPromptBlinkOnDuration = 0.18f;
+	constexpr float kPromptLeftOffset = 24.0f;
+	constexpr float kPromptMinLeftMargin = 8.0f;
+	constexpr float kPromptCursorOffset = 6.0f;
+	constexpr float kCenterAlignFactor = 0.5f;
+}
+
 UIButton::UIButton() {
 	currentState_ = std::make_unique<UIButtonNormalState>();
 }
@@ -166,7 +178,7 @@ void UIButton::Update() {
 	if (!isVisible_ || !isActive_) return;
 
 	isClicked_ = false;
-	promptBlinkTimer_ += 1.0f / 60.0f;
+	promptBlinkTimer_ += kFrameDeltaTime;
 
 	// マウスホバー・押下判定
 	bool mouseInside = IsMouseInside();
@@ -227,29 +239,29 @@ void UIButton::DrawSelectedPromptDecoration() const {
 			Vector2 textSize = tr->CalculateTextSize(fontName, label_, fontSize_);
 
 			float btnLeft = position_.x - size_.x * anchorPoint_.x;
-			float textCenterY = position_.y + size_.y * (0.5f - anchorPoint_.y) + textOffset_.y;
+			float textCenterY = position_.y + size_.y * (kCenterAlignFactor - anchorPoint_.y) + textOffset_.y;
 
 			// 1. 左側余白の ">>"
 			float promptX = 0.0f;
 			if (textAlignment_ == TextAlignment::Left) {
-				promptX = btnLeft + (std::max)(8.0f, leftPadding_ - 24.0f);
+				promptX = btnLeft + (std::max)(kPromptMinLeftMargin, leftPadding_ - kPromptLeftOffset);
 			} else {
-				float textCenterX = position_.x + size_.x * (0.5f - anchorPoint_.x) + textOffset_.x;
-				promptX = textCenterX - textSize.x * 0.5f - 24.0f;
+				float textCenterX = position_.x + size_.x * (kCenterAlignFactor - anchorPoint_.x) + textOffset_.x;
+				promptX = textCenterX - textSize.x * kCenterAlignFactor - kPromptLeftOffset;
 			}
-			tr->Print(fontName, ">>", promptX, textCenterY, fontSize_, selectedTextColor_, { 0.0f, 0.5f });
+			tr->Print(fontName, ">>", promptX, textCenterY, fontSize_, selectedTextColor_, { 0.0f, kCenterAlignFactor });
 
 			// 2. テキスト末尾の点滅カーソル "_"
-			bool blink = (std::fmod(promptBlinkTimer_, 0.36f) < 0.18f);
+			bool blink = (std::fmod(promptBlinkTimer_, kPromptBlinkPeriod) < kPromptBlinkOnDuration);
 			if (blink) {
 				float cursorX = 0.0f;
 				if (textAlignment_ == TextAlignment::Left) {
-					cursorX = btnLeft + leftPadding_ + textOffset_.x + textSize.x + 6.0f;
+					cursorX = btnLeft + leftPadding_ + textOffset_.x + textSize.x + kPromptCursorOffset;
 				} else {
-					float textCenterX = position_.x + size_.x * (0.5f - anchorPoint_.x) + textOffset_.x;
-					cursorX = textCenterX + textSize.x * 0.5f + 6.0f;
+					float textCenterX = position_.x + size_.x * (kCenterAlignFactor - anchorPoint_.x) + textOffset_.x;
+					cursorX = textCenterX + textSize.x * kCenterAlignFactor + kPromptCursorOffset;
 				}
-				tr->Print(fontName, "_", cursorX, textCenterY, fontSize_, selectedTextColor_, { 0.0f, 0.5f });
+				tr->Print(fontName, "_", cursorX, textCenterY, fontSize_, selectedTextColor_, { 0.0f, kCenterAlignFactor });
 			}
 		}
 	}
@@ -287,3 +299,4 @@ void UIButton::Click() {
 		onClick_();
 	}
 }
+} // namespace DawnEngine

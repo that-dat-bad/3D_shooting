@@ -6,13 +6,13 @@
 #include <d3d12.h>
 #include<unordered_map>
 #include "../base/Math/MyMath.h"
+#include <memory>
 using namespace MyMath;
 
+namespace DawnEngine {
 
 class SrvManager;
 class DirectXCommon;
-
-#include <memory> 
 
 /// <summary>
 /// テクスチャ管理クラス
@@ -116,3 +116,4 @@ private:
 	uint32_t fallbackCubemapSrvIndex_ = 0;
 	void CreateFallbackWhiteCubemap();
 };
+} // namespace DawnEngine

@@ -1,6 +1,8 @@
 #pragma once
 #include <string>
 
+namespace DawnEngine {
+
 // タイプライター演出
 class TypewriterEffect {
 public:
@@ -60,3 +62,4 @@ private:
 	std::string cursorChar_ = "_";
 	float cursorBlinkRate_ = 12.0f;
 };
+} // namespace DawnEngine

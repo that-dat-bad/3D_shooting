@@ -5,7 +5,7 @@
 #include "../../engine/Physics/CollisionConfig.h"
 
 // 弾丸
-class Bullet : public ICollisionBody3D {
+class Bullet : public DawnEngine::ICollisionBody3D {
 public:
 	Bullet() = default;
 	~Bullet() = default;
@@ -36,17 +36,17 @@ public:
 	int GetHistoryCount() const { return historyCount_; }
 
 	// コライダー取得
-	SphereCollider GetCollider() const;
+	DawnEngine::SphereCollider GetCollider() const;
 
 	// === ICollisionBody3D 実装 ===
-	SphereCollider GetSphereCollider() const override { return GetCollider(); }
+	DawnEngine::SphereCollider GetSphereCollider() const override { return GetCollider(); }
 	uint32_t GetCollisionAttribute() const override {
-		return isEnemyBullet_ ? CollisionAttribute::kEnemyBullet : CollisionAttribute::kPlayerBullet;
+		return isEnemyBullet_ ? DawnEngine::CollisionAttribute::kEnemyBullet : DawnEngine::CollisionAttribute::kPlayerBullet;
 	}
 	uint32_t GetCollisionMask() const override {
-		return isEnemyBullet_ ? CollisionMask::kEnemyBullet : CollisionMask::kPlayerBullet;
+		return isEnemyBullet_ ? DawnEngine::CollisionMask::kEnemyBullet : DawnEngine::CollisionMask::kPlayerBullet;
 	}
-	void OnCollision(ICollisionBody3D* other) override;
+	void OnCollision(DawnEngine::ICollisionBody3D* other) override;
 	bool IsCollisionActive() const override { return isAlive_; }
 
 private:

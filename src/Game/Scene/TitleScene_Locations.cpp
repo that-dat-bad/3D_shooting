@@ -1,6 +1,7 @@
 #include "TitleSceneInternal.h"
 
 using namespace TitleSceneInternal;
+using namespace DawnEngine;
 
 void TitleScene::InitializeLocations3D(Camera* titleCamera, uint32_t duskSky, uint32_t whiteSky) {
 	ModelManager::GetInstance()->LoadModel("Resources/models/m21_wg.gltf");

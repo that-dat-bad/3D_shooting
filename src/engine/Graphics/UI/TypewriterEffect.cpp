@@ -1,6 +1,8 @@
 #include "TypewriterEffect.h"
 #include <cmath>
 
+namespace DawnEngine {
+
 TypewriterEffect::TypewriterEffect(const std::string& fullText, float charInterval, bool showCursor)
 	: charInterval_(charInterval), showCursor_(showCursor)
 {
@@ -108,3 +110,4 @@ std::string TypewriterEffect::GetUtf8Substr(const std::string& str, size_t charC
 	}
 	return str.substr(0, byteIdx);
 }
+} // namespace DawnEngine

@@ -3,6 +3,8 @@
 #include <cstdint>
 #include <string>
 
+namespace DawnEngine {
+
 /// <summary>
 /// Windowsアプリケーション管理クラス
 /// ウィンドウの生成やメッセージループの処理を行う
@@ -47,3 +49,4 @@ private:
 	HWND hwnd_ = nullptr;
 	WNDCLASS wc_{};
 };
+} // namespace DawnEngine

@@ -2,6 +2,8 @@
 #include <cstdint>
 #include "Collider.h"
 
+namespace DawnEngine {
+
 // ============================================================
 // 3D 衝突ボディ インターフェース
 // ============================================================
@@ -85,3 +87,4 @@ public:
 	/// <summary>広域判定通過後の詳細（メッシュ等）交差判定</summary>
 	virtual bool RefineCollision([[maybe_unused]] const ICollisionBody3D* other) const { return true; }
 };
+} // namespace DawnEngine

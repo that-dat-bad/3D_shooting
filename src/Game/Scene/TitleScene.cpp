@@ -2,6 +2,7 @@
 #include <chrono>
 
 using namespace TitleSceneInternal;
+using namespace DawnEngine;
 
 // 静的リソースキャッシュの実体定義
 TitleScene::TitleResourceCache TitleScene::s_cache_;

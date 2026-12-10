@@ -87,7 +87,7 @@ public:
 
 	// 初期化処理
 	// spriteCommon: SpriteCommonポインタ
-	void Initialize(SpriteCommon* spriteCommon);
+	void Initialize(DawnEngine::SpriteCommon* spriteCommon);
 
 	// 計器データの更新
 	// dt: 経過時間（秒）
@@ -103,55 +103,55 @@ public:
 
 private:
 	// 各UIText要素に共通の会話UI風2層シャドウとアンカーを設定するヘルパー
-	void SetupTextElement(UIText& textElem, const std::string& initialText);
+	void SetupTextElement(DawnEngine::UIText& textElem, const std::string& initialText);
 
 private:
 	FlightInfoUIData data_{};
 	bool isVisible_ = true;
-	SpriteCommon* spriteCommon_ = nullptr;
+	DawnEngine::SpriteCommon* spriteCommon_ = nullptr;
 
 	// --- 既存の文字UIクラスインスタンス群 ---
 	// 1. エンジン出力
-	UIText labelThrottle_;
-	UIText valThrottle_;
+	DawnEngine::UIText labelThrottle_;
+	DawnEngine::UIText valThrottle_;
 
 	// 2. 速度
-	UIText labelSpeed_;
-	UIText valSpeed_;
+	DawnEngine::UIText labelSpeed_;
+	DawnEngine::UIText valSpeed_;
 
 	// 3. 絶対高度
-	UIText labelAlt_;
-	UIText valAlt_;
+	DawnEngine::UIText labelAlt_;
+	DawnEngine::UIText valAlt_;
 
 	// 4. 相対高度
-	UIText labelRalt_;
-	UIText valRalt_;
+	DawnEngine::UIText labelRalt_;
+	DawnEngine::UIText valRalt_;
 
 	// 5. 機関砲弾数
-	UIText labelAmmo_;
-	UIText valAmmo_;
+	DawnEngine::UIText labelAmmo_;
+	DawnEngine::UIText valAmmo_;
 
 	// 6. ミサイル残弾数
-	UIText labelMissile_;
-	UIText valMissile_;
+	DawnEngine::UIText labelMissile_;
+	DawnEngine::UIText valMissile_;
 
 	// 7. フラップ
-	UIText labelFlap_;
-	UIText valFlap_;
+	DawnEngine::UIText labelFlap_;
+	DawnEngine::UIText valFlap_;
 
 	// 8. エアブレーキ
-	UIText labelAirBrake_;
-	UIText valAirBrake_;
+	DawnEngine::UIText labelAirBrake_;
+	DawnEngine::UIText valAirBrake_;
 
 	// 9. ランディングギア
-	UIText labelGear_;
-	UIText valGear_;
+	DawnEngine::UIText labelGear_;
+	DawnEngine::UIText valGear_;
 
 	// 10. 迎角リミッター
-	UIText labelAoALimiter_;
-	UIText valAoALimiter_;
+	DawnEngine::UIText labelAoALimiter_;
+	DawnEngine::UIText valAoALimiter_;
 
 	// 11. ドラッグシュート
-	UIText labelDragChute_;
-	UIText valDragChute_;
+	DawnEngine::UIText labelDragChute_;
+	DawnEngine::UIText valDragChute_;
 };

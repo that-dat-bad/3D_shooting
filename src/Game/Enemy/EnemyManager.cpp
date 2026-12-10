@@ -3,6 +3,7 @@
 #include <cctype>
 #include "../Environment/TerrainChunkManager.h"
 #include "../../engine/Graphics/Camera/CameraManager.h"
+using namespace DawnEngine;
 
 void EnemyManager::SetWaypointPaths(const std::vector<WaypointPath>& paths) {
 	waypointPaths_ = paths;

@@ -57,9 +57,9 @@ public:
 	bool IsEndRequest() const { return endRequest_; }
 
 private:
-	std::unique_ptr<WinApp> winApp = nullptr;
-	std::unique_ptr<SrvManager> srvManager = nullptr;
-	std::unique_ptr<ImGuiManager> imguiManager = nullptr;
+	std::unique_ptr<DawnEngine::WinApp> winApp = nullptr;
+	std::unique_ptr<DawnEngine::SrvManager> srvManager = nullptr;
+	std::unique_ptr<DawnEngine::ImGuiManager> imguiManager = nullptr;
 
 
 

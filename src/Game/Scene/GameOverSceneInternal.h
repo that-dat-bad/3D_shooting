@@ -16,6 +16,6 @@
 #include <algorithm>
 
 namespace GameOverSceneInternal {
-    static constexpr float kScreenWidth = static_cast<float>(WinApp::kClientWidth);
-    static constexpr float kScreenHeight = static_cast<float>(WinApp::kClientHeight);
+    static constexpr float kScreenWidth = static_cast<float>(DawnEngine::WinApp::kClientWidth);
+    static constexpr float kScreenHeight = static_cast<float>(DawnEngine::WinApp::kClientHeight);
 }

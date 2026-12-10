@@ -2,6 +2,8 @@
 #include"../base/WinApp.h"
 #include <cstdlib>
 
+namespace DawnEngine {
+
 Camera::Camera()
 
 	: transform_({ 1.0f,1.0f,1.0f }, { 0.0f,0.0f,0.0f }, { 0.0f,0.0f,0.0f })
@@ -61,3 +63,4 @@ void Camera::UpdateMatrices() {
 	projectionMatrix_ = MakePerspectiveMatrix(fovY_, aspectRatio_, nearClip_, farClip_);
 	viewProjectionMatrix_ = Multiply(viewMatrix_, projectionMatrix_);
 }
+} // namespace DawnEngine

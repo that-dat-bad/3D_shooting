@@ -6,6 +6,8 @@
 #include <iomanip>
 #include <map>
 
+namespace DawnEngine {
+
 // 文字列トリム用ヘルパー
 static inline std::string Trim(const std::string& str) {
 	size_t first = str.find_first_not_of(" \t\r\n");
@@ -264,3 +266,4 @@ void UITextRegistry::SaveConfig(const std::string& filePath) {
 
 	WriteIniFile(filePath, ini);
 }
+} // namespace DawnEngine

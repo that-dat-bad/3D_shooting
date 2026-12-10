@@ -14,6 +14,7 @@
 #include <cstdio>
 
 using namespace MyMath;
+using namespace DawnEngine;
 
 void ParticleContestShowcase::Initialize(Camera* camera) {
 	countermeasures_.Reset(999);

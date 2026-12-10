@@ -4,6 +4,8 @@
 #include <string>
 #include <memory>
 
+namespace DawnEngine {
+
 /// <summary>
 /// カメラ管理クラス
 /// </summary>
@@ -61,3 +63,4 @@ private:
 	// 現在有効なカメラへのポインタ
 	Camera* activeCamera_ = nullptr;
 };
+} // namespace DawnEngine

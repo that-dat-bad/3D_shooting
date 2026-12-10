@@ -21,6 +21,7 @@
 #include <filesystem>
 
 using namespace MyMath;
+using namespace DawnEngine;
 namespace fs = std::filesystem;
 
 namespace {

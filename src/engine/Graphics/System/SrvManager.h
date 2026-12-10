@@ -2,6 +2,8 @@
 #include <cstdint>
 #include <wrl/client.h>
 #include <d3d12.h>
+
+namespace DawnEngine {
 class DirectXCommon;
 
 /// <summary>
@@ -42,3 +44,4 @@ private:
 	uint32_t useIndex_ = 0;
 };
 
+} // namespace DawnEngine

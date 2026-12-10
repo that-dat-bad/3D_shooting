@@ -4,6 +4,8 @@
 #include "../base/logger.h"
 using namespace logger;
 
+namespace DawnEngine {
+
 std::unique_ptr<SkyboxCommon> SkyboxCommon::instance_ = nullptr;
 
 SkyboxCommon* SkyboxCommon::GetInstance() {
@@ -122,3 +124,4 @@ void SkyboxCommon::CreateGraphicsPipeline(DirectXCommon* dxCommon) {
 	HRESULT hr = dxCommon->GetDevice()->CreateGraphicsPipelineState(&graphicsPipelineStateDesc, IID_PPV_ARGS(&graphicsPipelineState_));
 	assert(SUCCEEDED(hr));
 }
+} // namespace DawnEngine

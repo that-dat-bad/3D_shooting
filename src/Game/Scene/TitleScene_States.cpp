@@ -1,6 +1,7 @@
 #include "TitleSceneInternal.h"
 
 using namespace TitleSceneInternal;
+using namespace DawnEngine;
 
 void TitleScene::ChangeState(std::unique_ptr<ITitleSceneState> nextState) {
 	if (!nextState) {

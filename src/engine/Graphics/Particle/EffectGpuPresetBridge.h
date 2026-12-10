@@ -3,6 +3,8 @@
 #include <fstream>
 #include <string>
 
+namespace DawnEngine {
+
 class ConfigFile;
 struct EffectParticleLayer;
 
@@ -94,3 +96,4 @@ namespace EffectGpuPresetBridge {
 	void DrawImGuiControls(EffectParticleLayer& layer);
 #endif
 }
+} // namespace DawnEngine

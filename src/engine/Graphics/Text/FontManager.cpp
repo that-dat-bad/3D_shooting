@@ -14,6 +14,8 @@
 #include <utility>
 #include <vector>
 
+namespace DawnEngine {
+
 namespace {
 constexpr uint32_t kDefaultAtlasSize = 2048;
 constexpr uint32_t kMaxShelfHeightWaste = 12;
@@ -688,3 +690,4 @@ std::vector<std::string> FontManager::GetFontNames() const {
     }
     return names;
 }
+} // namespace DawnEngine

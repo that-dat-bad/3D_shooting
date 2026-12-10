@@ -3,6 +3,8 @@
 #include "Collider.h"
 #include "ICollisionBody.h"
 
+namespace DawnEngine {
+
 /// <summary>
 /// 3D衝突判定マネージャ
 /// 登録されたコライダーを毎フレーム総当たり判定し、コールバックを呼ぶ
@@ -67,3 +69,4 @@ private:
 
 	std::list<ICollisionBody3D*> bodies_;
 };
+} // namespace DawnEngine

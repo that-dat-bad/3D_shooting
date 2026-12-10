@@ -6,6 +6,7 @@
 #ifdef USE_IMGUI
 #include "../../../external/imgui/imgui.h"
 #endif
+using namespace DawnEngine;
 
 void OSSceneBase::InitializeOS(SpriteCommon* spriteCommon, PseudoOS::Theme theme,
 	const std::string& osName, const std::string& clearance,

@@ -5,6 +5,8 @@
 #include <sstream>
 #include <chrono>
 
+namespace DawnEngine {
+
 namespace {
 // WinHTTPハンドルのRAIIラッパー
 struct ScopedWinHttpHandle {
@@ -260,3 +262,4 @@ void MCPClient::PollingWorker() {
 		}
 	}
 }
+} // namespace DawnEngine

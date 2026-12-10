@@ -1,4 +1,5 @@
 #pragma once
+namespace DawnEngine { class PrimitiveModel; }
 #include "OSSceneBase.h"
 #include <vector>
 #include <memory>
@@ -100,15 +101,15 @@ public:
 
 private:
     // --- UI要素 ---
-    UIText missionCompleteText_;
-    UIText enemiesDestroyedLabel_;
-    UIText enemiesDestroyedValue_;
-    UIText clearTimeLabel_;
-    UIText clearTimeValue_;
-    UIText hpRemainingLabel_;
-    UIText hpRemainingValue_;
-    UIButton replayButton_;
-    UIButton titleButton_;
+    DawnEngine::UIText missionCompleteText_;
+    DawnEngine::UIText enemiesDestroyedLabel_;
+    DawnEngine::UIText enemiesDestroyedValue_;
+    DawnEngine::UIText clearTimeLabel_;
+    DawnEngine::UIText clearTimeValue_;
+    DawnEngine::UIText hpRemainingLabel_;
+    DawnEngine::UIText hpRemainingValue_;
+    DawnEngine::UIButton replayButton_;
+    DawnEngine::UIButton titleButton_;
 
     // VHSテープの巻き戻し演出
     bool isRewinding_ = false;
@@ -118,7 +119,7 @@ private:
     // データアップロードとウィンドウ閉鎖シーケンス
     bool isUploading_ = false;
     float uploadTimer_ = 0.0f;
-    std::unique_ptr<Sprite> uploadSprite_;
+    std::unique_ptr<DawnEngine::Sprite> uploadSprite_;
 
     // クリア画面自動デモ実演シーケンス
     bool isAutoDemoActive_ = false;
@@ -127,13 +128,13 @@ private:
     void UpdateAutoDemo(float dt);
 
     // 各ウィンドウ描画ヘルパー
-    void DrawDebriefWindow(const PseudoOS::Window& win);
-    void DrawFlightLogWindow(const PseudoOS::Window& win);
-    void DrawIntelAssessmentWindow(const PseudoOS::Window& win);
-    void DrawTheaterReconWindow(const PseudoOS::Window& win);
+    void DrawDebriefWindow(const DawnEngine::PseudoOS::Window& win);
+    void DrawFlightLogWindow(const DawnEngine::PseudoOS::Window& win);
+    void DrawIntelAssessmentWindow(const DawnEngine::PseudoOS::Window& win);
+    void DrawTheaterReconWindow(const DawnEngine::PseudoOS::Window& win);
 
     // クリア背景 3D等高線マップ & プレイヤー軌跡
-    Camera tacticalCam_;
+    DawnEngine::Camera tacticalCam_;
     Vector3 trajCenter_ = { 0.0f, 0.0f, 0.0f };
     Vector3 curPlayerPos_ = { 0.0f, 0.0f, 0.0f };
     Vector3 curPlayerForward_ = { 0.0f, 0.0f, 1.0f };
@@ -172,7 +173,7 @@ private:
     void UpdateTacticalCamera();
     void BuildPreviewTrajectories();
     void DrawTacticalAircraftMarker(
-        class PrimitiveModel* prim,
+        DawnEngine::PrimitiveModel* prim,
         const Vector3& pos,
         const Vector3& forward,
         const Vector3& up,
@@ -181,7 +182,7 @@ private:
         TacticalFaction faction,
         float scale = 1.0f);
     void DrawTacticalDestroyedMarker(
-        class PrimitiveModel* prim,
+        DawnEngine::PrimitiveModel* prim,
         const Vector3& pos,
         float groundY,
         const Vector4& color);

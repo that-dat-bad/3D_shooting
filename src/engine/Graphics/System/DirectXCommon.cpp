@@ -18,6 +18,8 @@
 using namespace logger;
 using namespace StringUtility;
 
+namespace DawnEngine {
+
 std::unique_ptr<DirectXCommon> DirectXCommon::instance_ = nullptr;
 
 DirectXCommon* DirectXCommon::GetInstance() {
@@ -813,3 +815,4 @@ void DirectXCommon::SetupDepthTextureSRV(SrvManager* srvManager) {
 		srvManager->GetCPUDescriptorHandle(depthSrvIndex_)
 	);
 }
+} // namespace DawnEngine

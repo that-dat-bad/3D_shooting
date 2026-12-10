@@ -8,6 +8,7 @@
 #include <unordered_set>
 
 using namespace MyMath;
+using namespace DawnEngine;
 
 namespace {
 	struct QuantizedPoint {

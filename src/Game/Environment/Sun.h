@@ -10,10 +10,10 @@ public:
 	void UpdateLight();
 
 	// カメラ方向に応じた太陽ブルームの動的適用
-	void UpdateBloom(Camera* camera);
+	void UpdateBloom(DawnEngine::Camera* camera);
 
 	// 太陽のビジュアルの描画
-	void Draw(Camera* camera);
+	void Draw(DawnEngine::Camera* camera);
 
 	// ゲッター/セッター
 	void SetDirection(const MyMath::Vector3& direction) { direction_ = direction; }

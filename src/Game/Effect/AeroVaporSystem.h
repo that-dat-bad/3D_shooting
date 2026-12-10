@@ -1,7 +1,7 @@
 #pragma once
 #include "../../engine/base/Math/MyMath.h"
 
-class Camera;
+namespace DawnEngine { class Camera; }
 
 /// <summary>
 /// GPUパーティクル＋専用3D多層シェルのハイブリッド空力ベイパー＆ソニックブーム演出システム
@@ -42,7 +42,7 @@ public:
 	/// <summary>
 	/// 3D多層ベイパーシェル（主翼凝縮シート＆遷音速コーン）の描画
 	/// </summary>
-	void Draw(Camera* camera) const;
+	void Draw(DawnEngine::Camera* camera) const;
 
 	/// <summary>
 	/// ソニックブーム衝撃波＆プラントル＝グロワート凝縮雲を手動発火（ショーケース／実戦共通）

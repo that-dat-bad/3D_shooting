@@ -17,6 +17,7 @@
 #include "../../engine/Graphics/Particle/ParticleManager.h"
 #include "../../engine/Graphics/Particle/GPUParticleManager.h"
 #include "../../engine/Graphics/Text/TextRenderer.h"
+using namespace DawnEngine;
 
 void DebugScene::Initialize() {
 	sceneID = SCENE::DEBUG;

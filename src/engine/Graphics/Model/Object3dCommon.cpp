@@ -3,6 +3,8 @@
 #include "../base/logger.h"
 using namespace logger;
 
+namespace DawnEngine {
+
 
 std::unique_ptr<Object3dCommon> Object3dCommon::instance = nullptr;
 
@@ -219,3 +221,4 @@ void Object3dCommon::SetBlendMode(BlendMode mode)
 		commandList->SetPipelineState(graphicsPipelineStates_[static_cast<size_t>(mode)].Get());
 	}
 }
+} // namespace DawnEngine

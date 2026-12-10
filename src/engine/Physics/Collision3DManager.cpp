@@ -2,6 +2,8 @@
 #include <cmath>
 #include <algorithm>
 
+namespace DawnEngine {
+
 // ============================================================
 // 登録・クリア
 // ============================================================
@@ -225,3 +227,4 @@ bool Collision3DManager::RayTriangleIntersect(
 bool Collision3DManager::CheckGroundCollision(const MyMath::Vector3& position, float groundY) {
 	return position.y <= groundY;
 }
+} // namespace DawnEngine

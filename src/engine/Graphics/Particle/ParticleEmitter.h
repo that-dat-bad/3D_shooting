@@ -6,6 +6,8 @@ using namespace MyMath;
 
 #include "ParticleManager.h"
 
+namespace DawnEngine {
+
 /// <summary>
 /// パーティクル発生器
 /// </summary>
@@ -45,3 +47,4 @@ private:
 
 	ParticleParameters params_; // 発生させるパーティクルのパラメータ
 };
+} // namespace DawnEngine

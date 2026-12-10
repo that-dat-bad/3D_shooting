@@ -11,6 +11,8 @@
 
 using namespace MyMath;
 
+namespace DawnEngine {
+
 std::unique_ptr<ParticleManager> ParticleManager::instance_ = nullptr;
 
 ParticleManager* ParticleManager::GetInstance() {
@@ -615,3 +617,4 @@ void ParticleManager::CreateGraphicsPipeline() {
 		assert(SUCCEEDED(hr));
 	}
 }
+} // namespace DawnEngine

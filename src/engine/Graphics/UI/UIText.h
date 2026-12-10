@@ -4,6 +4,8 @@
 #include <memory>
 #include "../Sprite/Sprite.h"
 
+namespace DawnEngine {
+
 class SpriteCommon;
 
 // テキストUI要素
@@ -80,3 +82,4 @@ private:
 	float outlineThickness_ = 1.0f;
 	Vector4 outlineColor_ = {0.0f, 0.0f, 0.0f, 1.0f};
 };
+} // namespace DawnEngine

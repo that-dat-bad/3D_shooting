@@ -12,6 +12,8 @@
 #include "../../../../external/imgui/imgui.h"
 #endif
 
+namespace DawnEngine {
+
 namespace fs = std::filesystem;
 
 namespace {
@@ -1407,3 +1409,4 @@ void EffectManager::DrawDebugGui(EffectHandle* previewHandle) {
 	ImGui::End();
 }
 #endif // USE_IMGUI
+} // namespace DawnEngine

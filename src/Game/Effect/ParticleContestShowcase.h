@@ -7,7 +7,7 @@
 #include "AmbientWeatherSystem.h"
 #include "VirtualFlybyJet.h"
 
-class Camera;
+namespace DawnEngine { class Camera; }
 
 /// <summary>
 /// EffectEditorScene (F9) 向け「Particle Contest Showcase」専用コントローラ
@@ -15,9 +15,9 @@ class Camera;
 /// </summary>
 class ParticleContestShowcase {
 public:
-	void Initialize(Camera* camera);
-	void Update(float dt, Camera* camera, const MyMath::Vector3& emitOrigin);
-	void Draw(Camera* camera);
+	void Initialize(DawnEngine::Camera* camera);
+	void Update(float dt, DawnEngine::Camera* camera, const MyMath::Vector3& emitOrigin);
+	void Draw(DawnEngine::Camera* camera);
 	void Finalize();
 
 	/// <summary>
@@ -29,7 +29,7 @@ private:
 	void UpdateGrandFinaleSequence(float dt, const MyMath::Vector3& origin);
 	void DecayExplosionPointLight(float dt) const;
 	void SyncBloomPostEffect() const;
-	void DrawImGuiPanel(Camera* camera, const MyMath::Vector3& emitOrigin);
+	void DrawImGuiPanel(DawnEngine::Camera* camera, const MyMath::Vector3& emitOrigin);
 
 	CountermeasureSystem countermeasures_;
 	AeroVaporSystem aeroVapor_;

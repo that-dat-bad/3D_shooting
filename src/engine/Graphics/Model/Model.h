@@ -11,6 +11,8 @@
 #include "../../Physics/Collider.h"
 
 using namespace MyMath;
+
+namespace DawnEngine {
 class ModelCommon;
 class Camera;
 
@@ -265,3 +267,4 @@ private:
 	void DebugDrawNodeSkeleton(const Node& node, const Matrix4x4& parentMatrix, const Matrix4x4& objectWorldMatrix, Camera* camera, const Vector4& color);
 	void DrawNodeRecursive(const Node& node, const std::string& targetName, bool isTargetFound);
 };
+} // namespace DawnEngine

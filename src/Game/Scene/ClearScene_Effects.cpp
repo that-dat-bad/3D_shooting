@@ -1,6 +1,7 @@
 #include "ClearSceneInternal.h"
 
 using namespace ClearSceneInternal;
+using namespace DawnEngine;
 
 // ============================================================
 // VHSテープのリワインド演出

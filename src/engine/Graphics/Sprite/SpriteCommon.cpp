@@ -4,6 +4,8 @@
 #include <cassert>
 using namespace logger;
 
+namespace DawnEngine {
+
 std::unique_ptr<SpriteCommon> SpriteCommon::instance = nullptr;
 
 SpriteCommon* SpriteCommon::GetInstance() {
@@ -137,3 +139,4 @@ void SpriteCommon::SetBlendMode(BlendMode mode)
 	commandList->SetPipelineState(graphicsPipelineStates_[static_cast<size_t>(mode)].Get());
 }
 
+} // namespace DawnEngine

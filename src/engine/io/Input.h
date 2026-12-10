@@ -8,6 +8,8 @@
 #include <memory>
 #include "../base/Math/Vector2.h"
 
+namespace DawnEngine {
+
 /// <summary>
 /// 入力管理クラス
 /// </summary>
@@ -158,3 +160,4 @@ private:
 	bool winKeyDisabled_ = false;   // Windowsキー無効化フラグ（DISCL_NOWINKEY）
 };
 
+} // namespace DawnEngine

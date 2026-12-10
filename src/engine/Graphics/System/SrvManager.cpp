@@ -2,6 +2,8 @@
 #include<cassert>
 #include "DirectXCommon.h"
 
+namespace DawnEngine {
+
 void SrvManager::Initialize(DirectXCommon* dxCommon) {
 	dxCommon_ = dxCommon;
 
@@ -107,3 +109,4 @@ void SrvManager::Finalize()
 	descriptorHeap_.Reset();
 	useIndex_ = 0;
 }
+} // namespace DawnEngine

@@ -11,6 +11,7 @@
 #include "../../../external/imgui/imgui.h"
 #include "../../engine/Debug/UIEditorWindow.h"
 #endif
+using namespace DawnEngine;
 
 const char* SceneManager::GetSceneName(int sceneID) {
 	switch (sceneID) {

@@ -11,6 +11,8 @@
 #include <dwmapi.h>
 #pragma comment(lib, "dwmapi.lib")
 
+namespace DawnEngine {
+
 // コントロールID定義
 enum ControlIDs {
 	IDC_COMBO_SELECT = 1001,
@@ -913,3 +915,4 @@ void UIEditorWindow::LoadFromIni(const std::string& filePath) {
 
 	MessageBoxW(hwnd_, L"UI Text & Motion settings loaded from INI and applied!", L"Load Complete", MB_OK | MB_ICONINFORMATION);
 }
+} // namespace DawnEngine

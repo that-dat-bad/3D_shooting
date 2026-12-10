@@ -3,6 +3,7 @@
 
 using namespace MyMath;
 using namespace StageSceneInternal;
+using namespace DawnEngine;
 
 void StageScene::Initialize() {
 #ifdef _DEBUG

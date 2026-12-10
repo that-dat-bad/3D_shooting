@@ -8,6 +8,8 @@
 #include <mfreadwrite.h>
 #include <wrl/client.h>
 #include <algorithm>
+#include <filesystem>
+#include <cstdio>
 
 #pragma comment(lib, "xaudio2.lib")
 #pragma comment(lib, "Mf.lib")
@@ -18,6 +20,8 @@
 using namespace Microsoft::WRL;
 
 #include "../base/StringUtility.h" 
+
+namespace DawnEngine {
 
 std::unique_ptr<AudioManager> AudioManager::instance = nullptr;
 
@@ -95,9 +99,6 @@ void AudioManager::Update() {
 		}
 	}
 }
-
-#include <filesystem>
-#include <cstdio>
 
 SoundData AudioManager::SoundLoadFile(const char* filename) {
 	HRESULT result;
@@ -368,3 +369,4 @@ void AudioManager::StopAllSounds() {
 	}
 	playingVoices_.clear();
 }
+} // namespace DawnEngine

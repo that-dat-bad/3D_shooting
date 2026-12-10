@@ -2,6 +2,8 @@
 #include "Collision3DManager.h"
 #include "Collision2DManager.h"
 
+namespace DawnEngine {
+
 /// <summary>
 /// 衝突判定の統合マネージャ
 /// 3D・2D の判定マネージャをまとめて管理する
@@ -45,3 +47,4 @@ private:
 	Collision3DManager manager3d_;
 	Collision2DManager manager2d_;
 };
+} // namespace DawnEngine

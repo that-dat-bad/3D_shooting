@@ -6,6 +6,7 @@
 #include "../../engine/Graphics/Camera/Camera.h"
 #include <algorithm>
 #include <cmath>
+using namespace DawnEngine;
 
 namespace {
 	constexpr float kPi = 3.14159265358979323846f;

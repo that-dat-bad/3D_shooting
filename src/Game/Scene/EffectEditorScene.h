@@ -18,10 +18,10 @@ public:
 	void Finalize() override;
 
 private:
-	void DrawReferenceGridAndHeightLimit(Camera* camera);
+	void DrawReferenceGridAndHeightLimit(DawnEngine::Camera* camera);
 
-	std::unique_ptr<Skybox> skybox_ = nullptr;
-	EffectHandle* previewHandle_ = nullptr;
+	std::unique_ptr<DawnEngine::Skybox> skybox_ = nullptr;
+	DawnEngine::EffectHandle* previewHandle_ = nullptr;
 
 	MyMath::Vector3 emitOrigin_ = { 0.0f, 0.0f, 0.0f };
 	bool isSkyboxVisible_ = false;

@@ -5,6 +5,7 @@
 #include "../../engine/Graphics/System/BlendMode.h"
 
 using namespace MyMath;
+using namespace DawnEngine;
 
 void BulletManager::Initialize(uint32_t maxBullets) {
 	maxBullets_ = maxBullets;

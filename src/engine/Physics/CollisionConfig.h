@@ -1,6 +1,8 @@
 #pragma once
 #include <cstdint>
 
+namespace DawnEngine {
+
 // 衝突判定用の属性ビット定数
 namespace CollisionAttribute {
 	constexpr uint32_t kNone         = 0;
@@ -25,3 +27,4 @@ namespace CollisionMask {
 	constexpr uint32_t kNone         = 0;
 	constexpr uint32_t kAll          = 0xFFFFFFFF;
 }
+} // namespace DawnEngine

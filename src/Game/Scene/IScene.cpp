@@ -1,6 +1,7 @@
 #include "IScene.h"
 #include"Input.h"
 #include <cstring>
+using namespace DawnEngine;
 
 int IScene::sceneID = SCENE::TITLE;
 

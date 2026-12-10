@@ -7,6 +7,8 @@
 #include "../Graphics/System/DirectXCommon.h"
 #include "../base/WinApp.h"
 
+namespace DawnEngine {
+
 class SrvManager; 
 
 class ImGuiManager {
@@ -27,3 +29,4 @@ private:
 	DirectXCommon* dxCommon_ = nullptr;
 	SrvManager* srvManager_ = nullptr;
 };
+} // namespace DawnEngine

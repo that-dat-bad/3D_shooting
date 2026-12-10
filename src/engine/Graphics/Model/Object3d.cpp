@@ -12,6 +12,8 @@
 #include <cmath>
 #include <algorithm>
 
+namespace DawnEngine {
+
 void Object3d::Initialize(Object3dCommon* object3dCommon) {
 	// メンバ変数に保存
 	object3dCommon_ = object3dCommon;
@@ -240,3 +242,4 @@ void Object3d::SetMaterialColor(uint32_t materialIndex, const Vector4& color) {
 		model_->SetMaterialColor(materialIndex, color);
 	}
 }
+} // namespace DawnEngine

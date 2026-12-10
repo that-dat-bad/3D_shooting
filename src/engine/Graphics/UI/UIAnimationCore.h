@@ -9,6 +9,8 @@
 
 using namespace MyMath;
 
+namespace DawnEngine {
+
 // ループアニメーション種別
 enum class UILoopMotion {
 	None = 0,	// なし
@@ -44,3 +46,4 @@ struct UIStateStyle {
 	float motionSpeed = 3.0f;
 	float motionIntensity = 1.0f;
 };
+} // namespace DawnEngine

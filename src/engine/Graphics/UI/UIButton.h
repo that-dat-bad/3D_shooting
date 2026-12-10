@@ -8,6 +8,8 @@
 #include <memory>
 #include "../Sprite/Sprite.h"
 
+namespace DawnEngine {
+
 class SpriteCommon;
 
 // ボタンUI要素
@@ -136,3 +138,4 @@ private:
 	bool enablePromptDecorators_ = true;
 	float promptBlinkTimer_ = 0.0f;
 };
+} // namespace DawnEngine

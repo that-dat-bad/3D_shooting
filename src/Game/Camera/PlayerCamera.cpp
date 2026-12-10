@@ -5,6 +5,7 @@
 #include "../../engine/io/Input.h"
 
 using namespace MyMath;
+using namespace DawnEngine;
 
 namespace {
     constexpr float kPi = 3.14159265358979323846f;

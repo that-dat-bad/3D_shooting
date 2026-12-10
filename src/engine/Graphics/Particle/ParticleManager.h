@@ -11,8 +11,11 @@
 #include "../System/SrvManager.h"
 #include "../System/BlendMode.h"
 #include <array>
+#include <memory>
 
 using namespace MyMath;
+
+namespace DawnEngine {
 
 namespace ParticleHeightCapDefaults {
 	inline constexpr float kNoHeightLimit = 0.0f;
@@ -114,8 +117,6 @@ struct ParticleGroup {
 	BlendMode blendMode = BlendMode::kNormal;
 };
 
-#include <memory> 
-
 /// <summary>
 /// CPU駆動型パーティクルシステム管理クラス
 /// </summary>
@@ -207,3 +208,4 @@ private: // 内部関数
 	void CreateGraphicsPipeline();
 	void CreateModel(); // 板ポリゴンの作成
 };
+} // namespace DawnEngine

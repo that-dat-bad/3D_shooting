@@ -29,7 +29,7 @@ struct MissileSpec {
 };
 
 // IR誘導空対空ミサイル
-class Missile : public ICollisionBody3D {
+class Missile : public DawnEngine::ICollisionBody3D {
 public:
 	Missile() = default;
 	~Missile() override = default;
@@ -68,12 +68,12 @@ public:
 	GroundEnemy* GetTargetGround() const { return targetGround_; }
 
 	// === ICollisionBody3D 実装 ===
-	SphereCollider GetSphereCollider() const override {
+	DawnEngine::SphereCollider GetSphereCollider() const override {
 		return { position_, spec_.collisionRadius };
 	}
-	uint32_t GetCollisionAttribute() const override { return CollisionAttribute::kPlayerMissile; }
-	uint32_t GetCollisionMask() const override { return CollisionMask::kPlayerMissile; }
-	void OnCollision(ICollisionBody3D* other) override;
+	uint32_t GetCollisionAttribute() const override { return DawnEngine::CollisionAttribute::kPlayerMissile; }
+	uint32_t GetCollisionMask() const override { return DawnEngine::CollisionMask::kPlayerMissile; }
+	void OnCollision(DawnEngine::ICollisionBody3D* other) override;
 	bool IsCollisionActive() const override { return IsArmed(); }
 
 private:

@@ -6,6 +6,8 @@
 #include "../Sprite/Sprite.h"
 
 using namespace MyMath;
+
+namespace DawnEngine {
 class SpriteCommon;
 
 class TextRenderer {
@@ -47,3 +49,4 @@ private:
 
     Sprite* GetNextSprite();
 };
+} // namespace DawnEngine

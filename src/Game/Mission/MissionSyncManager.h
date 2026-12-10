@@ -72,7 +72,7 @@ private:
 	std::string BuildLiveEndpoint() const;
 
 private:
-	MCPClient mcpClient_;
+	DawnEngine::MCPClient mcpClient_;
 	std::string host_ = MissionSyncDefaults::kDefaultHost;
 	int port_ = MissionSyncDefaults::kDefaultPort;
 	std::string activeMissionFilePath_;

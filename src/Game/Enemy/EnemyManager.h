@@ -11,7 +11,7 @@ namespace EnemyManagerDefaults {
 	inline constexpr int kZeroCount = 0;
 }
 
-class Camera;
+namespace DawnEngine { class Camera; }
 class TerrainChunkManager;
 
 // 敵の生成・管理クラス
@@ -38,8 +38,8 @@ public:
 	void Update(float deltaTime);
 
 	// 描画
-	void Draw(Camera* camera = nullptr);
-	void DrawEffects(Camera* camera = nullptr);
+	void Draw(DawnEngine::Camera* camera = nullptr);
+	void DrawEffects(DawnEngine::Camera* camera = nullptr);
 
 	// ウェイポイントパス登録
 	void SetWaypointPaths(const std::vector<WaypointPath>& paths);

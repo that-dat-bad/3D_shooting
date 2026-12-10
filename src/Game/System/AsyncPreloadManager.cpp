@@ -3,6 +3,7 @@
 #include <fstream>
 #include <iostream>
 #include <chrono>
+using namespace DawnEngine;
 
 AsyncPreloadManager* AsyncPreloadManager::GetInstance() {
     static AsyncPreloadManager instance;

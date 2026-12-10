@@ -90,7 +90,7 @@ private:
 	PlayerActionTelemetry frameActionTelemetry_{};
 
 	// 描画用 3Dオブジェクト
-	std::unique_ptr<Object3d> aircraftObject_ = nullptr;
+	std::unique_ptr<DawnEngine::Object3d> aircraftObject_ = nullptr;
 
 	// 部位破壊対応マルチパーツビジュアルモデル
 	AircraftVisualModel aircraftVisualModel_;
@@ -122,7 +122,7 @@ private:
 	float sortieIntroDuration_ = CombatBootSequence::GetDuration();
 	CombatBootSequence combatBootSequence_;
 
-	std::unique_ptr<Skybox> skybox_ = nullptr;
+	std::unique_ptr<DawnEngine::Skybox> skybox_ = nullptr;
 
 	// ============================
 	// プレイヤーカメラ
@@ -138,21 +138,21 @@ private:
 	bool enableEnemies_ = true; // 敵出現フラグ
 
 	// --- 統合当たり判定 ---
-	CollisionSystem collisionSystem_;
+	DawnEngine::CollisionSystem collisionSystem_;
 
 	// プレイヤーの当たり判定ボディ
-	class PlayerCollisionBody : public ICollisionBody3D {
+	class PlayerCollisionBody : public DawnEngine::ICollisionBody3D {
 	public:
 		StageScene* scene_ = nullptr;
-		SphereCollider GetSphereCollider() const override {
+		DawnEngine::SphereCollider GetSphereCollider() const override {
 			const auto& mc = scene_->flightModel_.GetDamageModel().GetMeshCollider();
 			const float radius = mc.IsValid() ? (mc.GetBoundingRadius() + 2.5f) : scene_->playerCollisionRadius_;
 			return { scene_->flightModel_.GetPosition(), radius };
 		}
-		uint32_t GetCollisionAttribute() const override { return CollisionAttribute::kPlayer; }
-		uint32_t GetCollisionMask() const override { return CollisionMask::kPlayer; }
-		bool RefineCollision(const ICollisionBody3D* other) const override;
-		void OnCollision(ICollisionBody3D* other) override;
+		uint32_t GetCollisionAttribute() const override { return DawnEngine::CollisionAttribute::kPlayer; }
+		uint32_t GetCollisionMask() const override { return DawnEngine::CollisionMask::kPlayer; }
+		bool RefineCollision(const DawnEngine::ICollisionBody3D* other) const override;
+		void OnCollision(DawnEngine::ICollisionBody3D* other) override;
 		bool IsCollisionActive() const override { return !scene_->isMissionFailed_ && !scene_->isMissionCleared_; }
 	};
 	PlayerCollisionBody playerBody_;
@@ -183,7 +183,7 @@ private:
 	StageEndSequence GetEndSequence() const {
 		return endSequenceState_ ? endSequenceState_->GetSequenceId() : StageEndSequence::None;
 	}
-	void DrawEndSeqSolidRect(const Vector2& pos, const Vector2& size, const MyMath::Vector4& color, BlendMode blend = BlendMode::kNormal);
+	void DrawEndSeqSolidRect(const Vector2& pos, const Vector2& size, const MyMath::Vector4& color, DawnEngine::BlendMode blend = DawnEngine::BlendMode::kNormal);
 	void DrawEndSeqHollowBorder(const Vector2& pos, const Vector2& size, const MyMath::Vector4& color, float thickness);
 	void DrawTimeOverBanner();
 
@@ -217,11 +217,11 @@ private:
 	// ミッション制限時間
 	float remainingTime_ = 300.0f;
 	float missionElapsedTime_ = 0.0f;  // ミッション経過時間
-	UIText timeText_;
+	DawnEngine::UIText timeText_;
 
 	// 演出用スプライト
-	std::unique_ptr<Sprite> seqOverlaySprite_;
-	std::unique_ptr<Sprite> seqNoiseSprite_;
+	std::unique_ptr<DawnEngine::Sprite> seqOverlaySprite_;
+	std::unique_ptr<DawnEngine::Sprite> seqNoiseSprite_;
 
 	// 戦闘HUD
 	StageHUD hud_;
@@ -273,7 +273,7 @@ private:
 	float damageFlashDuration_ = 0.25f;     // ショック演出の総時間
 	float damageFlashStrength_ = 1.0f;      // ショック強度スケール
 	int manualSelectedEffect_ = 0;          // 手動・ImGuiテスト用エフェクトインデックス
-	ActivePostEffect manualEffectParams_{}; // 手動・ImGuiテスト用パラメータ
+	DawnEngine::ActivePostEffect manualEffectParams_{}; // 手動・ImGuiテスト用パラメータ
 
 	// 機体設定
 	AircraftConfig aircraftConfig_;
@@ -286,7 +286,7 @@ private:
 	void DrawMissionObjectivesHUD();
 	void DrawMissionMessages();
 	void ApplyMissionLiveSyncUpdate();
-	void DrawMissionReachAreaRings(Camera* cam);
+	void DrawMissionReachAreaRings(DawnEngine::Camera* cam);
 
 	// ============================
 	// 分割ヘルパー関数群
@@ -297,7 +297,7 @@ private:
 	void UpdateCombatAndMission(float gameDeltaTime);
 	void UpdateCamera(float gameDeltaTime);
 	void UpdateDebugAndStatusUI(float gameDeltaTime);
-	void DrawMuzzleFlashEffect(Camera* cam);
+	void DrawMuzzleFlashEffect(DawnEngine::Camera* cam);
 
 	// ============================
 	// ポーズメニュー
@@ -314,20 +314,20 @@ private:
 	bool pauseIsDragging_ = false;
 	Vector2 pauseDragOffset_ = { 0.0f, 0.0f };
 
-	std::vector<std::unique_ptr<Sprite>> pauseSpritePool_;
+	std::vector<std::unique_ptr<DawnEngine::Sprite>> pauseSpritePool_;
 	size_t pauseSpritePoolIndex_ = 0;
-	std::vector<std::unique_ptr<Sprite>> pauseCircleSpritePool_;
+	std::vector<std::unique_ptr<DawnEngine::Sprite>> pauseCircleSpritePool_;
 	size_t pauseCircleSpritePoolIndex_ = 0;
 
-	Sprite* GetPauseSprite();
-	Sprite* GetPauseCircleSprite();
+	DawnEngine::Sprite* GetPauseSprite();
+	DawnEngine::Sprite* GetPauseCircleSprite();
 	void ResetPauseSpritePool() {
 		pauseSpritePoolIndex_ = 0;
 		pauseCircleSpritePoolIndex_ = 0;
 	}
-	void DrawPauseSolidRect(const Vector2& pos, const Vector2& size, const MyMath::Vector4& color, BlendMode blend = BlendMode::kNormal);
-	void DrawPauseLine(const Vector2& p1, const Vector2& p2, float thickness, const MyMath::Vector4& color, BlendMode blend = BlendMode::kNormal);
-	void DrawPauseGlowOval(const Vector2& center, const Vector2& size, const MyMath::Vector4& color, BlendMode blend = BlendMode::kAdd);
+	void DrawPauseSolidRect(const Vector2& pos, const Vector2& size, const MyMath::Vector4& color, DawnEngine::BlendMode blend = DawnEngine::BlendMode::kNormal);
+	void DrawPauseLine(const Vector2& p1, const Vector2& p2, float thickness, const MyMath::Vector4& color, DawnEngine::BlendMode blend = DawnEngine::BlendMode::kNormal);
+	void DrawPauseGlowOval(const Vector2& center, const Vector2& size, const MyMath::Vector4& color, DawnEngine::BlendMode blend = DawnEngine::BlendMode::kAdd);
 	void DrawPauseBorder(const Vector2& pos, const Vector2& size, const MyMath::Vector4& color, float thickness = 1.5f);
 	void DrawPausePanel(const Vector2& pos, const Vector2& size, const MyMath::Vector4& bgCol, const MyMath::Vector4& borderCol, float thickness = 1.5f);
 	void DrawPauseCornerBrackets(const Vector2& pos, const Vector2& size, float bracketLen, float thickness, const MyMath::Vector4& color);

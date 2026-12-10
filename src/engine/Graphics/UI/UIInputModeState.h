@@ -1,5 +1,7 @@
 #pragma once
 
+namespace DawnEngine {
+
 class UISelectionManager;
 class Input;
 
@@ -42,3 +44,4 @@ public:
 	bool CheckConfirm(UISelectionManager& manager, Input* input) override;
 	UIInputMode GetModeId() const override { return UIInputMode::Both; }
 };
+} // namespace DawnEngine

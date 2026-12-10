@@ -9,6 +9,7 @@
 #include "EffectEditorScene.h"
 #include "AircraftEditorScene.h"
 #endif
+using namespace DawnEngine;
 
 std::unique_ptr<IScene> SceneFactory::CreateScene(int sceneID) {
 	std::unique_ptr<IScene> newScene = nullptr;

@@ -9,6 +9,7 @@
 #include <cmath>
 
 using namespace MyMath;
+using namespace DawnEngine;
 
 void AeroVaporSystem::Reset() {
 	currentMach_ = 0.0f;

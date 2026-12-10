@@ -1,6 +1,7 @@
 #include "AirFrame.h"
 #include <algorithm>
 #include <cmath>
+using namespace DawnEngine;
 
 void Airframe::Initialize(const AirframeData& data) {
 	// --- 既存パラメータ ---

@@ -4,6 +4,7 @@
 #include <cmath>
 #include <limits>
 #include <thread>
+using namespace DawnEngine;
 
 namespace {
 	void ClusterSortedCoords(std::vector<float>& coords, float tolerance) {

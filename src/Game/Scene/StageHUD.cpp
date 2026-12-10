@@ -5,6 +5,7 @@
 #include <cmath>
 #include <algorithm>
 #include <cstdio>
+using namespace DawnEngine;
 
 namespace {
 	constexpr const char* kWhiteTexPath = "assets/textures/white1x1.png";

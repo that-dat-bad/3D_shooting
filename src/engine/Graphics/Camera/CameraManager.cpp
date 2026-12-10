@@ -1,6 +1,8 @@
 #include "CameraManager.h"
 #include <cassert>
 
+namespace DawnEngine {
+
 std::unique_ptr<CameraManager> CameraManager::instance_ = nullptr;
 
 CameraManager* CameraManager::GetInstance() {
@@ -78,3 +80,4 @@ void CameraManager::SetFarClip(float farClip) {
 		activeCamera_->SetFarClip(farClip);
 	}
 }
+} // namespace DawnEngine

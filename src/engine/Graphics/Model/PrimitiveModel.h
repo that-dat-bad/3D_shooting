@@ -10,6 +10,8 @@
 
 using namespace MyMath;
 
+namespace DawnEngine {
+
 /// <summary>
 /// プリミティブ形状 描画管理クラス
 /// </summary>
@@ -148,3 +150,4 @@ private:
 	void CallDrawCommand(D3D12_VERTEX_BUFFER_VIEW& vbView, uint32_t vertexCount, const Vector3& scale, const Quaternion& rotate, const Vector3& translate, const Vector4& color, uint32_t textureIndex, Camera* camera, BlendMode blendMode);
 	void CallDrawCommand(D3D12_VERTEX_BUFFER_VIEW& vbView, uint32_t vertexCount, const Matrix4x4& wMatrix, const Vector4& color, uint32_t textureIndex, Camera* camera, BlendMode blendMode);
 };
+} // namespace DawnEngine

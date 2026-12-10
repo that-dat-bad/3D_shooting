@@ -4,6 +4,8 @@ using namespace MyMath;
 #define DIRECTINPUT_VERSION     0x0800
 #include <dinput.h>    
 
+namespace DawnEngine {
+
 
 class DebugCamera {
 public:
@@ -41,3 +43,4 @@ private:
 	// 前フレームのマウス位置
 	Vector2 prevMousePos_ = { 0.0f, 0.0f };
 };
+} // namespace DawnEngine

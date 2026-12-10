@@ -10,6 +10,8 @@
 #include <chrono>
 #include <algorithm>
 
+namespace DawnEngine {
+
 std::unique_ptr<ModelManager> ModelManager::instance_ = nullptr;
 
 ModelManager::ModelManager() = default;
@@ -154,3 +156,4 @@ std::vector<std::string> ModelManager::LoadAnimationNames(const std::string& fil
 	}
 	return Model::LoadAnimationNames("", fullPath);
 }
+} // namespace DawnEngine

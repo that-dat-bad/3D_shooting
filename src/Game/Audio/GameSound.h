@@ -65,43 +65,43 @@ private:
 	bool initialized_ = false;
 
 	// ロード済みサウンドデータ
-	SoundData bgmTitle_{};
-	SoundData bgmCombat_{};
-	SoundData loopJetEngine_{};
-	SoundData loopAfterburner_{};
-	SoundData loopSeekerGrowl_{};
-	SoundData loopSeekerLock_{};
+	DawnEngine::SoundData bgmTitle_{};
+	DawnEngine::SoundData bgmCombat_{};
+	DawnEngine::SoundData loopJetEngine_{};
+	DawnEngine::SoundData loopAfterburner_{};
+	DawnEngine::SoundData loopSeekerGrowl_{};
+	DawnEngine::SoundData loopSeekerLock_{};
 
-	SoundData seAbIgnite_{};
-	SoundData seGunShot_{};
-	SoundData seMissileLaunch_{};
-	SoundData seFlarePop_{};
-	SoundData seWeaponSwitch_{};
-	SoundData seHitImpact_{};
-	SoundData seExplosion_{};
-	SoundData seUiMove_{};
-	SoundData seUiClick_{};
-	SoundData seBootActivate_{};
-	SoundData seRadioOpen_{};
-	SoundData seWarningBeep_{};
-	SoundData seMissionClear_{};
-	SoundData seAlarm_{};
-	SoundData loopGroundRoll_{};
-	SoundData loopBellyScrape_{};
-	SoundData loopGearHydraulic_{};
-	SoundData seTouchdown_{};
-	SoundData seDragChute_{};
+	DawnEngine::SoundData seAbIgnite_{};
+	DawnEngine::SoundData seGunShot_{};
+	DawnEngine::SoundData seMissileLaunch_{};
+	DawnEngine::SoundData seFlarePop_{};
+	DawnEngine::SoundData seWeaponSwitch_{};
+	DawnEngine::SoundData seHitImpact_{};
+	DawnEngine::SoundData seExplosion_{};
+	DawnEngine::SoundData seUiMove_{};
+	DawnEngine::SoundData seUiClick_{};
+	DawnEngine::SoundData seBootActivate_{};
+	DawnEngine::SoundData seRadioOpen_{};
+	DawnEngine::SoundData seWarningBeep_{};
+	DawnEngine::SoundData seMissionClear_{};
+	DawnEngine::SoundData seAlarm_{};
+	DawnEngine::SoundData loopGroundRoll_{};
+	DawnEngine::SoundData loopBellyScrape_{};
+	DawnEngine::SoundData loopGearHydraulic_{};
+	DawnEngine::SoundData seTouchdown_{};
+	DawnEngine::SoundData seDragChute_{};
 
 	// アクティブなループボイスハンドル
-	VoiceHandle hBgmTitle_ = 0;
-	VoiceHandle hBgmCombat_ = 0;
-	VoiceHandle hJetEngine_ = 0;
-	VoiceHandle hAfterburner_ = 0;
-	VoiceHandle hSeekerGrowl_ = 0;
-	VoiceHandle hSeekerLock_ = 0;
-	VoiceHandle hGroundRoll_ = 0;
-	VoiceHandle hBellyScrape_ = 0;
-	VoiceHandle hGearHydraulic_ = 0;
+	DawnEngine::VoiceHandle hBgmTitle_ = 0;
+	DawnEngine::VoiceHandle hBgmCombat_ = 0;
+	DawnEngine::VoiceHandle hJetEngine_ = 0;
+	DawnEngine::VoiceHandle hAfterburner_ = 0;
+	DawnEngine::VoiceHandle hSeekerGrowl_ = 0;
+	DawnEngine::VoiceHandle hSeekerLock_ = 0;
+	DawnEngine::VoiceHandle hGroundRoll_ = 0;
+	DawnEngine::VoiceHandle hBellyScrape_ = 0;
+	DawnEngine::VoiceHandle hGearHydraulic_ = 0;
 
 	// 多重発火抑制・状態遷移用タイマー
 	float uiMoveCooldown_ = 0.0f;

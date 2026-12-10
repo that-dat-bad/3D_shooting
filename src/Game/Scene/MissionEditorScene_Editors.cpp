@@ -8,6 +8,7 @@
 
 #ifdef USE_IMGUI
 #include "../../../external/imgui/imgui.h"
+using namespace DawnEngine;
 
 void MissionEditorScene::DrawMissionEditor() {
 	if (ImGui::Begin("Mission Editor", nullptr, ImGuiWindowFlags_MenuBar)) {

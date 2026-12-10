@@ -3,9 +3,11 @@
 #include <wrl/client.h>
 #include <array>
 #include "../System/BlendMode.h"
-class DirectXCommon;
+#include <memory>
 
-#include <memory> 
+namespace DawnEngine {
+
+class DirectXCommon;
 
 /// <summary>
 /// スプライト描画の共通設定管理クラス
@@ -50,3 +52,4 @@ private:
 	void CreateGraphicsPipeline(DirectXCommon* dxCommon);
 };
 
+} // namespace DawnEngine

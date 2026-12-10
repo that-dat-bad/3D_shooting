@@ -14,6 +14,7 @@
 #include "../../engine/Graphics/System/TextureManager.h"
 
 using namespace MyMath;
+using namespace DawnEngine;
 
 namespace {
 	constexpr float kDegToRad = 3.14159265358979f / 180.0f;

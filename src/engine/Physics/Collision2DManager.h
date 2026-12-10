@@ -3,6 +3,8 @@
 #include "Collider.h"
 #include "ICollisionBody.h"
 
+namespace DawnEngine {
+
 /// <summary>
 /// 2D衝突判定マネージャ
 /// UI・マップ要素の衝突判定を管理する
@@ -52,3 +54,4 @@ private:
 
 	std::list<ICollisionBody2D*> bodies_;
 };
+} // namespace DawnEngine

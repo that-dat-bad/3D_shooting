@@ -16,6 +16,8 @@
 
 using namespace MyMath;
 
+namespace DawnEngine {
+
 // エフェクトの停止条件
 enum class EffectStopCondition : int {
 	Manual = 0,     // 手動停止
@@ -336,3 +338,4 @@ private:
 	std::string statusMessage_;
 #endif
 };
+} // namespace DawnEngine

@@ -6,7 +6,7 @@
 #include "AircraftMeshCollider.h"
 #include "GroundSurface.h"
 
-class Model;
+namespace DawnEngine { class Model; }
 
 // ============================================================
 // パーツ定義
@@ -117,7 +117,7 @@ public:
 
 	// メッシュコライダー構築＆部位ボックス自動フィット
 	bool BuildMeshCollider(
-		const Model* model,
+		const DawnEngine::Model* model,
 		const MyMath::Vector3& baseRotation = { 0.0f, 3.14159265358979323846f, 0.0f }
 	);
 	const AircraftMeshCollider& GetMeshCollider() const { return meshCollider_; }

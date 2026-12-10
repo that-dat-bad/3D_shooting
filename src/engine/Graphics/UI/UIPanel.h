@@ -3,6 +3,8 @@
 #include <memory>
 #include "../Sprite/Sprite.h"
 
+namespace DawnEngine {
+
 class SpriteCommon;
 
 // 背景パネルUI要素
@@ -22,3 +24,4 @@ private:
 	std::unique_ptr<Sprite> backgroundSprite_;
 	SpriteCommon* spriteCommon_ = nullptr;
 };
+} // namespace DawnEngine

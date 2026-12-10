@@ -2,6 +2,8 @@
 #include <cstdint>
 #include "../../base/Math/MyMath.h"
 
+namespace DawnEngine {
+
 /// <summary>
 /// GPU駆動パーティクルシステム共通定数・フラグ・構造体定義
 /// （HLSL: assets/shaders/GPUParticle.hlsli とバイナリレイアウト完全一致）
@@ -203,3 +205,4 @@ struct GpuParticleEmitDesc {
 	float ringRadius = 0.0f;
 	float wakeSensitivity = 1.0f;
 };
+} // namespace DawnEngine

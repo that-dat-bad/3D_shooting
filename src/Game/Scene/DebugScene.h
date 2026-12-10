@@ -16,11 +16,11 @@ public:
 	void Draw() override;
 	void Finalize() override;
 private:
-	std::unique_ptr<Object3d> sphereObject = nullptr;
-	std::unique_ptr<Object3d> terrainObject = nullptr;
-	std::unique_ptr<Skybox> skybox_ = nullptr;
+	std::unique_ptr<DawnEngine::Object3d> sphereObject = nullptr;
+	std::unique_ptr<DawnEngine::Object3d> terrainObject = nullptr;
+	std::unique_ptr<DawnEngine::Skybox> skybox_ = nullptr;
 	bool isSkyboxVisible_ = true;
 
-	Ray debugRay_;
-	RaycastHit debugHit_;
+	DawnEngine::Ray debugRay_;
+	DawnEngine::RaycastHit debugHit_;
 };

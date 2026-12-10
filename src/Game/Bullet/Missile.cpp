@@ -9,6 +9,7 @@
 #include "../../engine/Graphics/Particle/GPUParticleManager.h"
 
 using namespace MyMath;
+using namespace DawnEngine;
 
 namespace {
 	constexpr float kGravity = 9.81f;

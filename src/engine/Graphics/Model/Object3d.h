@@ -9,6 +9,8 @@
 
 using namespace MyMath;
 
+namespace DawnEngine {
+
 class Object3dCommon;
 class Model;
 class Camera;
@@ -136,3 +138,4 @@ private:
 	Microsoft::WRL::ComPtr<ID3D12PipelineState> customPipelineState_ = nullptr;
 	Microsoft::WRL::ComPtr<ID3D12Resource> customLightingSettingsResource_ = nullptr;
 };
+} // namespace DawnEngine

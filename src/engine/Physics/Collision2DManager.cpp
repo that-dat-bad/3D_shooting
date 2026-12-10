@@ -2,6 +2,8 @@
 #include <cmath>
 #include <algorithm>
 
+namespace DawnEngine {
+
 // ============================================================
 // 登録・クリア
 // ============================================================
@@ -118,3 +120,4 @@ bool Collision2DManager::CheckPointCircle(const Vector2& point, const CircleColl
 	float distSq = dx * dx + dy * dy;
 	return distSq <= circle.radius * circle.radius;
 }
+} // namespace DawnEngine

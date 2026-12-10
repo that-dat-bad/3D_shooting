@@ -5,6 +5,8 @@
 #include "SrvManager.h"
 #include <memory>
 
+namespace DawnEngine {
+
 std::unique_ptr<TextureManager> TextureManager::instance_ = nullptr;
 
 
@@ -420,3 +422,4 @@ ID3D12Resource* TextureManager::GetResource(const std::string& name) {
 	assert(textureDatas_.contains(name) && "Texture not found.");
 	return textureDatas_[name].resource.Get();
 }
+} // namespace DawnEngine

@@ -13,6 +13,8 @@
 
 using namespace MyMath;
 
+namespace DawnEngine {
+
 class DirectXCommon;
 
 /// <summary>
@@ -259,3 +261,4 @@ private:
     // 非同期ロード中のフューチャータスクリスト
     std::vector<std::future<FontRasterResult>> pendingFontFutures_;
 };
+} // namespace DawnEngine

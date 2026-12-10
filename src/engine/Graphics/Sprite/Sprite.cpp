@@ -6,22 +6,31 @@
 #include "../System/TextureManager.h"
 #include "../../../external/DirectXTex/DirectXTex.h"
 
+namespace DawnEngine {
+
+namespace {
+	constexpr UINT kSpriteVertexCount = 4;
+	constexpr UINT kSpriteIndexCount = 6;
+	constexpr float kDefaultFallbackSize = 100.0f;
+	constexpr float kDefaultAnchor = 0.5f;
+}
+
 // 引数の dxCommon を削除
-void Sprite::Initialize(SpriteCommon* spriteCommon, std::string textureFilePath)
+void Sprite::Initialize(SpriteCommon* spriteCommon, const std::string& textureFilePath)
 {
 	spriteCommon_ = spriteCommon;
 	DirectXCommon* dxCommon = spriteCommon_->GetDirectXCommon();
 	assert(dxCommon != nullptr && "dxCommon is NULL! SpriteCommon::Initialize was not called.");
 	assert(dxCommon->GetDevice() != nullptr && "D3D12Device is NULL!");
-	vertexBuffer_ = dxCommon->CreateBufferResource(sizeof(VertexData) * 4);
-	indexBuffer_ = dxCommon->CreateBufferResource(sizeof(uint32_t) * 6);
+	vertexBuffer_ = dxCommon->CreateBufferResource(sizeof(VertexData) * kSpriteVertexCount);
+	indexBuffer_ = dxCommon->CreateBufferResource(sizeof(uint32_t) * kSpriteIndexCount);
 
 	vertexBufferView.BufferLocation = vertexBuffer_->GetGPUVirtualAddress();
-	vertexBufferView.SizeInBytes = sizeof(VertexData) * 4;
+	vertexBufferView.SizeInBytes = sizeof(VertexData) * kSpriteVertexCount;
 	vertexBufferView.StrideInBytes = sizeof(VertexData);
 
 	indexBufferView.BufferLocation = indexBuffer_->GetGPUVirtualAddress();
-	indexBufferView.SizeInBytes = sizeof(uint32_t) * 6;
+	indexBufferView.SizeInBytes = sizeof(uint32_t) * kSpriteIndexCount;
 	indexBufferView.Format = DXGI_FORMAT_R32_UINT;
 
 	vertexBuffer_->Map(0, nullptr, reinterpret_cast<void**>(&vertexData_));
@@ -42,14 +51,14 @@ void Sprite::Initialize(SpriteCommon* spriteCommon, std::string textureFilePath)
 	if (textureFilePath.empty()) {
 		// パスが空の場合は一旦仮のインデックスまたは0にしておく
 		textureIndex_ = 0;
-		size_ = { 100.0f, 100.0f }; // 仮サイズ
+		size_ = { kDefaultFallbackSize, kDefaultFallbackSize }; // 仮サイズ
 	}
 	else {
 		textureIndex_ = TextureManager::GetInstance()->GetTextureIndexByFilePath(textureFilePath);
 		AdjustTextureSize();
 	}
 
-	anchorPoint_ = { 0.5f, 0.5f };
+	anchorPoint_ = { kDefaultAnchor, kDefaultAnchor };
 }
 
 void Sprite::Update()
@@ -133,10 +142,10 @@ void Sprite::Draw()
 	commandList->SetGraphicsRootDescriptorTable(1, TextureManager::GetInstance()->GetSrvHandleGPU(textureIndex_));
 
 	// 5. 描画コマンド
-	commandList->DrawIndexedInstanced(6, 1, 0, 0, 0);
+	commandList->DrawIndexedInstanced(kSpriteIndexCount, 1, 0, 0, 0);
 }
 
-void Sprite::ChangeTexture(std::string textureFilePath)
+void Sprite::ChangeTexture(const std::string& textureFilePath)
 {
 	textureIndex_ = TextureManager::GetInstance()->GetTextureIndexByFilePath(textureFilePath);
 	AdjustTextureSize();
@@ -151,3 +160,4 @@ void Sprite::AdjustTextureSize()
 	//画像サイズをテクスチャサイズに合わせる
 	size_ = textureSize_;
 }
+} // namespace DawnEngine

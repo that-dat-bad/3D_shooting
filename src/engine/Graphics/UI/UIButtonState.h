@@ -1,5 +1,7 @@
 #pragma once
 
+namespace DawnEngine {
+
 class UIButton;
 
 // ボタン状態識別子
@@ -52,3 +54,4 @@ public:
 	void DrawDecoration(const UIButton& button) const override;
 	UIButtonStateId GetStateId() const override { return UIButtonStateId::Selected; }
 };
+} // namespace DawnEngine

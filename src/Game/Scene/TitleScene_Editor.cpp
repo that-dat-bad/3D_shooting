@@ -1,4 +1,5 @@
 #include "TitleSceneInternal.h"
+using namespace DawnEngine;
 
 #ifdef USE_IMGUI
 void TitleScene::DrawAfterburnerEditor() {

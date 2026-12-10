@@ -9,6 +9,8 @@
 extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam);
 #endif // USE_IMGUI
 
+namespace DawnEngine {
+
 
 
 // ウィンドウプロシージャ
@@ -100,3 +102,4 @@ void WinApp::Finalize() {
 	UnregisterClass(wc_.lpszClassName, wc_.hInstance);
 	CoUninitialize();
 }
+} // namespace DawnEngine

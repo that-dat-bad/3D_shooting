@@ -1,6 +1,8 @@
 #pragma once
 #include <Windows.h>
 
+namespace DawnEngine {
+
 class Dump {
 public:
 	static void Install();
@@ -9,3 +11,4 @@ public:
 private:
 	static LONG WINAPI ExportDump(EXCEPTION_POINTERS* exception);
 };
+} // namespace DawnEngine

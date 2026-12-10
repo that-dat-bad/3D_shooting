@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <cassert>
 
+namespace DawnEngine {
+
 std::unique_ptr<GPUParticleManager> GPUParticleManager::instance_ = nullptr;
 
 GPUParticleManager* GPUParticleManager::GetInstance() {
@@ -529,3 +531,4 @@ void GPUParticleManager::Draw(const Matrix4x4& viewProjection, const Matrix4x4& 
 		commandList->ResourceBarrier(2, copyBarriers);
 	}
 }
+} // namespace DawnEngine

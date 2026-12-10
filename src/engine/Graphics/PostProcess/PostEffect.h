@@ -7,6 +7,8 @@
 #include <vector>
 #include <string>
 
+namespace DawnEngine {
+
 class DirectXCommon;
 class SrvManager;
 
@@ -214,3 +216,4 @@ private:
 	void CreateBloomResources();
 	void LoadDissolveMasks();
 };
+} // namespace DawnEngine

@@ -23,6 +23,8 @@
 #include <cstring>
 #include <cmath>
 
+namespace DawnEngine {
+
 
 
 //--補助関数群--
@@ -1668,3 +1670,4 @@ void Model::SetMaterialEnvironmentCoefficient(uint32_t materialIndex, float coef
 	}
 }
 
+} // namespace DawnEngine

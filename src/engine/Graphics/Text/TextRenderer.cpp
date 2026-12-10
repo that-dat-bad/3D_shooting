@@ -5,6 +5,8 @@
 #include <chrono>
 #include <cmath>
 
+namespace DawnEngine {
+
 namespace {
 char32_t DecodeNextUtf8(const std::string& text, size_t& i) {
     unsigned char c = static_cast<unsigned char>(text[i]);
@@ -204,3 +206,4 @@ void TextRenderer::Draw() {
     usedSpriteCount_ = 0; // 次のフレーム用にリセット
     flushedSpriteCount_ = 0;
 }
+} // namespace DawnEngine

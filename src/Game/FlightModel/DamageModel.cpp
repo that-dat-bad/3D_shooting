@@ -3,6 +3,7 @@
 #include <cmath>
 #include <algorithm>
 #include <cstdlib>
+using namespace DawnEngine;
 
 // ============================================================
 // 定数

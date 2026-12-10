@@ -17,6 +17,7 @@
 #include <cstdio>
 
 using namespace MyMath;
+using namespace DawnEngine;
 
 void EffectEditorScene::Initialize() {
 	sceneID = SCENE::EFFECT_EDITOR;

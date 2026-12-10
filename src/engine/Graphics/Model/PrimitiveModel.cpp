@@ -8,6 +8,8 @@
 using namespace logger;
 using namespace MyMath;
 
+namespace DawnEngine {
+
 std::unique_ptr<PrimitiveModel> PrimitiveModel::instance_ = nullptr;
 
 PrimitiveModel* PrimitiveModel::GetInstance() {
@@ -516,3 +518,4 @@ void PrimitiveModel::CreatePrimitiveBuffers() {
 	triMapped[2] = { {0.0f, 1.0f, 0.0f, 1.0f}, {0.0f, 1.0f}, {0.0f, 0.0f, 1.0f} };
 	triangleVertexBuffer_->Unmap(0, nullptr);
 }
+} // namespace DawnEngine

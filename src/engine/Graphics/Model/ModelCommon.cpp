@@ -4,6 +4,8 @@
 #include "../System/SrvManager.h"
 #include <cassert>
 
+namespace DawnEngine {
+
 void ModelCommon::Initialize(DirectXCommon* dxCommon, SrvManager* srvManager) {
 	dxCommon_ = dxCommon;
 	srvManager_ = srvManager;
@@ -91,4 +93,5 @@ void ModelCommon::CreateSkinningPipeline() {
 	psoDesc.CS = { csBlob->GetBufferPointer(), csBlob->GetBufferSize() };
 	hr = device->CreateComputePipelineState(&psoDesc, IID_PPV_ARGS(&skinningPipelineState_));
 	assert(SUCCEEDED(hr));
-}
+}
+} // namespace DawnEngine

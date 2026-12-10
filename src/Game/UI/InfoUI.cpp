@@ -1,6 +1,7 @@
 #include "InfoUI.h"
 #include <cstdio>
 #include <cmath>
+using namespace DawnEngine;
 
 void InfoUI::SetupTextElement(UIText& textElem, const std::string& initialText) {
 	textElem.Initialize(InfoUIDefaults::kFontName, initialText, InfoUIDefaults::kFontSize);

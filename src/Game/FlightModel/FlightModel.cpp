@@ -1,6 +1,7 @@
 #include "FlightModel.h"
 #include <cmath>
 #include <algorithm>
+using namespace DawnEngine;
 
 // --- 定数 ---
 namespace {

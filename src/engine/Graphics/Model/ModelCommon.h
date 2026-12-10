@@ -2,6 +2,8 @@
 #include <d3d12.h>
 #include <wrl/client.h>
 
+namespace DawnEngine {
+
 class DirectXCommon;
 class SrvManager;
 
@@ -41,3 +43,4 @@ private:
 };
 
 
+} // namespace DawnEngine

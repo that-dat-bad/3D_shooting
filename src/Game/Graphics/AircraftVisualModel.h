@@ -13,8 +13,8 @@
 #include "../FlightModel/DamageModel.h"
 #include "../../engine/Graphics/Model/Object3d.h"
 
-class Object3dCommon;
-class Camera;
+namespace DawnEngine { class Object3dCommon; }
+namespace DawnEngine { class Camera; }
 
 // 機体のビジュアルモデル
 class AircraftVisualModel {
@@ -23,19 +23,19 @@ public:
 	~AircraftVisualModel() = default;
 
 	// 初期化
-	void Initialize(Object3dCommon* object3dCommon, Camera* camera);
+	void Initialize(DawnEngine::Object3dCommon* object3dCommon, DawnEngine::Camera* camera);
 
 	// カメラの再設定
-	void SetCamera(Camera* camera);
+	void SetCamera(DawnEngine::Camera* camera);
 
 	// パーツモデルの設定
 	void SetModelForPart(DamagePart part, const std::string& modelFilePath, const std::string& targetNodeName = "");
-	void SetModelForPart(DamagePart part, Model* model, const std::string& targetNodeName = "");
-	void SetModelForPart(DamagePart part, Model* model, const std::vector<std::string>& targetNodeNames);
+	void SetModelForPart(DamagePart part, DawnEngine::Model* model, const std::string& targetNodeName = "");
+	void SetModelForPart(DamagePart part, DawnEngine::Model* model, const std::vector<std::string>& targetNodeNames);
 
 	// 単一のモデルファイルから標準的なノード名で一括セットアップ
 	void SetupFromSingleModel(const std::string& modelFilePath);
-	void SetupFromSingleModel(Model* model);
+	void SetupFromSingleModel(DawnEngine::Model* model);
 
 	// パーツのローカルオフセット設定
 	void SetPartLocalTransform(DamagePart part, const Vector3& scale, const Vector3& rotate, const Vector3& translate);
@@ -75,8 +75,8 @@ public:
 	Vector3 GetPartWorldPosition(DamagePart part) const;
 
 	// モデルおよびノード参照アクセッサ
-	Model* GetPrimaryModel() const;
-	Model* GetPartModel(DamagePart part) const;
+	DawnEngine::Model* GetPrimaryModel() const;
+	DawnEngine::Model* GetPartModel(DamagePart part) const;
 	std::vector<std::string> GetPartNodeNames(DamagePart part) const;
 
 	// 破損・脱落したボーン部位の非表示制御
@@ -141,18 +141,18 @@ public:
 	};
 	void SetControlSurfaceState(const ControlSurfaceState& state) { targetControlState_ = state; }
 	const ControlSurfaceState& GetControlSurfaceState() const { return currentControlState_; }
-	void ApplyBoneOverrides(Model* primaryModel, const ControlSurfaceState& state, bool applyDetachedHiding) const;
+	void ApplyBoneOverrides(DawnEngine::Model* primaryModel, const ControlSurfaceState& state, bool applyDetachedHiding) const;
 
 private:
 	struct PartNode {
-		std::unique_ptr<Object3d> object = nullptr;
+		std::unique_ptr<DawnEngine::Object3d> object = nullptr;
 		Transform localTransform = { {1.0f, 1.0f, 1.0f}, {0.0f, 0.0f, 0.0f}, {0.0f, 0.0f, 0.0f} };
 		Matrix4x4 currentWorldMatrix = Identity4x4();
 		bool isVisible = true;
 	};
 
-	Object3dCommon* object3dCommon_ = nullptr;
-	Camera* camera_ = nullptr;
+	DawnEngine::Object3dCommon* object3dCommon_ = nullptr;
+	DawnEngine::Camera* camera_ = nullptr;
 	std::unordered_map<DamagePart, PartNode> partNodes_;
 
 	Vector3 baseRotation_ = { 0.0f, static_cast<float>(M_PI), 0.0f }; // デフォルトは前後逆補正

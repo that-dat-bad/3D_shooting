@@ -9,6 +9,8 @@
 
 using namespace MyMath;
 
+namespace DawnEngine {
+
 class UIText;
 
 // Win32ネイティブUIエディタ
@@ -146,3 +148,4 @@ private:
 	HBRUSH hBgBrush_ = nullptr;
 	HBRUSH hEditBgBrush_ = nullptr;
 };
+} // namespace DawnEngine

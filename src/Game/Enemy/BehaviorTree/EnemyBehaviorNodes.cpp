@@ -2,6 +2,7 @@
 #include <cmath>
 #include <algorithm>
 #include "../../../engine/io/json.hpp"
+using namespace DawnEngine;
 
 namespace AI {
 

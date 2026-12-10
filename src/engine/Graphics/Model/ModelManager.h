@@ -3,6 +3,8 @@
 #include <string>
 #include <memory>
 #include "Model.h"
+
+namespace DawnEngine {
 class ModelCommon;
 class DirectXCommon;
 class SrvManager;
@@ -72,3 +74,4 @@ private:
 	uint32_t lastParallelWorkerCount_ = 0;
 };
 
+} // namespace DawnEngine

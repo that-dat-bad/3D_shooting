@@ -4,6 +4,8 @@
 #include <memory>
 #include <vector>
 
+namespace DawnEngine {
+
 // UI選択管理
 class UISelectionManager {
 public:
@@ -48,3 +50,4 @@ private:
 	std::unique_ptr<IUIInputModeState> inputModeState_;
 	int selectedIndex_ = 0;
 };
+} // namespace DawnEngine

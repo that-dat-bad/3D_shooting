@@ -3,6 +3,8 @@
 #include <cstdint>
 #include "../base/Math/MyMath.h"
 
+namespace DawnEngine {
+
 // ============================================================
 // 3D コライダー
 // ============================================================
@@ -79,3 +81,4 @@ struct RectCollider {
 	Vector2 min;
 	Vector2 max;
 };
+} // namespace DawnEngine

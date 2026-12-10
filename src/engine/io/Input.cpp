@@ -6,6 +6,8 @@
 #pragma comment(lib, "dxguid.lib")
 #include <cassert>
 
+namespace DawnEngine {
+
 
 std::unique_ptr<Input> Input::instance_ = nullptr;
 
@@ -246,3 +248,4 @@ void Input::SetWinKeyDisabled(bool disabled)
 	winKeyDisabled_ = disabled;
 	ApplyKeyboardCooperativeLevel();
 }
+} // namespace DawnEngine

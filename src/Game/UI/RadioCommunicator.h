@@ -148,7 +148,7 @@ public:
 	~RadioCommunicator() = default;
 
 	// 初期化
-	void Initialize(SpriteCommon* spriteCommon = nullptr);
+	void Initialize(DawnEngine::SpriteCommon* spriteCommon = nullptr);
 
 	// 更新
 	void Update(float deltaTime);
@@ -222,7 +222,7 @@ private:
 		const Vector2& anchorPoint);
 
 private:
-	SpriteCommon* spriteCommon_ = nullptr;
+	DawnEngine::SpriteCommon* spriteCommon_ = nullptr;
 
 	RadioLayoutConfig layoutConfig_{};
 	RadioTimingConfig timingConfig_{};
@@ -233,7 +233,7 @@ private:
 	std::string cleanDialogueBody_;
 	std::vector<std::string> dialogueLines_;
 
-	TypewriterEffect typewriter_;
+	DawnEngine::TypewriterEffect typewriter_;
 	Phase phase_ = Phase::Idle;
 	float phaseTimer_ = RadioDefaults::kZero;
 	float activeCloseDuration_ = RadioDefaults::kCloseDurationSeconds;

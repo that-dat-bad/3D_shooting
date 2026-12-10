@@ -3,6 +3,7 @@
 #include "../../engine/Graphics/System/TextureManager.h"
 #include <cmath>
 #include <algorithm>
+using namespace DawnEngine;
 
 namespace {
 	constexpr float kPi = 3.14159265358979323846f;

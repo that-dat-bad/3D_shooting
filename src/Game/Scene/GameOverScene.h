@@ -21,10 +21,10 @@ public:
 	void Finalize() override;
 
 private:
-	UIText gameOverText_;
+	DawnEngine::UIText gameOverText_;
 	
-	UIButton retryButton_;
-	UIButton titleButton_;
+	DawnEngine::UIButton retryButton_;
+	DawnEngine::UIButton titleButton_;
 
 	// コンソール風ログ展開アニメーション & 高速スクロール16進数メモリダンプ
 	std::vector<std::string> memoryDumpPool_;
@@ -36,7 +36,7 @@ private:
 	// システム再起動演出
 	bool isRebooting_ = false;
 	float rebootTimer_ = 0.0f;
-	std::unique_ptr<Sprite> rebootBlackoutSprite_;
+	std::unique_ptr<DawnEngine::Sprite> rebootBlackoutSprite_;
 
 	// リトライ時のホワイトノイズ＆グリッチトランジション
 	bool isRetrying_ = false;
@@ -45,10 +45,10 @@ private:
 	// ボタンクリックフィードバック & ヘッダータイピング
 	float btnClickFlashTimer_ = 0.0f;
 	int clickedButtonIdx_ = -1;
-	TypewriterEffect headerTypewriter_;
+	DawnEngine::TypewriterEffect headerTypewriter_;
 
 	// 各ウィンドウ内部の描画ヘルパー
-	void DrawCrashRecoveryWindow(const PseudoOS::Window& win);
-	void DrawMemoryExceptionWindow(const PseudoOS::Window& win);
-	void DrawHardwareFailureWindow(const PseudoOS::Window& win);
+	void DrawCrashRecoveryWindow(const DawnEngine::PseudoOS::Window& win);
+	void DrawMemoryExceptionWindow(const DawnEngine::PseudoOS::Window& win);
+	void DrawHardwareFailureWindow(const DawnEngine::PseudoOS::Window& win);
 };
